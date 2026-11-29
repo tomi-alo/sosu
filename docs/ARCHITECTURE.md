@@ -5,17 +5,17 @@ It keeps shared playlists ("Mixes") and a shared "play next" queue, and the phon
 
 Visual map: https://claude.ai/artifact/X9pMx1Ecvy11JzBdG5qwhK
 
-Status: design done, spikes in progress. Nothing below is built yet except Spike 1 (Spotify login + API calls).
+Status: design done, spikes in progress. Nothing below is built yet except Spike 1 (Spotify login + API calls) and a tiny Spike 2 (reading an Apple Music playlist link).
 
 ## The pieces
 
-| Piece | What it is | Job |
-|---|---|---|
-| **sosu app** | Expo + TypeScript iPhone app, installed on both phones via TestFlight | Search, add songs, "I'm on aux", show the Mix and queue. A remote control. |
-| **Supabase** | Database + email-link login + server functions | The source of truth: Mixes, songs, sessions, queue, users. |
-| **Server functions** | Code that runs in Supabase, not on the phone | Talks to Spotify / Apple Music, matches songs, holds Tomi's Spotify token. |
-| **Spotify** | Tomi's account | Plays the music when Tomi is host. Controlled over the internet (Web API). |
-| **Apple Music** | Her account | Her playlists to import. Plays the music when she is host (MusicKit, inside her sosu app). |
+| Piece                | What it is                                                            | Job                                                                                        |
+| -------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| **sosu app**         | Expo + TypeScript iPhone app, installed on both phones via TestFlight | Search, add songs, "I'm on aux", show the Mix and queue. A remote control.                 |
+| **Supabase**         | Database + email-link login + server functions                        | The source of truth: Mixes, songs, sessions, queue, users.                                 |
+| **Server functions** | Code that runs in Supabase, not on the phone                          | Talks to Spotify / Apple Music, matches songs, holds Tomi's Spotify token.                 |
+| **Spotify**          | Tomi's account                                                        | Plays the music when Tomi is host. Controlled over the internet (Web API).                 |
+| **Apple Music**      | Her account                                                           | Her playlists to import. Plays the music when she is host (MusicKit, inside her sosu app). |
 
 ## The three main ideas
 
@@ -55,7 +55,7 @@ If the host changes mid-session, the rest of the queue is re-matched to the new 
 
 ## Security
 
-- **Backend for frontend (BFF):** server functions *do* the Spotify actions. A token is never sent to the phone.
+- **Backend for frontend (BFF):** server functions _do_ the Spotify actions. A token is never sent to the phone.
 - Tomi's Spotify refresh token is stored in Supabase, readable only by one server function. When Spotify
   returns a new refresh token, save it.
 - She never logs into Spotify, so Spotify development mode (a small user list) is enough.

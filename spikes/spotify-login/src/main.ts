@@ -88,7 +88,9 @@ app.insertAdjacentHTML(
 );
 
 // One button per Spotify door. Each just calls the helper with method + path.
-document.querySelector("#me")!.addEventListener("click", () => callSpotify("GET", "/me"));
+document
+  .querySelector("#me")!
+  .addEventListener("click", () => callSpotify("GET", "/me"));
 
 // q = what to search for, type = only tracks, limit = how many results (docs say dev mode max is 10)
 let songUri = ""; // filled by search: which song to add (e.g. "spotify:track:0VjIjW4...")
@@ -97,7 +99,10 @@ let artistId = ""; // filled by search: the song's artist
 let deviceId = ""; // filled by "list my devices": the first device Spotify knows about
 
 document.querySelector("#search10")!.addEventListener("click", async () => {
-  const data = await callSpotify("GET", "/search?q=Blinding%20Lights&type=track&limit=10");
+  const data = await callSpotify(
+    "GET",
+    "/search?q=Blinding%20Lights&type=track&limit=10",
+  );
   songUri = data.tracks.items[0].uri; // remember the first result for the add button
   artistId = data.tracks.items[0].artists[0].id; // ...and its first artist, for top tracks
 });
@@ -112,27 +117,37 @@ document.querySelector("#create")!.addEventListener("click", async () => {
 });
 
 // New dev-mode address: /items (was /tracks). Body = a list of song URIs.
-document.querySelector("#add")!.addEventListener("click", () =>
-  callSpotify("POST", `/playlists/${playlistId}/items`, { uris: [songUri] }),
-);
+document
+  .querySelector("#add")!
+  .addEventListener("click", () =>
+    callSpotify("POST", `/playlists/${playlistId}/items`, { uris: [songUri] }),
+  );
 
 // Docs say this door was REMOVED for dev mode. One call to prove it.
 document
   .querySelector("#top")!
-  .addEventListener("click", () => callSpotify("GET", `/artists/${artistId}/top-tracks`));
+  .addEventListener("click", () =>
+    callSpotify("GET", `/artists/${artistId}/top-tracks`),
+  );
 
 // Queue takes the song in the URL (?uri=...), not in a body. encodeURIComponent makes the ":" URL-safe.
 document
   .querySelector("#queue")!
-  .addEventListener("click", () => callSpotify("POST", `/me/player/queue?uri=${encodeURIComponent(songUri)}`));
+  .addEventListener("click", () =>
+    callSpotify("POST", `/me/player/queue?uri=${encodeURIComponent(songUri)}`),
+  );
 
 // Play = PUT (change the player's state). context_uri = play this whole playlist, from the top.
 document.querySelector("#play")!.addEventListener("click", () =>
-  callSpotify("PUT", "/me/player/play", { context_uri: `spotify:playlist:${playlistId}` }),
+  callSpotify("PUT", "/me/player/play", {
+    context_uri: `spotify:playlist:${playlistId}`,
+  }),
 );
 document
   .querySelector("#search11")!
-  .addEventListener("click", () => callSpotify("GET", "/search?q=Blinding%20Lights&type=track&limit=11"));
+  .addEventListener("click", () =>
+    callSpotify("GET", "/search?q=Blinding%20Lights&type=track&limit=11"),
+  );
 
 // Which devices does Spotify see right now? (phone, PC, speakers...) Needs scope user-read-playback-state.
 document.querySelector("#devices")!.addEventListener("click", async () => {
@@ -141,6 +156,8 @@ document.querySelector("#devices")!.addEventListener("click", async () => {
 });
 
 // "Transfer playback": tell Spotify to make this device the active one. play: true = start playing there.
-document.querySelector("#transfer")!.addEventListener("click", () =>
-  callSpotify("PUT", "/me/player", { device_ids: [deviceId], play: true }),
-);
+document
+  .querySelector("#transfer")!
+  .addEventListener("click", () =>
+    callSpotify("PUT", "/me/player", { device_ids: [deviceId], play: true }),
+  );

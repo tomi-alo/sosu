@@ -1,5 +1,7 @@
 // Spike 2 (tiny): can a script read the songs from a public Apple Music playlist link?
 // Run: node scrape.ts "<playlist link>"   (Node 24 runs .ts files directly)
+import { cleanTitle } from "../spotify-match/clean.ts";
+import { writeFileSync } from "node:fs"; // fs = "file system", Node's built-in tool for files
 
 const url = process.argv[2]; // the link you typed after the file name
 if (!url) throw new Error("Give a playlist link: node scrape.ts <link>"); // fail loudly, not silently
@@ -36,3 +38,17 @@ const songs = songSection.items.map((item: any) => ({
 
 console.log(`Found ${songs.length} songs. First 3:`);
 console.log(songs.slice(0, 3));
+
+const leftovers = songs
+  .map((s: any) => cleanTitle(s.title))
+  .filter((t: string) => t.includes("(") || t.includes("["));
+
+console.log(`${leftovers.length} titles still have brackets:`);
+console.log(leftovers.join("\n")); // one title per line
+
+// Save the songs to a file, so the browser spike (which has the Spotify login) can read them.
+writeFileSync(
+  "../spotify-login/public/songs.json", // where to write (from the apple-scrape folder)
+  JSON.stringify(songs, null, 2), // the list turned into text; 2 = indent so you can read it
+);
+console.log("Saved songs.json");

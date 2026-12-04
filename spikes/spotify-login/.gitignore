@@ -8,6 +8,10 @@ pnpm-debug.log*
 lerna-debug.log*
 
 node_modules
+
+# her playlist, written by apple-scrape/scrape.ts: personal data, keep it off GitHub
+public/songs.json
+
 dist
 dist-ssr
 *.local

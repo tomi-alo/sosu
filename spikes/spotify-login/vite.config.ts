@@ -5,5 +5,6 @@ export default defineConfig({
     host: "127.0.0.1",
     port: 8080,
     strictPort: true,
+    fs: { allow: [".."] }, // let the page use code one folder up (spikes/spotify-match)
   },
 });

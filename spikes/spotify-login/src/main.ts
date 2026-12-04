@@ -1,5 +1,7 @@
 import { makeVerifier, makeChallenge } from "./pkce";
 import { callSpotify } from "./api";
+import { cleanTitle } from "../../spotify-match/clean"; // the same cleaner the terminal script uses
+import { isMatch } from "../../spotify-match/match";
 
 const CLIENT_ID = "2291803383ab41138d22dd31342b3266"; // public, not a secret
 const REDIRECT_URI = "http://127.0.0.1:8080/callback"; // must match the dashboard exactly
@@ -84,8 +86,86 @@ app.insertAdjacentHTML(
    <button id="play">play "sosu test"</button>
    <button id="devices">list my devices</button>
    <button id="transfer">move playback to first device</button>
+   <button id="load">load her songs</button>
+   <button id="find">search her first song</button>
+   <button id="all">match ALL her songs</button>
    <pre id="out"></pre>`, // #out = where call results will show
 );
+
+// Match every song, one at a time, and sort them into two piles.
+document.querySelector("#all")!.addEventListener("click", async () => {
+  const out = document.querySelector("#out")!;
+  if (songs.length === 0) {
+    out.textContent = 'Press "load her songs" first.';
+    return;
+  }
+  let matched = 0;
+  const missed: string[] = []; // the "couldn't match" pile
+  const loose: string[] = []; // matched, but more than 500 ms apart: check these by ear
+
+  for (const song of songs) {
+    // of = the songs themselves
+    const q = encodeURIComponent(`${cleanTitle(song.title)} ${song.artist}`);
+    const data = await callSpotify("GET", `/search?q=${q}&type=track&limit=10`);
+    if (!data?.tracks) return; // Spotify refused: stop, and leave its error on screen
+
+    // keep only the matches, closest length first, so good[0] is the best one
+    const good = data.tracks.items
+      .filter((t: any) => isMatch(song, t))
+      .sort(
+        (a: any, b: any) =>
+          Math.abs(a.duration_ms - song.ms) - Math.abs(b.duration_ms - song.ms),
+      );
+
+    if (good[0]) {
+      matched++;
+      const gap = Math.abs(good[0].duration_ms - song.ms);
+      if (gap > 500)
+        loose.push(`${gap} ms | ${song.title} → ${good[0].name}`);
+    } else {
+      const top = data.tracks.items[0]; // what Spotify offered first, to see WHY we missed
+      missed.push(
+        `HERS: ${song.title} | ${song.artist} | ${song.ms}\n` +
+          ` TOP: ${top ? `${top.name} | ${top.artists[0].name} | ${top.duration_ms}` : "nothing"}`,
+      );
+    }
+    out.textContent = `Searched ${matched + missed.length} of ${songs.length}...`;
+    await new Promise((done) => setTimeout(done, 300)); // short pause: don't flood Spotify
+  }
+
+  out.textContent =
+    `Matched ${matched} of ${songs.length}. Missed ${missed.length}.\n\n` +
+    `CHECK THESE (${loose.length} matched, over 500 ms apart):\n${loose.join("\n")}\n\n` +
+    `MISSED:\n\n${missed.join("\n\n")}`;
+});
+
+// Spike 3: read the note scrape.ts left in public/songs.json, and clean a title only when we use it.
+let songs: { title: string; artist: string; ms: number }[] = []; // her songs, empty until loaded
+
+document.querySelector("#load")!.addEventListener("click", async () => {
+  const response = await fetch("/songs.json"); // public/ is served from the top of the site
+  songs = await response.json(); // text → real list
+  const first = songs[0];
+  document.querySelector("#out")!.textContent =
+    `Loaded ${songs.length} songs\n` +
+    `Saved title:   ${first.title}\n` + // exactly as Apple wrote it
+    `Cleaned title: ${cleanTitle(first.title)}`; // cleaned right here; the saved one is untouched
+});
+
+// Step 3: ask Spotify for candidates for ONE song, and show only what we need to judge them.
+document.querySelector("#find")!.addEventListener("click", async () => {
+  const song = songs[0]; // press "load her songs" first, or this list is empty
+  const q = encodeURIComponent(`${cleanTitle(song.title)} ${song.artist}`); // make spaces etc. safe for a URL
+  const data = await callSpotify("GET", `/search?q=${q}&type=track&limit=10`);
+
+  const lines = data.tracks.items.map(
+    (t: any) =>
+      `${isMatch(song, t) ? "YES" : "no "} | ${t.name} | ${t.artists[0].name} | ${t.duration_ms} ms`, // one line per candidate
+  );
+  document.querySelector("#out")!.textContent =
+    `Hers: ${song.title} | ${song.artist} | ${song.ms} ms\n\n` +
+    lines.join("\n");
+});
 
 // One button per Spotify door. Each just calls the helper with method + path.
 document

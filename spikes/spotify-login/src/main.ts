@@ -120,8 +120,7 @@ document.querySelector("#all")!.addEventListener("click", async () => {
     if (good[0]) {
       matched++;
       const gap = Math.abs(good[0].duration_ms - song.ms);
-      if (gap > 500)
-        loose.push(`${gap} ms | ${song.title} → ${good[0].name}`);
+      if (gap > 500) loose.push(`${gap} ms | ${song.title} → ${good[0].name}`);
     } else {
       const top = data.tracks.items[0]; // what Spotify offered first, to see WHY we missed
       missed.push(

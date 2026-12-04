@@ -21,11 +21,11 @@ Among the matches, take the closest length.
 
 ## Results
 
-| Rule                                    | Matched    |
-| --------------------------------------- | ---------- |
-| exact title and artist, 500 ms          | 133 of 169 |
-| artist "contains"                       | 148 of 169 |
-| + punctuation, accents, 2500 ms cutoff  | 163 of 169 |
+| Rule                                   | Matched    |
+| -------------------------------------- | ---------- |
+| exact title and artist, 500 ms         | 133 of 169 |
+| artist "contains"                      | 148 of 169 |
+| + punctuation, accents, 2500 ms cutoff | 163 of 169 |
 
 8 matches are more than 500 ms apart (514 to 2212 ms). Their titles agree after normalizing.
 
@@ -33,14 +33,14 @@ Among the matches, take the closest length.
 
 ## The 6 misses
 
-| Hers                            | Spotify's top answer                | Likely reason                |
-| ------------------------------- | ----------------------------------- | ---------------------------- |
-| Dangerously in Love 2           | Dangerously In Love (88 ms apart)   | title worded differently     |
-| Listen (From "Dreamgirls")      | Listen (From the Motion Picture …)  | title worded differently     |
-| Bootylicious (Rockwilder Remix) | longer title, same remix            | title worded differently     |
-| Flawless                        | Flawless Remix                      | different version            |
-| Say My Name                     | same title, about 31 s longer       | probably a different edit    |
-| Young Forever [Live]            | Young Forever, about 96 s shorter   | studio version, not the live |
+| Hers                            | Spotify's top answer               | Likely reason                |
+| ------------------------------- | ---------------------------------- | ---------------------------- |
+| Dangerously in Love 2           | Dangerously In Love (88 ms apart)  | title worded differently     |
+| Listen (From "Dreamgirls")      | Listen (From the Motion Picture …) | title worded differently     |
+| Bootylicious (Rockwilder Remix) | longer title, same remix           | title worded differently     |
+| Flawless                        | Flawless Remix                     | different version            |
+| Say My Name                     | same title, about 31 s longer      | probably a different edit    |
+| Young Forever [Live]            | Young Forever, about 96 s shorter  | studio version, not the live |
 
 Only the top answer is shown for a miss; the rule checks all 10.
 

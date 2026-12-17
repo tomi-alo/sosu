@@ -4,7 +4,7 @@
 
 begin;                                              -- everything below is undone at the end (rollback)
 create extension if not exists pgtap with schema extensions;  -- load the test tools
-select plan(6);                                     -- we promise to run exactly 6 checks
+select plan(9);                                     -- we promise to run exactly 9 checks
 
 -- Setup: one Mix to hang test songs on.
 insert into public.mixes (id, name)
@@ -61,6 +61,31 @@ select throws_ok(
      values ('00000000-0000-0000-0000-000000000001', 'young forever [live]', 'SOME ARTIST', 'apple_playlist') $$,
   '23505', null,
   'PROMISE 3: the same unmatched song again (any letter case) is refused');
+
+-- ---------------------------------------------------------------------------------------------
+-- PROMISE 4: deleting a Mix deletes its rows in mix_songs, and nobody else's.
+-- Failure it catches: Car Mix can't be deleted (or leaves rows behind), or deleting it wipes Chill Mix too.
+-- ---------------------------------------------------------------------------------------------
+insert into public.mixes (id, name)                                                  -- two Mixes
+values ('00000000-0000-0000-0000-000000000002', 'Car Mix'),
+       ('00000000-0000-0000-0000-000000000003', 'Chill Mix');
+
+insert into public.mix_songs (mix_id, title, artist, source, isrc)                   -- Halo is in both
+values ('00000000-0000-0000-0000-000000000002', 'Halo', 'Beyonce', 'search', 'USHALO000001'),
+       ('00000000-0000-0000-0000-000000000003', 'Halo', 'Beyonce', 'search', 'USHALO000001');
+
+select lives_ok(                                                                     -- do the thing: delete Car Mix
+  $$ delete from public.mixes where id = '00000000-0000-0000-0000-000000000002' $$,
+  'PROMISE 4a: a Mix with songs in it can be deleted');
+
+select is_empty(                                                                     -- "Halo is in Car Mix" must be gone
+  $$ select 1 from public.mix_songs where mix_id = '00000000-0000-0000-0000-000000000002' $$,
+  'PROMISE 4b: its rows in mix_songs are gone');
+
+select results_eq(                                                                   -- "Halo is in Chill Mix" must remain
+  $$ select title from public.mix_songs where mix_id = '00000000-0000-0000-0000-000000000003' $$,
+  $$ values ('Halo'::text) $$,
+  'PROMISE 4c: the same song in Chill Mix is untouched');
 
 select * from finish();                              -- print the score
 rollback;                                            -- throw away all the test data

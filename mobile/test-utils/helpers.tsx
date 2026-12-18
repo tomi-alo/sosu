@@ -1,0 +1,124 @@
+// Shared setup for the tests: fake the phone's parts, open the app, and act like a finger.
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { ActionSheetIOS, Alert } from 'react-native';
+import App from '../App';
+
+
+// let time pass: animations finish and the song clock ticks
+export async function wait(ms: number) {
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(ms);
+  });
+}
+
+// open the app with a fake song search: every song is 200 seconds (3:20) long
+export async function openApp() {
+  jest.useFakeTimers();
+  global.fetch = jest.fn(async () => ({
+    json: async () => ({ results: [{ artworkUrl100: 'https://art/100x100.jpg', trackTimeMillis: 200000 }] }),
+  })) as unknown as typeof fetch;
+  jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  jest.spyOn(ActionSheetIOS, 'showActionSheetWithOptions').mockImplementation(() => {});
+  await render(<App />);
+  await wait(10);
+}
+
+export const miniTitle = () => screen.getByTestId('mini-title').props.children;
+export const playerTitle = () => screen.getByTestId('player-title').props.children;
+
+export async function press(node: ReturnType<typeof screen.getByText>) {
+  await fireEvent.press(node);
+  await wait(900); // long enough for any fade or slide to finish
+}
+
+// buttons that exist both on the page and in the player: the player's is drawn last
+export const last = <T,>(all: T[]) => all[all.length - 1];
+
+export async function openPlayer() {
+  await press(screen.getByTestId('mini-title'));
+}
+
+export async function openQueue() {
+  await press(screen.getByLabelText('Open queue'));
+}
+
+// choose an option in the most recent hold menu
+export async function choose(label: string) {
+  const [options, pick] = jest.mocked(ActionSheetIOS.showActionSheetWithOptions).mock.calls.at(-1)!;
+  await act(async () => pick(options.options.indexOf(label)));
+}
+
+// ---- a finger ----
+// This follows React Native's own rule for who gets a touch: when something already holds the
+// finger (a button), only the boxes AROUND it can take it over, never the boxes inside it.
+type Node = { props: Record<string, any>; parent: Node | null };
+type Point = [number, number];
+
+let clock = 1000;
+function touch(start: Point, previous: Point, now: Point, locationX = 0) {
+  clock += 16;
+  const record = {
+    touchActive: true,
+    startPageX: start[0],
+    startPageY: start[1],
+    startTimeStamp: 1,
+    previousPageX: previous[0],
+    previousPageY: previous[1],
+    previousTimeStamp: clock - 16,
+    currentPageX: now[0],
+    currentPageY: now[1],
+    currentTimeStamp: clock,
+  };
+  return {
+    nativeEvent: { touches: [{}], changedTouches: [{}], locationX, pageX: now[0], pageY: now[1] },
+    touchHistory: { touchBank: [record], numberActiveTouches: 1, indexOfSingleActiveTouch: 0, mostRecentTimeStamp: clock },
+    persist() {},
+  };
+}
+
+const listens = (node: Node) => !!node.props.onMoveShouldSetResponderCapture; // one of our finger-followers
+
+export async function drag(target: unknown, move: Point, options: { from?: Point; locationX?: number } = {}) {
+  const from = options.from ?? [200, 400];
+  const path: Node[] = [];
+  for (let node = target as Node | null; node; node = node.parent) path.push(node);
+
+  await act(async () => {
+    const down = touch(from, from, from, options.locationX);
+    [...path].reverse().forEach((node) => listens(node) && node.props.onStartShouldSetResponderCapture?.(down));
+    let holder = path.find((node) => node.props.onStartShouldSetResponder?.(down) || (node.props.onClick && node.props.onResponderGrant));
+    if (holder && listens(holder)) holder.props.onResponderGrant(down);
+
+    let begin = from;
+    const holds = holder && listens(holder);
+    if (!holds) {
+      // a first small movement, which is when the boxes around get asked
+      begin = [from[0] + Math.sign(move[0]) * 20, from[1] + Math.sign(move[1]) * 20];
+      const nudge = touch(from, from, begin);
+      const around = holder ? path.slice(path.indexOf(holder) + 1) : path;
+      const taker =
+        [...around].reverse().find((node) => node.props.onMoveShouldSetResponderCapture?.(nudge)) ??
+        around.find((node) => node.props.onMoveShouldSetResponder?.(nudge));
+      if (!taker) return;
+      holder = taker;
+      holder.props.onResponderGrant(nudge);
+    } else {
+      // something inside already holds it: the boxes around may ask, and it may say no
+      const nudge = touch(from, from, [from[0] + move[0], from[1] + move[1]]);
+      const around = path.slice(path.indexOf(holder!) + 1);
+      const taker =
+        [...around].reverse().find((node) => node.props.onMoveShouldSetResponderCapture?.(nudge)) ??
+        around.find((node) => node.props.onMoveShouldSetResponder?.(nudge));
+      if (taker && holder!.props.onResponderTerminationRequest?.(nudge) !== false) {
+        holder!.props.onResponderTerminate?.(nudge);
+        holder = taker;
+        holder.props.onResponderGrant(nudge);
+      }
+    }
+
+    const end: Point = [begin[0] + move[0], begin[1] + move[1]];
+    holder!.props.onResponderMove(touch(from, begin, end, options.locationX));
+    holder!.props.onResponderRelease(touch(from, end, end, options.locationX));
+  });
+  await wait(900);
+}

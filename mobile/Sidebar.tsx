@@ -9,6 +9,7 @@ type Colors = { background: string; panel: string; card: string; text: string; s
 
 type Props = {
   visible: boolean;
+  onSignOut?: () => void;
   onClose: () => void;
   myName: string;
   herName: string;
@@ -23,7 +24,7 @@ type Props = {
 
 const WIDTH = 312;
 
-export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, onPhoto, mode, onMode, colors, veil }: Props) {
+export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, onPhoto, mode, onMode, colors, veil, onSignOut }: Props) {
   const [page, setPage] = useState<'menu' | 'lists'>('menu');
   const [link, setLink] = useState('');
   const slide = useRef(new Animated.Value(WIDTH)).current;
@@ -86,7 +87,7 @@ export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, 
 
             <View style={styles.foot}>
               <Text style={styles.soft}>sosu {require('./app.json').expo.version}</Text>
-              <Springy style={styles.tall} onPress={() => Alert.alert('Sign-in is not built yet')} accessibilityLabel="Sign out">
+              <Springy style={styles.tall} onPress={onSignOut ?? (() => Alert.alert('Sign-in is not set up yet'))} accessibilityLabel="Sign out">
                 <Text style={styles.body}>Sign out</Text>
               </Springy>
             </View>

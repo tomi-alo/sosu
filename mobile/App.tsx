@@ -10,36 +10,8 @@ import { Sidebar, type Mode } from './Sidebar';
 import { useEffect, useRef, useState } from 'react';
 import { ActionSheetIOS, Alert, Animated, Easing, Image, Modal, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View } from 'react-native';
 import { clock, type QueueSong } from './CircleQueue';
+import { dark, light } from './colors';
 import { Player, type Song } from './Player';
-
-const dark = {
-  background: '#161513',
-  card: '#262421',
-  text: '#efe9de',
-  panel: '#22201d',
-  soft: '#aaa398',
-  line: '#322f2b',
-  aux: '#efe9de',
-  onAux: '#161513',
-  me: '#f5943a',
-  her: '#8ad4f5',
-  meText: '#f5943a',
-  herText: '#8ad4f5',
-};
-const light = {
-  background: '#f7f4ee',
-  card: '#ede7dc',
-  text: '#1f1b16',
-  panel: '#ffffff',
-  soft: '#5e554a',
-  line: '#e2dbce',
-  aux: '#2b2621', // dark brown-grey, so it shows on cream
-  onAux: '#f7f4ee',
-  me: '#f5943a', // same true heart colours as dark: only the bar uses them
-  her: '#8ad4f5',
-  meText: '#a4570b', // darker, or the words vanish into the cream
-  herText: '#0b668e',
-};
 
 // stand-in songs; later these come from Supabase. mine = from your playlist, or added by you
 const songs = [
@@ -55,7 +27,7 @@ const songs = [
   { id: '10', title: 'Too Sweet', artist: 'Hozier', mine: false },
 ];
 
-export default function App() {
+export default function App({ onSignOut }: { onSignOut?: () => void }) {
   const phone = useColorScheme();
   const [choice, setIsLight] = useState<boolean | null>(null); // null = you haven't chosen, so follow the phone
   const isLight = choice ?? phone === 'light';
@@ -419,6 +391,7 @@ export default function App() {
       {/* the fade between light and dark; touches pass straight through it */}
       <Animated.View testID="theme-veil" pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: veilColour, opacity: veil }]} />
       <Sidebar
+        onSignOut={onSignOut}
         veil={{ colour: veilColour, opacity: veil }}
         visible={menuOpen}
         onClose={() => setMenuOpen(false)}

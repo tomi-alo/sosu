@@ -24,7 +24,7 @@ test('it does not claim a Spotify connection that does not exist', async () => {
 
 test.each([
   ['Switch music service', 'Apple Music comes later'],
-  ['Sign out', 'Sign-in is not built yet'],
+  ['Sign out', 'Sign-in is not set up yet'],
 ])('%s says it is not ready instead of doing nothing', async (button, message) => {
   await open();
   await press(screen.getByLabelText(button));

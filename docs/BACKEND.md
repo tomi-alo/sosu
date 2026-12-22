@@ -67,7 +67,7 @@ Plain selects; the database only returns your own Mixes.
 | --- | --- |
 | `mixes` | `name`, `description`, `photo_path`, `apple_link` |
 | `mix_songs` | songs. Show `match_status = 'matched'`; "Couldn't match" is `'unmatched'`. Heart: `owner_id` |
-| `queue_items` | filter by `session_id`, `status in ('sent','waiting')`, order by `position` (`sent` = up next, locked) |
+| `queue_items` | filter by `session_id`, `status in ('sent','waiting','unconfirmed')` (show `unconfirmed` as "may not have queued", with a remove button; `refused` = Spotify would not take it), order by `position` (`sent` = up next, locked) |
 | `people` | `user_id`, `service`, `photo_path` |
 
 Nothing is pushed to the phone. Re-read when the app comes to the front, and every few seconds during a drive.
@@ -122,7 +122,8 @@ They use port 8765. Restart Supabase (`stop`, `start`) after changing `config.js
 ## Known limits
 
 - A new drive can start while Spotify still holds a queued song from the last one; that song plays once.
-- A queued song can be lost if Spotify's reply vanishes and it never arrived.
+- If Spotify's reply to "queue this" vanishes, the song is marked `unconfirmed` and never sent again. It may still
+  play; queueing it again can then make it play twice. After two such in a row, sosu waits for a new song.
 - After playing a song that is not in the Mix, Spotify plays a fixed list (up to 49 Mix songs). Songs added to the
   Mix meanwhile do not appear until a Mix song is played.
 - "Next" right after queueing relies on Spotify taking the two requests in order.

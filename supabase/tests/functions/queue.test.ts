@@ -250,3 +250,64 @@ test("the database timer looks every few seconds while a drive is on, and not ot
     sql("delete from vault.secrets where name in ('sosu_tick_url', 'sosu_tick_secret')");
   }
 });
+
+// Tomi's rule: never send it again; say so, and whoever wants it queues it again.
+const lose = (title: string, arrives: boolean) =>
+  fake.on(QUEUE, (call) => {
+    if (!call.query.get("uri")!.endsWith(songs[title].spotify_track_id)) return undefined;
+    if (arrives) music.queue.push(call.query.get("uri")!);
+    return { status: 503 };
+  });
+const statuses = async () => (await items()).map((i) => [i.title, i.status]);
+
+test("a song with no reply is marked, not repeated, and the queue moves on", async () => {
+  await added(world.tomi, "Two");
+  await added(world.tomi, "Three");
+  lose("Two", false);
+  await tick();
+  await tick();
+  assert.deepEqual(await statuses(), [["Two", "unconfirmed"], ["Three", "sent"]]);
+  assert.equal(sent().filter((t) => t === "Two").length, 1);
+});
+
+test("an outage does not empty the queue one song at a time", async () => {
+  for (const title of ["Two", "Three", "Four", "Five"]) await added(world.tomi, title);
+  fake.on(QUEUE, { status: 503 });
+  for (let i = 0; i < 5; i++) await tick();
+  assert.equal(fake.to(QUEUE).length, 2, "two tries, then wait for a new song");
+  assert.deepEqual((await statuses()).slice(2), [["Four", "waiting"], ["Five", "waiting"]]);
+  await startsNext("Four");
+  assert.equal(fake.to(QUEUE).length, 3);
+});
+
+test("an unconfirmed song can be taken off the list but not moved", async () => {
+  const two = await added(world.tomi, "Two");
+  lose("Two", false);
+  await tick();
+  assert.ok((await rpc("queue_move", world.her, { p_item: two, p_place: 1 })).status >= 400);
+  assert.ok((await rpc("queue_remove", world.stranger, { p_item: two })).status >= 400);
+  assert.equal((await rpc("queue_remove", world.her, { p_item: two })).status, 204);
+  assert.deepEqual(await statuses(), [["Two", "removed"]]);
+});
+
+test("one that arrived after all is marked played, without counting against the next", async () => {
+  await added(world.tomi, "Two");
+  await added(world.tomi, "Three");
+  lose("Two", true);
+  await tick();
+  await tick(); // Three is now with Spotify, behind Two
+  await startsNext(); // Two plays after all
+  await startsNext("Four"); // one other song is still not proof that Three was skipped
+  assert.deepEqual(await statuses(), [["Two", "played"], ["Three", "sent"]]);
+});
+
+test("queued again after a lost reply, one start marks only one of them", async () => {
+  await added(world.tomi, "Two");
+  lose("Two", true);
+  await tick();
+  fake.reset();
+  await added(world.tomi, "Two");
+  await tick();
+  await startsNext();
+  assert.deepEqual((await items()).map((i) => i.status), ["unconfirmed", "played"]);
+});

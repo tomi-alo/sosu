@@ -159,7 +159,6 @@ Change any of them.
 | Give Spotify the next song as soon as it holds none of ours | Option A, plus: a song added mid-song still plays next |
 | A database timer (pg_cron, every 10 s) watches Spotify, only while a drive is on | sosu may be closed, and Spotify cannot call us |
 | A queued song is "played" when it starts, or after 2 other songs start | It may be skipped between two looks |
-| No reply to "add to queue": assume it arrived, never repeat | Losing one song beats queueing it every 10 seconds |
 | Spotify refuses a song 3 times: mark it `refused` and move on | It must not block the songs behind it |
 | Once Spotify has a song it cannot be moved or removed | Spotify's queue cannot be edited |
 | "Tap again" during a drive resumes or restarts only if nothing is playing | It must not restart a song people are listening to |
@@ -180,6 +179,8 @@ Change any of them.
 - **A song you both have shows the heart of whoever's copy went in first.** In one import of both, hers goes in first.
   (First answer was "hers wins"; changed to first in.)
 - **Queue:** only the song Spotify already holds is locked. Every other queued song stays editable.
+- **No reply to "add to queue":** never send it again; the screen says it may not have queued and you queue it
+  yourself. Playing something else does not touch the queue.
 - **Added:** pause, resume, next and "play this song now" for either of us during a drive; phone before computer.
 
 ### Choices Claude made building those
@@ -191,4 +192,5 @@ Change any of them.
 | Playing the song Spotify already holds is a "next" | Otherwise it would play twice |
 | Two "next" taps within 2 seconds skip once | Both of you may tap |
 | Spotify looks are ignored for 3 seconds after a play | A late, old look must not look like a skip |
+| Two lost replies in a row stop the handoff until a new song starts | An outage must not empty the queue |
 | A song Spotify holds still plays after the song you jumped to | It cannot be taken out of Spotify's queue |

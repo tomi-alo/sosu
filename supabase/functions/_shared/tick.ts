@@ -42,10 +42,12 @@ async function handOff(sessionId: string, deviceId?: string) {
     const reply = await spotify("POST", `/me/player/queue?${query}`);
     if (reply.status === 400 || reply.status === 403) ok(await db.rpc("refuse_queue_item", { p_item: item.id }));
     else if (reply.status >= 300) await release(); // no device, or slow down: certainly not added
+    else ok(await db.from("sessions").update({ lost_in_a_row: 0 }).eq("id", sessionId));
   } catch (error) {
-    // With no answer it may be in Spotify's queue already, so it stays "sent". If it is not, two other
-    // songs starting will free the slot. Losing one song is better than queueing it over and over.
-    if (!(error instanceof SosuError && error.code === "spotify_no_answer")) await release();
+    // With no answer it may be in Spotify's queue already, so it is never sent again.
+    if (error instanceof SosuError && error.code === "spotify_no_answer") {
+      ok(await db.rpc("lose_queue_item", { p_item: item.id }));
+    } else await release();
     throw error;
   }
 }

@@ -1,4 +1,4 @@
-// Pause, resume, next and "play this now", for either of us while a drive is on.
+// Pause, resume, next, "play this now" and ending the drive, for either of us while a drive is on.
 // These act wherever the music already is, so a tap never moves it to another device.
 import { chooseDevice, noDevice, play } from "../_shared/device.ts";
 import { db, ok, requireMember, requirePerson, serve, SosuError } from "../_shared/http.ts";
@@ -15,10 +15,11 @@ type Drive = { id: string; mixId: string; currentTrack: string | null };
 serve(async (request, body) => {
   const person = await requirePerson(request);
   const mixId = await requireMember(person, body.mix_id);
-  if (!["pause", "resume", "next", "play"].includes(body.action)) throw new SosuError("bad_request", "Do what?");
+  if (!["pause", "resume", "next", "play", "end"].includes(body.action)) throw new SosuError("bad_request", "Do what?");
 
   ok(await db.rpc("end_idle_sessions"));
   const row = ok(await db.from("sessions").select("id, current_track_id").eq("mix_id", mixId).is("ended_at", null).maybeSingle());
+  if (body.action === "end") return { done: true, paused: row ? await end(row.id) : true };
   if (!row) throw new SosuError("no_drive", "Nobody is on aux yet.", 409);
   const drive: Drive = { id: row.id, mixId, currentTrack: row.current_track_id };
   ok(await db.from("sessions").update({ last_activity_at: new Date().toISOString() }).eq("id", drive.id)); // a tap
@@ -47,6 +48,18 @@ async function pause() {
   // Spotify answers 403 to "pause" when already paused. That is what was wanted.
   if (reply.status === 403 && (await nowPlaying())?.is_playing === false) return;
   if (reply.status >= 300) throw refused();
+}
+
+// The drive ends even if Spotify will not answer: a drive left open would let songs into Tomi's music.
+async function end(session: string) {
+  let paused = true;
+  try {
+    await pause();
+  } catch {
+    paused = false;
+  }
+  ok(await db.from("sessions").update({ ended_at: new Date().toISOString(), is_playing: false }).eq("id", session));
+  return paused;
 }
 
 async function resume(mixId: string) {

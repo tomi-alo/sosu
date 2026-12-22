@@ -30,6 +30,7 @@ const { data, error } = await supabase.functions.invoke("on-aux", { body: { mix_
 | `import` | `{mix_id, apple_link?, spotify_playlist_ids?, limit?}`; neither = resync her link | `{sources, added, matched, remaining, unmatched:[{title,artist}]}` | `no_songs`, `bad_link`, `apple_unreachable`, `playlist_closed`, `import_running` |
 | `on-aux` | `{mix_id}` (Tomi) | `{session_id, device_name, already}` | `no_device`, `empty_mix`, `import_running`, `not_allowed` |
 | `player` | `{mix_id, action:"pause"\|"resume"\|"next"}` (either of you, during a drive) | `{done}` | `no_drive`, `no_device` |
+| `player` | `{mix_id, action:"end"}` (either of you): pauses the music and ends the drive | `{done, paused}` | |
 | `player` | `{mix_id, action:"play", song_id \| item_id \| track}` (one of the three) | `{done}` | `no_drive`, `no_device`, `bad_request` |
 | `search` | `{q}` | `{results:[{spotify_track_id,isrc,title,artist,duration_ms,image}]}` (10 at most) | |
 | `add-song` | `{mix_id, to:"mix", track:<a search result>}` | `{already}` | |

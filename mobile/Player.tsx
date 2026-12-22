@@ -200,7 +200,7 @@ export function Player(props: Props) {
               <View style={styles.tap} />
             </View>
               {/* the player shrinks to one line above the queue */}
-          <View style={[styles.mini, { borderBottomColor: accent }]}>
+          <View style={styles.mini}>
             <View style={[styles.miniArt, { backgroundColor: colors.card }]}>{cover(playing.id)}</View>
             <View style={{ flex: 1 }}>
               <Text style={[styles.artist, { color: colors.text }]} numberOfLines={1}>{playing.title}</Text>
@@ -209,6 +209,9 @@ export function Player(props: Props) {
             <Springy style={styles.tap} onPress={props.onPause} accessibilityLabel={paused ? 'Play' : 'Pause'}>
               <Ionicons name={paused ? 'play' : 'pause'} size={24} color={colors.text} />
             </Springy>
+          </View>
+          <View style={[styles.track, { backgroundColor: colors.line }]}>
+            <View testID="strip-progress" style={[styles.played, { backgroundColor: accent, width: `${Math.min(100, (props.position / (props.lengths[playing.id] ?? 200)) * 100)}%` }]} />
           </View>
             </View>
           </GestureDetector>
@@ -252,6 +255,8 @@ const styles = StyleSheet.create({
   skip: { width: 56, height: 56, alignItems: 'center', justifyContent: 'center' },
   pause: { width: 80, height: 80, borderRadius: 40, alignItems: 'center', justifyContent: 'center' },
   upNext: { height: 56, borderRadius: 16, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 12 },
-  mini: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingBottom: 12, borderBottomWidth: 3 },
+  mini: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingBottom: 12 },
+  track: { height: 3, overflow: 'hidden' },
+  played: { height: 3 },
   miniArt: { width: 56, height: 56, borderRadius: 8, overflow: 'hidden' },
 });

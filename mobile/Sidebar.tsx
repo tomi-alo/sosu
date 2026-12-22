@@ -130,7 +130,7 @@ const makeStyles = (colors: Colors) =>
     dim: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: '#00000080' },
     panel: { position: 'absolute', top: 0, right: 0, bottom: 0, width: WIDTH, paddingTop: 64, paddingHorizontal: 24, paddingBottom: 40, backgroundColor: colors.panel, borderTopLeftRadius: 24, borderBottomLeftRadius: 24 },
     who: { flexDirection: 'row', alignItems: 'center', gap: 16 },
-    photo: { width: 72, height: 72, borderRadius: 36, borderWidth: 3, borderColor: colors.me, overflow: 'hidden', backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
+    photo: { width: 72, height: 72, borderRadius: 36, overflow: 'hidden', backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
     image: { width: '100%', height: '100%' },
     letter: { color: colors.text, fontSize: 28, fontWeight: '600' },
     tall: { minHeight: 44, justifyContent: 'center' },

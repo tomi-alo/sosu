@@ -180,3 +180,24 @@ test("using the player counts as a tap for the one-hour rule", async () => {
   const [drive] = await admin.select("sessions", "ended_at=is.null");
   assert.ok(Date.now() - Date.parse(drive.last_activity_at) < 60_000);
 });
+
+const ongoing = () => admin.select("sessions", "ended_at=is.null");
+
+test("end session: the music pauses and the drive is over, from either phone", async () => {
+  await does(world.her, "end");
+  assert.equal(music.player!.is_playing, false);
+  assert.equal((await ongoing()).length, 0);
+  await does(world.tomi, "end"); // tapping it again is not an error
+});
+
+test("end session still ends the drive when Spotify will not pause", async () => {
+  fake.on("PUT /spotify/me/player/pause", { status: 503 });
+  assert.equal((await does(world.tomi, "end")).paused, false);
+  assert.equal((await ongoing()).length, 0);
+});
+
+test("a stranger cannot end a drive or stop the music", async () => {
+  assert.equal((await player(world.stranger, "end")).status, 403);
+  assert.equal(music.player!.is_playing, true);
+  assert.equal((await ongoing()).length, 1);
+});

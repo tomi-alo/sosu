@@ -5,7 +5,7 @@ import { File, Paths } from 'expo-file-system';
 import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
 import { StatusBar } from 'expo-status-bar';
-import { NowPlaying, Springy } from './Motion';
+import { NowPlaying, Pop, Springy } from './Motion';
 import { Sidebar, type Mode } from './Sidebar';
 import { useEffect, useRef, useState } from 'react';
 import { ActionSheetIOS, Alert, Animated, Easing, Image, Modal, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View } from 'react-native';
@@ -27,7 +27,17 @@ const songs = [
   { id: '10', title: 'Too Sweet', artist: 'Hozier', mine: false },
 ];
 
-export default function App({ onSignOut }: { onSignOut?: () => void }) {
+// stands in for the server until the functions are live: start and end always work
+const standIn = { start: async () => {}, end: async () => {} };
+
+type Props = { onSignOut?: () => void; auxAtStart?: 'none' | 'me' | 'her'; canHost?: boolean; drive?: typeof standIn };
+
+// auxAtStart and canHost will come from the server too. canHost is false on her phone in v1.
+export default function App({ onSignOut, auxAtStart = 'none', canHost = true, drive = standIn }: Props) {
+  const [starting, setStarting] = useState(false);
+  const [aux, setAux] = useState(auxAtStart);
+  const [asking, setAsking] = useState(false);
+  const [question, setQuestion] = useState<'end' | 'take'>('end');
   const phone = useColorScheme();
   const [choice, setIsLight] = useState<boolean | null>(null); // null = you haven't chosen, so follow the phone
   const isLight = choice ?? phone === 'light';
@@ -120,6 +130,36 @@ export default function App({ onSignOut }: { onSignOut?: () => void }) {
   function playMix() {
     if (started) setPaused(!paused);
     else play(order[0]);
+  }
+
+  function tapAux() {
+    if (starting) return;
+    if (!canHost && aux !== 'me') return Alert.alert('Only Tomi can start the music for now.');
+    if (aux === 'none') return void startDrive();
+    setQuestion(aux === 'me' ? 'end' : 'take');
+    setAsking(true);
+  }
+
+  // you're only on aux once the music has really started
+  async function startDrive() {
+    setStarting(true);
+    try {
+      await drive.start();
+      setAux('me');
+    } catch (error) {
+      Alert.alert((error as Error).message);
+    }
+    setStarting(false);
+  }
+
+  async function endSession() {
+    try {
+      await drive.end();
+      setAux('none');
+      setPaused(true);
+    } catch (error) {
+      Alert.alert((error as Error).message);
+    }
   }
 
   function toggleShuffle() {
@@ -305,11 +345,11 @@ export default function App({ onSignOut }: { onSignOut?: () => void }) {
           </Springy>
           <View style={styles.playSide}>
           <Springy style={styles.toggle} onPress={toggleShuffle} accessibilityLabel={shuffled ? 'Turn shuffle off' : 'Turn shuffle on'}>
-            <Ionicons name="shuffle" size={28} color={shuffled ? (shuffleMine ? colors.meText : colors.herText) : colors.soft} />
-            {shuffled && <View testID="shuffle-dot" style={[styles.dot, { backgroundColor: shuffleMine ? colors.meText : colors.herText }]} />}
+            {shuffled && <View testID="shuffle-dot" style={[styles.lit, { backgroundColor: shuffleMine ? colors.me : colors.her }]} />}
+            <Ionicons name="shuffle" size={26} color={shuffled ? '#161513' : colors.soft} />
           </Springy>
           <Springy style={styles.playButton} onPress={playMix} accessibilityLabel={paused ? 'Play Car Mix' : 'Pause Car Mix'}>
-            <Ionicons name={paused ? 'play' : 'pause'} size={28} color={colors.onAux} />
+            <Ionicons name={paused ? 'play' : 'pause'} size={22} color={colors.onAux} style={paused && styles.nudge} />
           </Springy>
           </View>
         </View>
@@ -341,7 +381,7 @@ export default function App({ onSignOut }: { onSignOut?: () => void }) {
       {}
       {started && (
       <View {...miniSwipe.panHandlers} style={styles.miniPlace}>
-      <Pressable style={[styles.mini, { borderBottomColor: playing.mine ? colors.me : colors.her }]} onPress={() => { setStartView('player'); setPlayerOpen(true); }}>
+      <Pressable style={styles.mini} onPress={() => { setStartView('player'); setPlayerOpen(true); }}>
         <BlurView style={StyleSheet.absoluteFill} intensity={60} tint={isLight ? 'light' : 'dark'} />
         <Animated.View style={[styles.miniSong, { transform: [{ translateX: swipeX }] }]}>
         <View style={styles.art}>{covers[playing.id] && <Image source={{ uri: covers[playing.id] }} style={styles.coverImage} />}</View>
@@ -357,6 +397,10 @@ export default function App({ onSignOut }: { onSignOut?: () => void }) {
         <Springy style={styles.toggle} onPress={() => setPaused(!paused)} accessibilityLabel={paused ? 'Play' : 'Pause'}>
           <Ionicons name={paused ? 'play' : 'pause'} size={22} color={colors.text} />
         </Springy>
+        {/* how far into the song you are */}
+        <View style={styles.track}>
+          <View testID="mini-progress" style={{ height: 3, backgroundColor: playing.mine ? colors.me : colors.her, width: `${Math.min(100, (position / length) * 100)}%` }} />
+        </View>
       </Pressable>
       </View>
       )}
@@ -384,10 +428,24 @@ export default function App({ onSignOut }: { onSignOut?: () => void }) {
       </Modal>
 
       {/* floating button that stays put while the list scrolls; does nothing yet */}
-      <Pressable style={({ pressed }) => [styles.aux, pressed && styles.auxPressed]}>
+      <Springy style={styles.aux} onPress={tapAux}>
         <BlurView style={StyleSheet.absoluteFill} intensity={40} tint={isLight ? 'dark' : 'light'} />
-        <Text style={styles.auxText}>I'm on aux</Text>
-      </Pressable>
+        {aux !== 'none' && <View style={[styles.auxDot, { backgroundColor: aux === 'me' ? colors.me : colors.her }]} />}
+        <Text style={styles.auxText}>{starting ? 'Starting…' : aux === 'none' ? "I'm on aux" : aux === 'me' ? "You're on aux" : `${herName} is on aux`}</Text>
+      </Springy>
+      {asking && <View style={styles.askVeil} />}
+      <Pop show={asking} style={styles.askPlace}>
+          <View style={styles.ask} accessibilityViewIsModal>
+            <Text style={styles.askTitle}>{question === 'end' ? 'End the session?' : 'Take over?'}</Text>
+            <Text style={styles.soft}>{question === 'end' ? 'Nobody can add to your queue after this.' : `${herName} is on aux. The music moves to your Spotify.`}</Text>
+            <Springy style={styles.askYes} onPress={() => { setAsking(false); if (question === 'end') endSession(); else startDrive(); }}>
+              <Text style={styles.auxText}>{question === 'end' ? 'End session' : 'Take over'}</Text>
+            </Springy>
+            <Springy style={styles.askNo} onPress={() => setAsking(false)}>
+              <Text style={styles.songTitle}>{question === 'end' ? 'Keep going' : 'Not now'}</Text>
+            </Springy>
+          </View>
+      </Pop>
       {/* the fade between light and dark; touches pass straight through it */}
       <Animated.View testID="theme-veil" pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: veilColour, opacity: veil }]} />
       <Sidebar
@@ -417,6 +475,7 @@ const makeStyles = (colors: typeof dark) =>
     content: { paddingTop: 64, paddingHorizontal: 20, paddingBottom: 208 }, // room for the clock and the button
     header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
     title: { color: colors.text, fontSize: 40, fontWeight: '800', letterSpacing: -1 },
+    lit: { position: 'absolute', width: 44, height: 44, borderRadius: 22 },
     toggle: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
     avatar: { overflow: 'hidden', width: 44, height: 44, borderRadius: 22, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
     avatarLetter: { color: colors.text, fontSize: 18, fontWeight: '600' },
@@ -436,19 +495,26 @@ const makeStyles = (colors: typeof dark) =>
     playSide: { flexDirection: 'row', alignItems: 'center', gap: 16 },
     description: { color: colors.soft, fontSize: 15, marginTop: 8, padding: 0, minHeight: 24 },
     playRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 16, marginTop: 8, marginBottom: 16 },
-    dot: { position: 'absolute', bottom: 4, width: 4, height: 4, borderRadius: 2 },
-    playButton: { width: 56, height: 56, borderRadius: 28, backgroundColor: colors.aux, alignItems: 'center', justifyContent: 'center' },
+    nudge: { marginLeft: 3 },
+    playButton: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.aux, alignItems: 'center', justifyContent: 'center' },
     end: { color: colors.soft, fontSize: 13, textAlign: 'center', paddingVertical: 16 },
     row: { flexDirection: 'row', alignItems: 'center', gap: 12, height: 64 },
     art: { width: 48, height: 48, borderRadius: 4, overflow: 'hidden', backgroundColor: colors.card },
     rowWords: { flex: 1 },
     playingVeil: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: '#000000a0', alignItems: 'center', justifyContent: 'center' },
     songTitle: { color: colors.text, fontSize: 16 },
-    aux: { position: 'absolute', left: 20, right: 20, bottom: 40, height: 56, borderRadius: 16, overflow: 'hidden', backgroundColor: colors.aux + 'cc', alignItems: 'center', justifyContent: 'center' },
+    aux: { position: 'absolute', left: 20, right: 20, bottom: 40, height: 56, borderRadius: 16, overflow: 'hidden', backgroundColor: colors.aux, flexDirection: 'row', gap: 10, alignItems: 'center', justifyContent: 'center' },
+    auxDot: { width: 10, height: 10, borderRadius: 5 },
+    askVeil: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: '#00000099' },
+    askPlace: { position: 'absolute', left: 12, right: 12, bottom: 24 },
+    ask: { padding: 24, borderRadius: 24, backgroundColor: colors.card, gap: 12 },
+    askTitle: { color: colors.text, fontSize: 20, fontWeight: '600' },
+    askNo: { height: 48, alignItems: 'center', justifyContent: 'center' },
+    askYes: { height: 56, borderRadius: 16, backgroundColor: colors.aux, alignItems: 'center', justifyContent: 'center' },
     miniPlace: { position: 'absolute', left: 12, right: 12, bottom: 104 },
-    mini: { height: 68, borderRadius: 16, overflow: 'hidden', backgroundColor: colors.card + '99', borderBottomWidth: 3, paddingLeft: 10, paddingRight: 8, flexDirection: 'row', alignItems: 'center', gap: 12 },
+    mini: { height: 68, borderRadius: 16, overflow: 'hidden', backgroundColor: colors.card + '99', paddingLeft: 10, paddingRight: 8, flexDirection: 'row', alignItems: 'center', gap: 12 },
+    track: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 3, backgroundColor: colors.line },
     miniSong: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 },
     upNextSmall: { color: colors.soft, fontSize: 13, marginTop: 2 },
-    auxPressed: { opacity: 0.8, transform: [{ scale: 0.98 }] },
     auxText: { color: colors.onAux, fontSize: 17, fontWeight: '600' },
   });

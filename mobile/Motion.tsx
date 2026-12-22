@@ -11,7 +11,7 @@ export function Springy({ style, ...props }: Omit<PressableProps, 'style'> & { s
 }
 
 // for things that appear and go away: it stays on screen long enough to animate out
-export function Pop({ show, children }: { show: boolean; children: ReactNode }) {
+export function Pop({ show, style, children }: { show: boolean; style?: StyleProp<ViewStyle>; children: ReactNode }) {
   const [mounted, setMounted] = useState(show);
   const amount = useRef(new Animated.Value(0)).current;
   if (show && !mounted) setMounted(true);
@@ -24,7 +24,7 @@ export function Pop({ show, children }: { show: boolean; children: ReactNode }) 
   if (!mounted) return null;
   const scale = amount.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1] });
   const translateY = amount.interpolate({ inputRange: [0, 1], outputRange: [-10, 0] });
-  return <Animated.View style={{ opacity: amount, transform: [{ translateY }, { scale }] }}>{children}</Animated.View>;
+  return <Animated.View style={[style, { opacity: amount, transform: [{ translateY }, { scale }] }]}>{children}</Animated.View>;
 }
 
 // three little bars that bounce while a song plays, and sit still when it is paused

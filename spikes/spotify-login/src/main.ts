@@ -40,10 +40,6 @@ document
 
 const ticket = new URLSearchParams(window.location.search).get("code");
 
-if (ticket) {
-  console.log(ticket);
-}
-
 const verifier = localStorage.getItem("pkce_verifier");
 
 if (ticket && verifier) {
@@ -62,10 +58,12 @@ if (ticket && verifier) {
   });
 
   const data = await response.json();
-  console.log(data);
 
   if (data.access_token) {
     localStorage.setItem("access_token", data.access_token); // keep the key card across reloads
+  }
+  if (data.refresh_token) {
+    localStorage.setItem("refresh_token", data.refresh_token); // the master key, kept only for the rotation test
   }
   localStorage.removeItem("pkce_verifier"); // the secret is single-use, done with it
   history.replaceState(null, "", "/"); // wipe ?code= from the URL so a reload doesn't re-send a used ticket
@@ -89,8 +87,55 @@ app.insertAdjacentHTML(
    <button id="load">load her songs</button>
    <button id="find">search her first song</button>
    <button id="all">match ALL her songs</button>
+   <button id="rotation">rotation test (renew twice with the old master key)</button>
    <pre id="out"></pre>`, // #out = where call results will show
 );
+
+// Rotation test: does renewing kill the old master key? Prints statuses and yes/no only, never a token.
+document.querySelector("#rotation")!.addEventListener("click", async () => {
+  const out = document.querySelector("#out")!;
+  const old = localStorage.getItem("refresh_token"); // master key #1
+  if (!old) {
+    out.textContent = 'No master key saved. Press "Log in with Spotify" first.';
+    return;
+  }
+
+  // one renewal call: trade a master key for a new key card
+  const renew = async (masterKey: string) => {
+    const response = await fetch("https://accounts.spotify.com/api/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        refresh_token: masterKey,
+        client_id: CLIENT_ID,
+      }),
+    });
+    return { status: response.status, data: await response.json() };
+  };
+
+  const first = await renew(old); // renewal 1, with master key #1
+  const newMaster = first.data.refresh_token as string | undefined; // only present if Spotify sent a new one
+  if (newMaster) localStorage.setItem("refresh_token", newMaster); // keep the newest master key, in case Spotify killed #1
+
+  const second = await renew(old); // renewal 2, with the SAME old master key #1
+
+  out.textContent =
+    `Renewal 1 with key #1: HTTP ${first.status}\n` +
+    `Spotify sent a NEW master key: ${newMaster ? "yes" : "no"}\n` +
+    `New one differs from #1: ${newMaster ? (newMaster !== old ? "yes" : "no (same)") : "n/a"}\n\n` +
+    `Renewal 2 with the OLD key #1 again: HTTP ${second.status}` +
+    (second.data.error ? ` (${second.data.error})` : "") + // e.g. invalid_grant; Spotify's error name, not a secret
+    `\n\nOld key still works after renewal: ${
+      first.status !== 200
+        ? "INCONCLUSIVE (renewal 1 failed)"
+        : second.status === 200
+          ? "YES"
+          : second.data.error === "invalid_grant"
+            ? "NO"
+            : "INCONCLUSIVE (renewal 2 failed for another reason)"
+    }`;
+});
 
 // Match every song, one at a time, and sort them into two piles.
 document.querySelector("#all")!.addEventListener("click", async () => {

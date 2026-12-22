@@ -29,3 +29,16 @@ Docs = Spotify's February 2026 dev-mode migration guide + March 2026 changelog.
 - Empty replies (204) are normal for player calls: read `response.text()` before parsing JSON.
 - Scopes used: `user-read-private playlist-modify-private playlist-modify-public user-modify-playback-state
 user-read-playback-state`.
+
+## Refresh token rotation (tested 2026-12-22)
+
+The "rotation test" button renews twice with the same refresh token (master key #1).
+
+| Step                                  | Result                                                               |
+| ------------------------------------- | -------------------------------------------------------------------- |
+| Renewal 1 with key #1                 | HTTP 200, **no new refresh token** in the reply                      |
+| Renewal 2 with the same old key #1    | HTTP 200: the old key still works                                    |
+
+- Under PKCE, Spotify did not rotate the refresh token for this app on this day. Two renewals at once are harmless, so sosu has no lock around renewal.
+- Limits: one run, two renewals seconds apart. It does not rule out rotation later or near expiry. Spotify's docs say a new token _may_ be sent, so the server must save one if it arrives and log a row in `token_events` (the tripwire).
+- Still unverified: the ~6-month refresh token expiry, and whether the owner's Premium must stay active.

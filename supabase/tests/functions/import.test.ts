@@ -208,3 +208,15 @@ test("smaller pages from Spotify than asked for skip nothing", async () => {
   const reply = await run(world.tomi, { spotify_playlist_ids: ["road1"] });
   assert.equal(reply.body.added, 120, reply.text);
 });
+
+test("the heart on a shared song goes to whoever's copy went in first", async () => {
+  music.mine.road1.tracks.push(track("Halo", "Beyoncé"));
+  const heart = async () => (await songs()).find((s) => s.title === "Halo" && s.match_status === "matched").owner_id;
+  await run(world.tomi, both); // one import: hers is written first
+  assert.equal(await heart(), world.her.id);
+
+  await admin.remove("mix_songs", `mix_id=eq.${world.carMix}`);
+  await run(world.tomi, { spotify_playlist_ids: ["road1"] });
+  await run(world.tomi, { apple_link: APPLE_LINK });
+  assert.equal(await heart(), world.tomi.id);
+});

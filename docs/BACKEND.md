@@ -29,13 +29,17 @@ const { data, error } = await supabase.functions.invoke("on-aux", { body: { mix_
 | `import` | `{action:"playlists"}` (Tomi) | `{playlists:[{id,name,songs}]}` | |
 | `import` | `{mix_id, apple_link?, spotify_playlist_ids?, limit?}`; neither = resync her link | `{added, matched, remaining, unmatched:[{title,artist}]}` | `no_songs`, `bad_link`, `apple_unreachable`, `playlist_closed`, `import_running` |
 | `on-aux` | `{mix_id}` (Tomi) | `{session_id, device_name, already}` | `no_device`, `empty_mix`, `import_running`, `not_allowed` |
+| `player` | `{mix_id, action:"pause"\|"resume"\|"next"}` (either of you, during a drive) | `{done}` | `no_drive`, `no_device` |
+| `player` | `{mix_id, action:"play", song_id \| item_id \| track}` (one of the three) | `{done}` | `no_drive`, `no_device`, `bad_request` |
 | `search` | `{q}` | `{results:[{spotify_track_id,isrc,title,artist,duration_ms,image}]}` (10 at most) | |
 | `add-song` | `{mix_id, to:"mix", track:<a search result>}` | `{already}` | |
 | `add-song` | `{mix_id, to:"queue", track:<a search result>}` | `{item_id}` | `no_drive` |
 | `tick` | `{}` | `{active}` | |
 
 Any of them can also answer `signed_out`, `not_allowed`, `connect_spotify`, `reconnect_spotify`,
-`spotify_unreachable`, `spotify_refused` or `server_error`.
+`spotify_unreachable`, `spotify_refused`, `bad_request` or `server_error`.
+
+On `no_device`, open the Spotify app (`spotify:` link) on Tomi's phone and try again. Her phone can only show the message.
 
 - **Import:** call it again while `remaining > 0`.
 - **`tick`:** call it right after `queue_add` so the song reaches Spotify without waiting for the timer.
@@ -110,7 +114,8 @@ They use port 8765. Restart Supabase (`stop`, `start`) after changing `config.js
 
 ## Not built
 
-- **Play a chosen song now, and Shuffle** (decided in the design session on 2026-12-22, after this list was set).
+- **Shuffle** (decided in the design session). sosu does not touch Spotify's shuffle setting, so if it is on in
+  Spotify, Car Mix plays shuffled.
 - Take over, her phone hosting, making a second Mix, removing a song from a Mix, the Apple Music copy of a Mix,
   "paste a song list", stats.
 
@@ -118,6 +123,10 @@ They use port 8765. Restart Supabase (`stop`, `start`) after changing `config.js
 
 - A new drive can start while Spotify still holds a queued song from the last one; that song plays once.
 - A queued song can be lost if Spotify's reply vanishes and it never arrived.
+- After playing a song that is not in the Mix, Spotify plays a fixed list (up to 49 Mix songs). Songs added to the
+  Mix meanwhile do not appear until a Mix song is played.
+- "Next" right after queueing relies on Spotify taking the two requests in order.
+- It is assumed, not tried, that starting a new song keeps the song already in Spotify's queue.
 - Spotify's "wait this long" header is ignored.
 - Deleted or replaced photos stay in storage.
 - A Spotify login lasts 180 days, then Tomi has to connect again.
@@ -125,6 +134,9 @@ They use port 8765. Restart Supabase (`stop`, `start`) after changing `config.js
 ## Making it live (by hand)
 
 Do these in order. Nothing here has been done.
+
+**The app is still a mock.** It has no sign-in or Spotify login screen and calls none of this, so steps 7 and 12
+need that work first. `sosu://callback` works only in a real build (TestFlight), not in Expo Go.
 
 1. Read the diff, then merge `backend` into `main`.
 2. `npx supabase db push --remote` (from the folder that is linked; it applies every migration, `token_events` included).

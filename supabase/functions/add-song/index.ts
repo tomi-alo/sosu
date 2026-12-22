@@ -3,6 +3,7 @@ import { db, ok, type Person, requireMember, requirePerson, serve, SosuError } f
 import { syncPlaylistInTurn } from "../_shared/playlist.ts";
 import { forPerson } from "../_shared/spotify.ts";
 import { tick } from "../_shared/tick.ts";
+import { readTrack } from "../_shared/track.ts";
 
 serve(async (request, body) => {
   const person = await requirePerson(request);
@@ -17,16 +18,6 @@ serve(async (request, body) => {
   }
 });
 
-// Only the shape of a search result gets through.
-function readTrack(t: any) {
-  const text = (v: unknown) => typeof v === "string" && v.length > 0 && v.length <= 500;
-  if (!t || !/^[A-Za-z0-9]{1,64}$/.test(t.spotify_track_id) || !text(t.title) || !text(t.artist) ||
-      !Number.isInteger(t.duration_ms) || (t.isrc != null && !text(t.isrc))) {
-    throw new SosuError("bad_request", "Pick a song from the search results.");
-  }
-  const { spotify_track_id, title, artist, duration_ms } = t;
-  return { spotify_track_id, title, artist, duration_ms, isrc: (t.isrc ?? null) as string | null };
-}
 type Song = ReturnType<typeof readTrack>;
 
 async function toMix(person: Person, mixId: string, song: Song) {

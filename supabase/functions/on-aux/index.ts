@@ -1,9 +1,8 @@
 // "I'm on aux": pick Tomi's device, start a drive, play the Mix.
+import { chooseDevice, play } from "../_shared/device.ts";
 import { db, ok, requireMember, requirePerson, serve, SosuError } from "../_shared/http.ts";
 import { ensurePlaylist, syncPlaylistInTurn } from "../_shared/playlist.ts";
-import { forPerson, spotify, spotifyOk } from "../_shared/spotify.ts";
-
-const noDevice = () => new SosuError("no_device", "No device to play on. Open Spotify on Tomi's phone, then tap again.", 409);
+import { forPerson, spotify } from "../_shared/spotify.ts";
 
 serve(async (request, body) => {
   const person = await requirePerson(request);
@@ -54,21 +53,6 @@ serve(async (request, body) => {
     throw forPerson(error, person);
   }
 });
-
-async function chooseDevice() {
-  const devices = ((await spotifyOk("GET", "/me/player/devices"))?.devices ?? []).filter((d: any) => d.id && !d.is_restricted);
-  // A computer left open at home must not win over the phone in the car.
-  const device = devices.find((d: any) => d.is_active) ?? devices.find((d: any) => d.type === "Smartphone");
-  if (!device) throw noDevice();
-  return device;
-}
-
-// No body means "carry on from where you paused".
-async function play(deviceId: string, what?: { context_uri: string }) {
-  const played = await spotify("PUT", `/me/player/play?device_id=${encodeURIComponent(deviceId)}`, what);
-  if (played.status === 404) throw noDevice();
-  if (played.status >= 300) throw new SosuError("spotify_refused", "Spotify would not start the music.", 502);
-}
 
 // Tapping "I'm on aux" during a drive: if the music stopped, bring it back.
 async function startAgainIfSilent(mixId: string) {

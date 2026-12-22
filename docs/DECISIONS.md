@@ -146,7 +146,6 @@ Change any of them.
 
 | Chose | Why |
 | --- | --- |
-| A song in both playlists is one row; whoever imported it first keeps the heart | You left it open; this needs no new screen |
 | Her song that turns out to be a track already in the Mix is kept as `duplicate` | So resync does not search for it again |
 | Her songs are "the same" by title + artist | Matches the slice 1 rule; Apple gives no ID we rely on |
 | 50 songs matched per call; the app repeats while `remaining > 0` | A function has a time limit |
@@ -175,3 +174,21 @@ Change any of them.
 | Photos (Mix and profile): private, JPEG only, up to 5 MB; phones can add and read, never change or delete | A lost reply cannot break the live photo; old files stay behind |
 | Phones learn of changes by re-reading (no realtime) | Simplest; add realtime if it feels slow |
 | Description: up to 500 characters, last write wins | Same rule as the photo |
+
+## Decided by Tomi (2026-12-22, reviewing the backend)
+
+- **A song you both have shows the heart of whoever's copy went in first.** In one import of both, hers goes in first.
+  (First answer was "hers wins"; changed to first in.)
+- **Queue:** only the song Spotify already holds is locked. Every other queued song stays editable.
+- **Added:** pause, resume, next and "play this song now" for either of us during a drive; phone before computer.
+
+### Choices Claude made building those
+
+| Chose | Why |
+| --- | --- |
+| Pause, next and play act on the device that already has the music; "phone first" applies only when choosing one | A tap must not move the music |
+| A Mix song starts the Mix from there; any other song is followed by the rest of the Mix | No silence afterwards |
+| Playing the song Spotify already holds is a "next" | Otherwise it would play twice |
+| Two "next" taps within 2 seconds skip once | Both of you may tap |
+| Spotify looks are ignored for 3 seconds after a play | A late, old look must not look like a skip |
+| A song Spotify holds still plays after the song you jumped to | It cannot be taken out of Spotify's queue |

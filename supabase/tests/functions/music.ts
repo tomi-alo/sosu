@@ -27,6 +27,7 @@ export function musicWorld(fake: Fake) {
     devices: [] as Device[],
     player: null as null | Player, // null: Spotify is closed or idle
     queue: [] as string[], // Spotify's own queue, which nobody can edit
+    context: [] as string[], // what plays after that: the rest of the playlist
     // The current song ends (or is skipped): Spotify's queue goes first.
     nextSong(uri = world.queue.shift()) {
       world.player!.item = { id: uri!.split(":")[2], uri: uri!, type: "track" };
@@ -40,6 +41,7 @@ export function musicWorld(fake: Fake) {
       world.devices = [{ ...PHONE }];
       world.player = null;
       world.queue = [];
+      world.context = [];
     },
   };
 
@@ -70,14 +72,31 @@ export function musicWorld(fake: Fake) {
       return world.player ? { body: world.player } : { status: 204 };
     }
     if (path === "/me/player/play") {
-      const device = world.devices.find((d) => d.id === call.query.get("device_id"));
+      const named = call.query.get("device_id");
+      const device = named ? world.devices.find((d) => d.id === named) : world.player?.device;
       if (!device) return { status: 404, body: { error: { reason: "NO_ACTIVE_DEVICE" } } };
       if (!call.body) {
-        world.player!.is_playing = true; // resume
+        if (world.player!.is_playing) return { status: 403 }; // Spotify's answer to "play" while playing
+        world.player!.is_playing = true;
         return { status: 204 };
       }
-      const first = world.made[call.body.context_uri.split(":")[2]]?.[0] ?? "spotify:track:none";
-      world.player = { is_playing: true, device, progress_ms: 0, item: { id: first.split(":")[2], uri: first, type: "track" } };
+      const list: string[] = call.body.uris ?? world.made[call.body.context_uri.split(":")[2]] ?? [];
+      const at = call.body.offset ? list.indexOf(call.body.offset.uri) : 0;
+      if (at < 0) return { status: 404 };
+      world.context = list.slice(at + 1);
+      const uri = list[at] ?? "spotify:track:none";
+      world.player = { is_playing: true, device, progress_ms: 0, item: { id: uri.split(":")[2], uri, type: "track" } };
+      return { status: 204 };
+    }
+    if (path === "/me/player/pause") {
+      if (!world.player) return { status: 404 };
+      if (!world.player.is_playing) return { status: 403 };
+      world.player.is_playing = false;
+      return { status: 204 };
+    }
+    if (path === "/me/player/next") {
+      if (!world.player) return { status: 404 };
+      world.nextSong(world.queue.shift() ?? world.context.shift() ?? "spotify:track:autoplay");
       return { status: 204 };
     }
     if (path === "/me/player/queue") {

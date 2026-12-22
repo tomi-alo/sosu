@@ -215,3 +215,17 @@ test("tapping again while paused resumes instead of starting over", async () => 
   assert.equal(fake.to(PLAY).length, 2);
   assert.equal(fake.to(PLAY)[1].body, null);
 });
+
+const computer = { ...PHONE, id: "pc", name: "PC", type: "Computer" };
+for (const [name, devices, chosen] of [
+  ["a playing computer and an idle phone", [computer, { ...PHONE, is_active: false }], "phone1"],
+  ["a playing speaker and an idle phone", [{ ...PHONE, is_active: false }, { ...PHONE, id: "amp", type: "Speaker" }], "amp"],
+  ["only a playing computer", [computer], "pc"],
+] as const) {
+  test(`device choice: ${name}`, async () => {
+    music.devices = [...devices];
+    const reply = await onAux();
+    assert.equal(reply.status, 200, reply.text);
+    assert.equal(fake.to(PLAY)[0].query.get("device_id"), chosen);
+  });
+}

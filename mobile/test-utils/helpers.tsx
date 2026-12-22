@@ -14,8 +14,14 @@ export async function wait(ms: number) {
   });
 }
 
-// open the app with a fake song search: every song is 200 seconds (3:20) long
+// open the app and press Play, so there is a song going
 export async function openApp() {
+  await openAppFresh();
+  await press(screen.getByLabelText('Play Car Mix'));
+}
+
+// open the app with a fake song search: every song is 200 seconds (3:20) long
+export async function openAppFresh() {
   await AsyncStorage.clear(); // each test starts with nothing saved
   await startApp();
 }

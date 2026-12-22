@@ -30,7 +30,8 @@ async function rename(mine: string, hers: string) {
 
 test('new names show on the page and on the player, with just the name', async () => {
   await rename('Bo', 'Alexandria');
-  expect(screen.getByText('Bo 🧡 and Alexandria 🩵')).toBeTruthy();
+  expect(screen.getByLabelText("Bo's photo")).toBeTruthy();
+  expect(screen.getByLabelText("Alexandria's photo")).toBeTruthy();
   await openPlayer();
   const headline = screen.getByTestId('player-picker');
   expect(headline.props.children).toBe('Bo');
@@ -61,7 +62,8 @@ test('a chosen photo shows, and cancelling keeps the old one', async () => {
 test('names are still there after closing and opening the app', async () => {
   await rename('Bo', 'Alexandria');
   await reopenApp();
-  expect(screen.getByText('Bo 🧡 and Alexandria 🩵')).toBeTruthy();
+  expect(screen.getByLabelText("Bo's photo")).toBeTruthy();
+  expect(screen.getByLabelText("Alexandria's photo")).toBeTruthy();
 });
 
 test('the photo is still there after closing and opening the app', async () => {

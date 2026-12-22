@@ -59,13 +59,19 @@ export default function App() {
   const [choice, setIsLight] = useState<boolean | null>(null); // null = you haven't chosen, so follow the phone
   const isLight = choice ?? phone === 'light';
   const [cover, setCover] = useState<string | null>(null);
+  const [myPhoto, setMyPhoto] = useState<string | null>(null);
+  const [herPhoto, setHerPhoto] = useState<string | null>(null);
   const [myName, setMyName] = useState('Tomi');
   const [herName, setHerName] = useState('Her');
   const [editing, setEditing] = useState(false);
+  const [description, setDescription] = useState('');
 
-  // names and photo stay on this phone. Saved where you change them, so the starting values never overwrite them.
+  // names, description and photos stay on this phone. Saved where you change them, so the starting values never overwrite them.
   useEffect(() => {
-    AsyncStorage.multiGet(['myName', 'herName', 'cover']).then(([[, mine], [, hers], [, photo]]) => {
+    AsyncStorage.multiGet(['myName', 'herName', 'cover', 'description', 'myPhoto', 'herPhoto']).then(([[, mine], [, hers], [, photo], [, about], [, me], [, them]]) => {
+      if (me) setMyPhoto(new File(Paths.document, me).uri);
+      if (them) setHerPhoto(new File(Paths.document, them).uri);
+      if (about !== null) setDescription(about);
       if (mine !== null) setMyName(mine);
       if (hers !== null) setHerName(hers);
       if (photo) setCover(new File(Paths.document, photo).uri);
@@ -99,7 +105,11 @@ export default function App() {
 
   const [playing, setPlaying] = useState<Song>(songs[0]);
   const [startView, setStartView] = useState<'player' | 'queue'>('player');
-  const [paused, setPaused] = useState(false);
+  const [paused, setPaused] = useState(true);
+  const [started, setStarted] = useState(false); // nothing plays until you ask
+  const [shuffled, setShuffled] = useState<Song[] | null>(null);
+  const [shuffleMine, setShuffleMine] = useState(true);
+  const order = shuffled ?? songs;
   const [history, setHistory] = useState<Song[]>([]);
 
   const [position, setPosition] = useState(0);
@@ -118,7 +128,8 @@ export default function App() {
   }, [position, length]);
 
   function play(song: Song) {
-    setHistory([...history, playing]);
+    if (started) setHistory([...history, playing]);
+    setStarted(true);
     setPlaying(song);
     setPosition(0);
     setPaused(false);
@@ -130,8 +141,26 @@ export default function App() {
       play(queue[0]);
       setQueue(queue.slice(1));
     } else {
-      play(songs[(songs.findIndex((song) => song.id === playing.id) + 1) % songs.length]);
+      play(order[(order.findIndex((song) => song.id === playing.id) + 1) % order.length]);
     }
+  }
+
+  function playMix() {
+    if (started) setPaused(!paused);
+    else play(order[0]);
+  }
+
+  function toggleShuffle() {
+    Haptics.selectionAsync();
+    if (shuffled) return setShuffled(null);
+    setShuffleMine(Math.random() < 0.5);
+    const mixed: Song[] = [...songs];
+    for (let i = mixed.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [mixed[i], mixed[j]] = [mixed[j], mixed[i]];
+    }
+    // the song already going counts as heard, so it moves to the front
+    setShuffled(started ? [...mixed.filter((song) => song.id === playing.id), ...mixed.filter((song) => song.id !== playing.id)] : mixed);
   }
 
   function playPrevious() {
@@ -212,24 +241,24 @@ export default function App() {
   const colors = isLight ? light : dark;
   const styles = makeStyles(colors);
 
-  async function pickCover() {
+  async function pickPhoto(key: 'cover' | 'myPhoto' | 'herPhoto', show: (uri: string) => void) {
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
       allowsEditing: true,
-      aspect: [4, 3],
+      aspect: key === 'cover' ? [4, 3] : [1, 1],
     });
     if (result.canceled) return;
     // the picker's file is temporary, so keep our own copy. Only its name is saved: the app's folder can move on an update.
-    const name = `mix-cover-${Date.now()}.jpg`;
+    const name = `${key === 'cover' ? 'mix-cover' : key}-${Date.now()}.jpg`;
     const kept = new File(Paths.document, name);
     new File(result.assets[0].uri).copy(kept);
-    const old = await AsyncStorage.getItem('cover');
-    await AsyncStorage.setItem('cover', name);
+    const old = await AsyncStorage.getItem(key);
+    await AsyncStorage.setItem(key, name);
     if (old) {
       const previous = new File(Paths.document, old);
       if (previous.exists) previous.delete();
     }
-    setCover(kept.uri);
+    show(kept.uri);
   }
 
   return (
@@ -244,7 +273,11 @@ export default function App() {
               <Ionicons name={isLight ? 'moon-outline' : 'sunny-outline'} size={22} color={colors.text} />
             </Springy>
             <Springy style={styles.avatar} onPress={() => setEditing(!editing)} accessibilityLabel="Change names">
-              <Text style={styles.avatarLetter}>{myName.charAt(0).toUpperCase()}</Text>
+              {myPhoto ? (
+                <Image testID="top-photo" source={{ uri: myPhoto }} style={styles.coverImage} />
+              ) : (
+                <Text style={styles.avatarLetter}>{myName.charAt(0).toUpperCase()}</Text>
+              )}
             </Springy>
           </View>
         </View>
@@ -268,7 +301,7 @@ export default function App() {
 
         {}
         <View style={styles.coverShadow}>
-          <Springy style={styles.cover} onPress={pickCover}>
+          <Springy style={styles.cover} onPress={() => pickPhoto('cover', setCover)}>
             {cover ? (
               <Image testID="cover-photo" source={{ uri: cover }} style={styles.coverImage} />
             ) : (
@@ -276,46 +309,71 @@ export default function App() {
             )}
           </Springy>
         </View>
-        <Text style={styles.mixName}>Car Mix</Text>
-        <Text style={styles.soft}>
-          {myName} 🧡 and {herName} 🩵
-        </Text>
-
-        {/* whose songs play more: made-up numbers until sosu records plays */}
-        <View style={styles.stats}>
-          <View style={styles.bar}>
-            <View style={{ flex: 58, backgroundColor: colors.me, borderRadius: 2 }} />
-            <View style={{ flex: 42, backgroundColor: colors.her, borderRadius: 2 }} />
+        <View style={styles.titleRow}>
+          <Text style={styles.mixName}>Car Mix</Text>
+          <View style={styles.faces}>
+            {[
+              { key: 'myPhoto' as const, name: myName, photo: myPhoto, show: setMyPhoto, ring: colors.me },
+              { key: 'herPhoto' as const, name: herName, photo: herPhoto, show: setHerPhoto, ring: colors.her },
+            ].map((person, place) => (
+              <Springy
+                key={person.key}
+                style={[styles.face, { borderColor: person.ring }, place > 0 && styles.overlap]}
+                hitSlop={6}
+                onPress={() => pickPhoto(person.key, person.show)}
+                accessibilityLabel={`${person.name}'s photo`}>
+                {person.photo ? (
+                  <Image testID="face-photo" source={{ uri: person.photo }} style={styles.coverImage} />
+                ) : (
+                  <Text style={styles.faceLetter}>{person.name.charAt(0).toUpperCase()}</Text>
+                )}
+              </Springy>
+            ))}
           </View>
-          <View style={styles.barNames}>
-            <Text style={styles.body}>🧡 {myName} 58%</Text>
-            <Text style={styles.body}>🩵 {herName} 42%</Text>
-          </View>
-          <View style={styles.most}>
-            <View style={styles.mostArt}>{covers['2'] && <Image source={{ uri: covers['2'] }} style={styles.coverImage} />}</View>
-            <View>
-              <Text style={styles.soft}>Most played</Text>
-              <Text style={styles.songTitle}>Dance For You · 12 plays</Text>
-            </View>
+        </View>
+        <TextInput
+          style={styles.description}
+          value={description}
+          onChangeText={(text) => {
+            setDescription(text);
+            AsyncStorage.setItem('description', text);
+          }}
+          placeholder="Add a description"
+          placeholderTextColor={colors.soft}
+          maxLength={120}
+          multiline
+        />
+        <View style={styles.playRow}>
+          <Springy style={styles.add} onPress={() => Alert.alert('Search is coming next')} accessibilityLabel="Add songs">
+            <Ionicons name="add" size={20} color={colors.text} />
+            <Text style={styles.addText}>Add</Text>
+          </Springy>
+          <View style={styles.playSide}>
+          <Springy style={styles.toggle} onPress={toggleShuffle} accessibilityLabel={shuffled ? 'Turn shuffle off' : 'Turn shuffle on'}>
+            <Ionicons name="shuffle" size={28} color={shuffled ? (shuffleMine ? colors.meText : colors.herText) : colors.soft} />
+            {shuffled && <View testID="shuffle-dot" style={[styles.dot, { backgroundColor: shuffleMine ? colors.meText : colors.herText }]} />}
+          </Springy>
+          <Springy style={styles.playButton} onPress={playMix} accessibilityLabel={paused ? 'Play Car Mix' : 'Pause Car Mix'}>
+            <Ionicons name={paused ? 'play' : 'pause'} size={28} color={colors.onAux} />
+          </Springy>
           </View>
         </View>
 
         {/* song list; the heart on the right says whose song it is */}
-        <Text style={styles.heading}>Songs</Text>
-        <View>
+                <View>
           {}
           {songs.map((song) => (
             <Springy key={song.id} testID={`row-${song.title}`} style={styles.row} onPress={() => play(song)} onLongPress={() => songMenu(song)}>
               <View style={styles.art}>
                 {covers[song.id] && <Image source={{ uri: covers[song.id] }} style={styles.coverImage} />}
-                {playing.id === song.id && (
+                {started && playing.id === song.id && (
                   <View style={styles.playingVeil}>
                     <NowPlaying paused={paused} colour={song.mine ? colors.me : colors.her} />
                   </View>
                 )}
               </View>
               <View style={styles.rowWords}>
-                <Text style={[styles.songTitle, playing.id === song.id && { color: song.mine ? colors.meText : colors.herText, fontWeight: '700' }]}>{song.title}</Text>
+                <Text style={[styles.songTitle, started && playing.id === song.id && { color: song.mine ? colors.meText : colors.herText, fontWeight: '700' }]}>{song.title}</Text>
                 <Text style={styles.soft}>{song.artist}{lengths[song.id] ? ` · ${clock(lengths[song.id])}` : ''}</Text>
               </View>
               <Text accessibilityLabel={`added by ${song.mine ? myName : herName}`}>{song.mine ? '🧡' : '🩵'}</Text>
@@ -326,6 +384,7 @@ export default function App() {
       </ScrollView>
 
       {}
+      {started && (
       <View {...miniSwipe.panHandlers} style={styles.miniPlace}>
       <Pressable style={[styles.mini, { borderBottomColor: playing.mine ? colors.me : colors.her }]} onPress={() => { setStartView('player'); setPlayerOpen(true); }}>
         <BlurView style={StyleSheet.absoluteFill} intensity={60} tint={isLight ? 'light' : 'dark'} />
@@ -345,6 +404,7 @@ export default function App() {
         </Springy>
       </Pressable>
       </View>
+      )}
 
       <Modal visible={playerOpen} animationType="slide" transparent onRequestClose={() => setPlayerOpen(false)}>
         <Player
@@ -390,7 +450,7 @@ const makeStyles = (colors: typeof dark) =>
     title: { color: colors.text, fontSize: 40, fontWeight: '800', letterSpacing: -1 },
     headerRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     toggle: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-    avatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
+    avatar: { overflow: 'hidden', width: 44, height: 44, borderRadius: 22, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
     avatarLetter: { color: colors.text, fontSize: 18, fontWeight: '600' },
     body: { color: colors.text, fontSize: 15 },
     soft: { color: colors.soft, fontSize: 14, marginTop: 4 },
@@ -401,14 +461,20 @@ const makeStyles = (colors: typeof dark) =>
     coverShadow: { marginTop: 24, borderRadius: 16, backgroundColor: colors.card, shadowColor: '#000', shadowOpacity: isDark(colors) ? 0.6 : 0.22, shadowRadius: 16, shadowOffset: { width: 0, height: 10 } },
     cover: { width: '100%', aspectRatio: 4 / 3, borderRadius: 16, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
     coverImage: { width: '100%', height: '100%' },
-    mixName: { color: colors.text, fontSize: 24, fontWeight: '600', marginTop: 16 },
-    bar: { flexDirection: 'row', gap: 2, height: 4 },
-    stats: { marginTop: 24, padding: 16, gap: 12, borderRadius: 16, borderCurve: 'continuous', backgroundColor: colors.panel, shadowColor: '#3c2814', shadowOpacity: 0.1, shadowRadius: 12, shadowOffset: { width: 0, height: 6 } },
-    most: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-    mostArt: { width: 44, height: 44, borderRadius: 6, overflow: 'hidden', backgroundColor: colors.card },
-    barNames: { flexDirection: 'row', justifyContent: 'space-between' },
+    titleRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 16 },
+    mixName: { color: colors.text, fontSize: 24, fontWeight: '600' },
+    faces: { flexDirection: 'row' },
+    face: { width: 32, height: 32, borderRadius: 16, borderWidth: 2, overflow: 'hidden', backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
+    overlap: { marginLeft: -8 },
+    faceLetter: { color: colors.text, fontSize: 13, fontWeight: '600' },
+    add: { height: 44, borderRadius: 22, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.card },
+    addText: { color: colors.text, fontSize: 15, fontWeight: '600' },
+    playSide: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+    description: { color: colors.soft, fontSize: 15, marginTop: 8, padding: 0, minHeight: 24 },
+    playRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 16, marginTop: 8, marginBottom: 16 },
+    dot: { position: 'absolute', bottom: 4, width: 4, height: 4, borderRadius: 2 },
+    playButton: { width: 56, height: 56, borderRadius: 28, backgroundColor: colors.aux, alignItems: 'center', justifyContent: 'center' },
     end: { color: colors.soft, fontSize: 13, textAlign: 'center', paddingVertical: 16 },
-    heading: { color: colors.text, fontSize: 24, fontWeight: '600', marginTop: 24, marginBottom: 8 },
     row: { flexDirection: 'row', alignItems: 'center', gap: 12, height: 64 },
     art: { width: 48, height: 48, borderRadius: 4, overflow: 'hidden', backgroundColor: colors.card },
     rowWords: { flex: 1 },

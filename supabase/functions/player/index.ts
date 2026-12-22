@@ -1,0 +1,131 @@
+// Pause, resume, next and "play this now", for either of us while a drive is on.
+// These act wherever the music already is, so a tap never moves it to another device.
+import { chooseDevice, noDevice, play } from "../_shared/device.ts";
+import { db, ok, requireMember, requirePerson, serve, SosuError } from "../_shared/http.ts";
+import { ensurePlaylist, syncPlaylistInTurn } from "../_shared/playlist.ts";
+import { forPerson, spotify } from "../_shared/spotify.ts";
+import { tick } from "../_shared/tick.ts";
+import { readTrack } from "../_shared/track.ts";
+
+// Spotify can take a moment to report a change. Looks started before this has passed are ignored.
+const SETTLE_MS = 3000;
+
+type Drive = { id: string; mixId: string; currentTrack: string | null };
+
+serve(async (request, body) => {
+  const person = await requirePerson(request);
+  const mixId = await requireMember(person, body.mix_id);
+  if (!["pause", "resume", "next", "play"].includes(body.action)) throw new SosuError("bad_request", "Do what?");
+
+  ok(await db.rpc("end_idle_sessions"));
+  const row = ok(await db.from("sessions").select("id, current_track_id").eq("mix_id", mixId).is("ended_at", null).maybeSingle());
+  if (!row) throw new SosuError("no_drive", "Nobody is on aux yet.", 409);
+  const drive: Drive = { id: row.id, mixId, currentTrack: row.current_track_id };
+  ok(await db.from("sessions").update({ last_activity_at: new Date().toISOString() }).eq("id", drive.id)); // a tap
+
+  try {
+    if (body.action === "pause") await pause();
+    else if (body.action === "resume") await resume(mixId);
+    else if (body.action === "next") await next(drive);
+    else await playNow(drive, body);
+    return { done: true };
+  } catch (error) {
+    throw forPerson(error, person);
+  }
+});
+
+async function nowPlaying() {
+  const reply = await spotify("GET", "/me/player");
+  return reply.status === 200 ? reply.body : null;
+}
+
+const refused = () => new SosuError("spotify_refused", "Spotify would not do that.", 502);
+
+async function pause() {
+  const reply = await spotify("PUT", "/me/player/pause");
+  if (reply.status === 404) throw noDevice();
+  // Spotify answers 403 to "pause" when already paused. That is what was wanted.
+  if (reply.status === 403 && (await nowPlaying())?.is_playing === false) return;
+  if (reply.status >= 300) throw refused();
+}
+
+async function resume(mixId: string) {
+  const now = await nowPlaying();
+  if (now?.is_playing) return;
+  const device = now?.device?.id ?? (await chooseDevice()).id;
+  // With nothing loaded there is nothing to resume, so the Mix starts.
+  await play(device, now?.item ? undefined : { context_uri: `spotify:playlist:${await ensurePlaylist(mixId)}` });
+}
+
+async function next(drive: Drive) {
+  if (!ok(await db.rpc("claim_skip", { p_session: drive.id }))) return; // the other tap is doing it
+  await tick(); // a song queued a second ago must be in Spotify's queue first
+  await new Promise((done) => setTimeout(done, 300)); // Spotify may not take two requests in order
+  const reply = await spotify("POST", "/me/player/next");
+  if (reply.status === 404) throw noDevice();
+  if (reply.status >= 300) throw refused();
+}
+
+async function playNow(drive: Drive, body: any) {
+  if ([body.item_id, body.song_id, body.track].filter(Boolean).length !== 1) {
+    throw new SosuError("bad_request", "Play which song?");
+  }
+  const isId = (v: unknown) => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v);
+  const held = ok(await db.from("queue_items").select("spotify_track_id").eq("session_id", drive.id)
+    .eq("status", "sent").maybeSingle());
+  let trackId: string;
+  let item: { id: string; status: string } | null = null;
+
+  if (body.item_id) {
+    const found = isId(body.item_id) && ok(await db.from("queue_items").select("id, status, spotify_track_id")
+      .eq("id", body.item_id).eq("session_id", drive.id).in("status", ["waiting", "sent"]).maybeSingle());
+    if (!found) throw new SosuError("bad_request", "That song is not in the queue.");
+    item = found;
+    trackId = found.spotify_track_id;
+  } else if (body.song_id) {
+    const song = isId(body.song_id) && ok(await db.from("mix_songs").select("spotify_track_id").eq("id", body.song_id)
+      .eq("mix_id", drive.mixId).eq("match_status", "matched").maybeSingle());
+    if (!song) throw new SosuError("bad_request", "That song cannot be played from this Mix.");
+    trackId = song.spotify_track_id;
+    await syncPlaylistInTurn(drive.mixId); // it has to be in the Spotify copy to start the Mix from it
+  } else {
+    trackId = readTrack(body.track).spotify_track_id;
+  }
+
+  // Spotify already has it as the next song, so skipping to it plays it once instead of twice.
+  if (held?.spotify_track_id === trackId) return next(drive);
+
+  // Taken out of the queue before playing, so the timer cannot hand it over at the same moment.
+  if (item && !ok(await db.from("queue_items").update({ status: "played" }).eq("id", item.id).eq("status", "waiting").select("id"))!.length) {
+    return next(drive); // the timer handed it over a moment ago
+  }
+
+  try {
+    const what = await playRequest(drive, trackId);
+    const now = await nowPlaying();
+    await play(now?.device?.id ?? (await chooseDevice()).id, what);
+  } catch (error) {
+    if (item) ok(await db.from("queue_items").update({ status: "waiting" }).eq("id", item.id));
+    throw error;
+  }
+  // Written down as already seen, so the timer does not count our own jump as "another song started".
+  ok(await db.from("sessions").update({
+    current_track_id: trackId,
+    progress_ms: 0,
+    is_playing: true,
+    looked_at: new Date(Date.now() + SETTLE_MS).toISOString(),
+  }).eq("id", drive.id));
+}
+
+// A song of the Mix starts the Mix from there. Any other song is followed by the rest of the Mix.
+async function playRequest(drive: Drive, trackId: string) {
+  const mix = ok(await db.from("mix_songs").select("spotify_track_id").eq("mix_id", drive.mixId)
+    .eq("match_status", "matched").eq("sync_status", "sent").order("created_at"))!.map((s) => s.spotify_track_id as string);
+  const uri = (id: string) => `spotify:track:${id}`;
+  if (mix.includes(trackId)) {
+    return { context_uri: `spotify:playlist:${await ensurePlaylist(drive.mixId)}`, offset: { uri: uri(trackId) } };
+  }
+  const at = drive.currentTrack ? mix.indexOf(drive.currentTrack) : -1;
+  const rest = [...mix.slice(at + 1), ...mix.slice(0, at + 1)].slice(0, 49);
+  return { uris: [trackId, ...rest].map(uri) };
+}

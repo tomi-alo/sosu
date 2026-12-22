@@ -113,3 +113,85 @@ Each decision: what we chose, what we rejected, and why. Newest changes are note
 - Why: the app must work without AI first. In tool use, the LLM only asks; our code decides, acts and holds the token.
 
 **CI: GitHub Actions type-check, lint and test on every push**
+
+## Decided by Claude, for Tomi to review (2026-12-22, backend session)
+
+Made without asking, because this run was a test of working alone. Each was the simplest option that held up.
+Change any of them.
+
+### Who and what
+
+| Chose | Why |
+| --- | --- |
+| Exactly two people: `people` allows one `spotify` row and one `apple` row | The rule holds even if signups get switched on by mistake; a third account sees nothing |
+| Phones only read tables; every change goes through a function that checks membership | One place to check, per action |
+| Sign-in by a 6-digit emailed code, not a tapped link | A link needs the app's own address set up first; a code works in Expo Go |
+| Accounts and Car Mix are made once by hand (`setup_sosu`) | No signup screen exists or is wanted |
+| Only Tomi can tap "I'm on aux" | The music plays through his Spotify; her phone hosting needs MusicKit |
+| Only queue songs from the Mix or from search; one drive per Mix, and a new drive ends other Mixes' drives | There is one Spotify account, so one speaker |
+| Function called `on-aux`, not `aux` | Windows reserves the name `aux`; git could not store the folder |
+
+### Spotify login
+
+| Chose | Why |
+| --- | --- |
+| Tokens in a normal table only the server can read (not Supabase Vault) | Simplest; no phone role can reach it |
+| "A few retries" = 4 tries, 8 second time limit each | Never forever, and a phone gets an answer |
+| One `token_events` row per outage, not one per try | The timer runs every 10 seconds and would flood the log |
+| 429 ("slow down") counts as temporary; other refusals do not mark the login dead | Only `invalid_grant` means reconnect (your line 5) |
+| Line 1 vs line 3: a new key is logged always, saved only if the stored key is unchanged | A login made in the meantime must win |
+| A successful renewal revives a login another renewal just declared dead | A working key should never be thrown away |
+
+### Import
+
+| Chose | Why |
+| --- | --- |
+| Her song that turns out to be a track already in the Mix is kept as `duplicate` | So resync does not search for it again |
+| Her songs are "the same" by title + artist | Matches the slice 1 rule; Apple gives no ID we rely on |
+| 50 songs matched per call; the app repeats while `remaining > 0` | A function has a time limit |
+| Unmatched songs are not searched again | The same search would give the same answer |
+
+### Queue
+
+| Chose | Why |
+| --- | --- |
+| Give Spotify the next song as soon as it holds none of ours | Option A, plus: a song added mid-song still plays next |
+| A database timer (pg_cron, every 10 s) watches Spotify, only while a drive is on | sosu may be closed, and Spotify cannot call us |
+| A queued song is "played" when it starts, or after 2 other songs start | It may be skipped between two looks |
+| Spotify refuses a song 3 times: mark it `refused` and move on | It must not block the songs behind it |
+| Once Spotify has a song it cannot be moved or removed | Spotify's queue cannot be edited |
+| "Tap again" during a drive resumes or restarts only if nothing is playing | It must not restart a song people are listening to |
+
+### Added during the run
+
+| Chose | Why |
+| --- | --- |
+| Search uses Spotify for both of you | Apple's search needs the developer account |
+| A search result added to the queue does not join the Mix | "Add to Mix" is its own choice |
+| Heart on a hand-added song = whoever added it | Already decided for the mock; applied here |
+| Photos (Mix and profile): private, JPEG only, up to 5 MB; phones can add and read, never change or delete | A lost reply cannot break the live photo; old files stay behind |
+| Phones learn of changes by re-reading (no realtime) | Simplest; add realtime if it feels slow |
+| Description: up to 500 characters, last write wins | Same rule as the photo |
+
+## Decided by Tomi (2026-12-22, reviewing the backend)
+
+- **A song you both have shows the heart of whoever's copy went in first.** In one import of both, hers goes in first.
+  (First answer was "hers wins"; changed to first in.)
+- **Queue:** only the song Spotify already holds is locked. Every other queued song stays editable.
+- **No reply to "add to queue":** never send it again; the screen says it may not have queued and you queue it
+  yourself. Playing something else does not touch the queue.
+- **Import with a broken source:** bring in the ones that work and say which failed, shown like a list of CI checks
+  (importing, then a check or "failed to import"). Replaces "all or nothing".
+- **Added:** pause, resume, next and "play this song now" for either of us during a drive; phone before computer.
+
+### Choices Claude made building those
+
+| Chose | Why |
+| --- | --- |
+| Pause, next and play act on the device that already has the music; "phone first" applies only when choosing one | A tap must not move the music |
+| A Mix song starts the Mix from there; any other song is followed by the rest of the Mix | No silence afterwards |
+| Playing the song Spotify already holds is a "next" | Otherwise it would play twice |
+| Two "next" taps within 2 seconds skip once | Both of you may tap |
+| Spotify looks are ignored for 3 seconds after a play | A late, old look must not look like a skip |
+| Two lost replies in a row stop the handoff until a new song starts | An outage must not empty the queue |
+| A song Spotify holds still plays after the song you jumped to | It cannot be taken out of Spotify's queue |

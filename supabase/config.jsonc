@@ -25,7 +25,7 @@
     // `postgres` are reachable through the Data API roles (`anon`, `authenticated`, `service_role`)
     // without explicit GRANTs, matching the cloud default. Set to `false` to require explicit GRANTs
     // instead. Left unset, a fresh project falls back to `true`.
-    // "auto_expose_new_tables": true,
+    "auto_expose_new_tables": false,
 
     "tls": {
       // Enable HTTPS endpoints locally using a self-signed certificate.
@@ -203,7 +203,7 @@
     // Requires enable_refresh_token_rotation = true.
     "refresh_token_reuse_interval": 10,
     // Allow/disallow new user signups to your project. Existing users can still sign in.
-    "enable_signup": true,
+    "enable_signup": false,
     // Allow/disallow anonymous sign-ins to your project.
     "enable_anonymous_sign_ins": false,
     // Allow/disallow testing manual linking of accounts
@@ -281,6 +281,14 @@
       //   "admin_email": "admin@email.com",
       //   "sender_name": "Admin"
       // },
+
+      "template": {
+        // The default email only has a link; sosu signs in by typing the code into the app.
+        "magic_link": {
+          "subject": "Your sosu sign-in code",
+          "content_path": "./supabase/templates/sign_in_code.html"
+        }
+      },
 
       // Uncomment to customize email template
       // "template": {
@@ -447,6 +455,11 @@
       // Allow dynamic client registration
       "allow_dynamic_registration": false
     }
+  },
+
+  "functions": {
+    // The database timer has no login to show, so this one checks its own password (and logins) in code.
+    "tick": { "verify_jwt": false }
   },
 
   "edge_runtime": {

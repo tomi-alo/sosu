@@ -1,0 +1,172 @@
+# sosu backend
+
+The server side of v1: Supabase tables, rules and functions. Built and tested on a **local** Supabase only.
+Why things are the way they are: `DECISIONS.md`.
+
+## Calling it from the app
+
+Use `@supabase/supabase-js` with the project URL and the **publishable** key. Never put the secret key in the app.
+
+### Sign in
+
+```ts
+await supabase.auth.signInWithOtp({ email, options: { shouldCreateUser: false } }); // emails a 6-digit code
+await supabase.auth.verifyOtp({ email, token: code, type: "email" });
+```
+
+### Server functions
+
+```ts
+const { data, error } = await supabase.functions.invoke("on-aux", { body: { mix_id } });
+// on failure: const { error: { code, message } } = await error.context.json();  // message is safe to show
+```
+
+| Function | Send | Get back | Error codes |
+| --- | --- | --- | --- |
+| `spotify-login` | `{action:"connect", code, code_verifier, redirect_uri}` (Tomi) | `{connected}` | `login_failed` |
+| `spotify-login` | `{action:"status"}` | `{connected, needs_reconnect}` | |
+| `spotify-login` | `{action:"check"}` (renews if needed) | `{connected}` | `reconnect_spotify`, `spotify_unreachable` |
+| `import` | `{action:"playlists"}` (Tomi) | `{playlists:[{id,name,songs}]}` | |
+| `import` | `{mix_id, apple_link?, spotify_playlist_ids?, limit?}`; neither = resync her link | `{sources, added, matched, remaining, unmatched:[{title,artist}]}` | `no_songs`, `bad_link`, `apple_unreachable`, `playlist_closed`, `import_running` |
+| `on-aux` | `{mix_id}` (Tomi) | `{session_id, device_name, already}` | `no_device`, `empty_mix`, `import_running`, `not_allowed` |
+| `player` | `{mix_id, action:"pause"\|"resume"\|"next"}` (either of you, during a drive) | `{done}` | `no_drive`, `no_device` |
+| `player` | `{mix_id, action:"play", song_id \| item_id \| track}` (one of the three) | `{done}` | `no_drive`, `no_device`, `bad_request` |
+| `search` | `{q}` | `{results:[{spotify_track_id,isrc,title,artist,duration_ms,image}]}` (10 at most) | |
+| `add-song` | `{mix_id, to:"mix", track:<a search result>}` | `{already}` | |
+| `add-song` | `{mix_id, to:"queue", track:<a search result>}` | `{item_id}` | `no_drive` |
+| `tick` | `{}` | `{active}` | |
+
+Any of them can also answer `signed_out`, `not_allowed`, `connect_spotify`, `reconnect_spotify`,
+`spotify_unreachable`, `spotify_refused`, `bad_request` or `server_error`.
+
+On `no_device`, open the Spotify app (`spotify:` link) on Tomi's phone and try again. Her phone can only show the message.
+
+- **Import:** call it again while `remaining > 0`.
+- **Import results:** `sources` has one row per source: `{source: "apple" | <playlist id>, ok, songs}` or
+  `{source, ok:false, error:{code,message}}`. One failing does not stop the others; if all fail, the call is an error.
+  For a live list (spinner, then check or cross), send **one source per call**, one after another.
+- **`tick`:** call it right after `queue_add` so the song reaches Spotify without waiting for the timer.
+
+### Database functions
+
+`await supabase.rpc(name, args)`. On failure `error.message` is a plain sentence.
+
+| Call | Does |
+| --- | --- |
+| `active_session({p_mix})` | The drive that is on, or `null`: `device_name`, `is_playing`, `started_by`, `current_track_id` |
+| `end_session({p_mix})` | Done |
+| `queue_add({p_mix, p_song})` | Queue a song of the Mix (`mix_songs.id`); returns the item id |
+| `queue_move({p_item, p_place})` | 1 = play next |
+| `queue_remove({p_item})` | |
+| `set_mix_description({p_mix, p_text})` | 500 characters at most |
+| `set_mix_photo({p_mix, p_path})` | After uploading; `null` removes |
+| `set_my_photo({p_path})` | Your own profile photo; `null` removes |
+
+### Reading
+
+Plain selects; the database only returns your own Mixes.
+
+| Table | For |
+| --- | --- |
+| `mixes` | `name`, `description`, `photo_path`, `apple_link` |
+| `mix_songs` | songs. Show `match_status = 'matched'`; "Couldn't match" is `'unmatched'`. Heart: `owner_id` |
+| `queue_items` | filter by `session_id`, `status in ('sent','waiting','unconfirmed')` (show `unconfirmed` as "may not have queued", with a remove button; `refused` = Spotify would not take it), order by `position` (`sent` = up next, locked) |
+| `people` | `user_id`, `service`, `photo_path` |
+
+Nothing is pushed to the phone. Re-read when the app comes to the front, and every few seconds during a drive.
+
+### Photos
+
+```ts
+const path = `${mixId}/${uuid}.jpg`;           // profile photo: `${userId}/${uuid}.jpg`, bucket "profile-photos"
+await supabase.storage.from("mix-photos").upload(path, jpegBytes, { contentType: "image/jpeg" });
+await supabase.rpc("set_mix_photo", { p_mix: mixId, p_path: path });
+const { data } = await supabase.storage.from("mix-photos").download(path);
+```
+
+Shrink and convert to JPEG on the phone first (iPhone photos are often HEIC). Always use a new file name.
+
+## Tests
+
+```
+npx supabase start                  # Docker Desktop on
+npx supabase db reset
+npx supabase test db                # database rules
+node supabase/tests/run-functions.ts   # functions, against a pretend Spotify and Apple
+```
+
+The function tests **wipe the local database** and refuse to run against anything that is not local.
+They use port 8765. Restart Supabase (`stop`, `start`) after changing `config.jsonc` or adding a function.
+
+## What is faked
+
+- **Spotify and Apple Music** are a small server inside the tests (`tests/functions/fake.ts`, `music.ts`), written
+  from Spotify's reference pages and the spikes. A passing test means sosu behaves right *if Spotify behaves that way*.
+- Accounts, emails and photos are real local Supabase; emails are caught locally, never sent.
+
+## Never run for real
+
+- Any call to the real Spotify or Apple from these functions.
+- `playlist-read-private` and reading playlist items (Spike 1b did not try them). In development mode Spotify may
+  only open playlists Tomi owns.
+- Starting play on an idle phone. In Spike 1b an idle or closed Spotify answered "no device".
+- The `spotify:` link that wakes Spotify, the `sosu://callback` login, and every call from the app.
+- The timer, the storage rules and the functions on a hosted project.
+- Her real playlist through the new import. Unknown whether all of it is on the page Apple serves.
+- Email delivery.
+
+## Not built
+
+- **Shuffle** (decided in the design session). sosu does not touch Spotify's shuffle setting, so if it is on in
+  Spotify, Car Mix plays shuffled.
+- Take over, her phone hosting, making a second Mix, removing a song from a Mix, the Apple Music copy of a Mix,
+  "paste a song list", stats.
+
+## Known limits
+
+- A new drive can start while Spotify still holds a queued song from the last one; that song plays once.
+- If Spotify's reply to "queue this" vanishes, the song is marked `unconfirmed` and never sent again. It may still
+  play; queueing it again can then make it play twice. After two such in a row, sosu waits for a new song.
+- After playing a song that is not in the Mix, Spotify plays a fixed list (up to 49 Mix songs). Songs added to the
+  Mix meanwhile do not appear until a Mix song is played.
+- "Next" right after queueing relies on Spotify taking the two requests in order.
+- It is assumed, not tried, that starting a new song keeps the song already in Spotify's queue.
+- Spotify's "wait this long" header is ignored.
+- Deleted or replaced photos stay in storage.
+- A Spotify login lasts 180 days, then Tomi has to connect again.
+
+## Making it live (by hand)
+
+Do these in order. Nothing here has been done.
+
+**The app is still a mock.** It has no sign-in or Spotify login screen and calls none of this, so steps 7 and 12
+need that work first. `sosu://callback` works only in a real build (TestFlight), not in Expo Go.
+
+1. Read the diff, then merge `backend` into `main`.
+2. `npx supabase db push --remote` (from the folder that is linked; it applies every migration, `token_events` included).
+3. Dashboard → Authentication:
+   - turn **off** "Allow new users to sign up" and anonymous sign-ins;
+   - Email Templates → Magic Link: paste `supabase/templates/sign_in_code.html`; code length 6.
+4. Email: Supabase's built-in sender is limited and may only deliver to members of your Supabase organization
+   (check). If her code never arrives, set up your own SMTP sender or add her as a member.
+5. Authentication → Users → add both accounts, confirmed.
+6. SQL Editor: `select public.setup_sosu('<your email>', '<her email>');`
+7. Spotify dashboard: add the redirect URI `sosu://callback`. The app must ask for these scopes:
+   `user-read-private playlist-read-private playlist-modify-private playlist-modify-public user-modify-playback-state user-read-playback-state`
+8. Make a long random password for the timer, then
+   `npx supabase secrets set SPOTIFY_CLIENT_ID=<client id> TICK_SECRET=<password>`
+9. `npx supabase functions deploy`
+10. SQL Editor, to switch the timer on:
+    ```sql
+    select vault.create_secret('https://<project-ref>.supabase.co/functions/v1/tick', 'sosu_tick_url');
+    select vault.create_secret('<the same password>', 'sosu_tick_secret');
+    ```
+11. Check the locks on the real project. All must be `false`:
+    ```sql
+    select has_table_privilege('anon', 'public.spotify_login', 'select'),
+           has_table_privilege('authenticated', 'public.spotify_login', 'select'),
+           has_table_privilege('authenticated', 'public.token_events', 'select'),
+           has_table_privilege('authenticated', 'public.mixes', 'update');
+    ```
+12. First real test, at home: connect Spotify, import, tap "I'm on aux" with Spotify open and again with it closed,
+    queue two songs and watch both play. Then check `token_events` and the function logs.

@@ -5,7 +5,7 @@ It keeps shared playlists ("Mixes") and a shared "play next" queue, and the phon
 
 Visual map: https://claude.ai/artifact/X9pMx1Ecvy11JzBdG5qwhK
 
-Status: design done, spikes in progress. Nothing below is built yet except Spike 1 (Spotify login + API calls) and a tiny Spike 2 (reading an Apple Music playlist link).
+Status: the server side of v1 is built and tested locally, not live. How to call it: `BACKEND.md`. The app screens are still a mock.
 
 ## The pieces
 

@@ -4,7 +4,7 @@ import { playlistPath, playlistSongs } from "../_shared/apple.ts";
 import { db, ok, type Person, requireMember, requirePerson, serve, SosuError } from "../_shared/http.ts";
 import { bestMatch, cleanTitle } from "../_shared/matching.ts";
 import { playlistTracks, syncPlaylist } from "../_shared/playlist.ts";
-import { forPerson, spotifyOk } from "../_shared/spotify.ts";
+import { forPerson, spotify, spotifyOk } from "../_shared/spotify.ts";
 
 const PAUSE_MS = 100; // between searches, to be gentle with Spotify
 
@@ -84,21 +84,29 @@ async function run(person: Person, mixId: string, body: any) {
   const waiting = ok(await db.from("mix_songs").select("id, title, artist, duration_ms").eq("mix_id", mixId)
     .eq("match_status", "pending").order("created_at").limit(limit))!;
   for (const song of waiting) {
-    const query = encodeURIComponent(`${cleanTitle(song.title)} ${song.artist}`);
-    const found = await spotifyOk("GET", `/search?q=${query}&type=track&limit=10`);
-    const match = bestMatch(song, found.tracks.items);
+    // Spotify refuses very long searches, and one bad song must not stop the rest.
+    const query = encodeURIComponent(`${cleanTitle(song.title)} ${song.artist}`.slice(0, 200));
+    const found = await spotify("GET", `/search?q=${query}&type=track&limit=10`);
+    if (found.status !== 200 && found.status !== 400) {
+      throw new SosuError("spotify_refused", "Spotify said no. Try again later.", 502);
+    }
+    const match = bestMatch(song, found.body?.tracks?.items ?? []);
     ok(await db.rpc("set_match", { p_song: song.id, p_track: match?.id ?? null, p_isrc: match?.external_ids?.isrc ?? null }));
     await new Promise((done) => setTimeout(done, PAUSE_MS));
   }
 
   await syncPlaylist(mixId);
 
-  const count = async (status: string) =>
-    ok(await db.from("mix_songs").select("title, artist").eq("mix_id", mixId).eq("match_status", status).order("title"))!;
+  // Counted by the database: a plain list stops at 1000 rows.
+  const count = async (status: string) => {
+    const reply = await db.from("mix_songs").select("id", { count: "exact", head: true }).eq("mix_id", mixId).eq("match_status", status);
+    ok(reply);
+    return reply.count!;
+  };
   return {
     added,
-    matched: (await count("matched")).length,
-    remaining: (await count("pending")).length,
-    unmatched: await count("unmatched"),
+    matched: await count("matched"),
+    remaining: await count("pending"),
+    unmatched: ok(await db.from("mix_songs").select("title, artist").eq("mix_id", mixId).eq("match_status", "unmatched").order("title"))!,
   };
 }

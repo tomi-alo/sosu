@@ -72,6 +72,10 @@ export function musicWorld(fake: Fake) {
     if (path === "/me/player/play") {
       const device = world.devices.find((d) => d.id === call.query.get("device_id"));
       if (!device) return { status: 404, body: { error: { reason: "NO_ACTIVE_DEVICE" } } };
+      if (!call.body) {
+        world.player!.is_playing = true; // resume
+        return { status: 204 };
+      }
       const first = world.made[call.body.context_uri.split(":")[2]]?.[0] ?? "spotify:track:none";
       world.player = { is_playing: true, device, progress_ms: 0, item: { id: first.split(":")[2], uri: first, type: "track" } };
       return { status: 204 };

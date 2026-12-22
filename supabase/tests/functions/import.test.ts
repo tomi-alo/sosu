@@ -180,3 +180,31 @@ test("who may import: not a stranger, and only Tomi reads Tomi's playlists", asy
   assert.equal((await run(world.her, { mix_id: other.id, apple_link: APPLE_LINK })).status, 404);
   assert.equal((await songs()).length, 0);
 });
+
+test("a song Spotify cannot even search for does not jam the import", async () => {
+  music.apple = [appleSong("x".repeat(400), "Beyoncé"), appleSong("Halo", "Beyoncé")];
+  fake.on("GET /spotify/search", (call) => (call.query.get("q")!.startsWith("xxx") ? { status: 400 } : undefined));
+  const reply = await run(world.tomi, { apple_link: APPLE_LINK });
+  assert.equal(reply.status, 200, reply.text);
+  assert.ok(searches()[0].query.get("q")!.length <= 200);
+  assert.equal(reply.body.remaining, 0);
+  assert.equal(playlist().length, 1);
+});
+
+test("more than a thousand songs are all sent and all counted", async () => {
+  music.mine.road1.tracks = Array.from({ length: 1100 }, (_, i) => track(`Tune${i}`, "Band"));
+  const reply = await run(world.tomi, { spotify_playlist_ids: ["road1"] });
+  assert.equal(reply.status, 200, reply.text);
+  assert.equal(reply.body.matched, 1100);
+  assert.equal(new Set(playlist()).size, 1100);
+});
+
+test("smaller pages from Spotify than asked for skip nothing", async () => {
+  const all = Array.from({ length: 120 }, (_, i) => track(`Tune${i}`, "Band"));
+  fake.on("GET /spotify/playlists/road1/items", (call) => {
+    const offset = Number(call.query.get("offset"));
+    return { body: { items: all.slice(offset, offset + 50).map((item) => ({ item })), next: offset + 50 < all.length ? "more" : null } };
+  });
+  const reply = await run(world.tomi, { spotify_playlist_ids: ["road1"] });
+  assert.equal(reply.body.added, 120, reply.text);
+});

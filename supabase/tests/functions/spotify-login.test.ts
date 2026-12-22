@@ -176,3 +176,16 @@ test("reconnecting clears the dead-login flag", async () => {
   assert.equal((await stored()).needs_reconnect, false);
   assert.equal((await check(world.her)).status, 200);
 });
+
+test("LINE 7: a second outage after Spotify recovered is logged too", async () => {
+  await connect(world.tomi); // a fresh key card, so the calls below go straight to the API
+  eventsBefore = (await events()).length;
+  const playlists = () => invoke("import", world.tomi, { action: "playlists" });
+  const fine = { body: { items: [], next: null } };
+  for (const answer of [{ status: 503 }, fine, { status: 503 }]) {
+    fake.reset();
+    fake.on("GET /spotify/me/playlists", answer);
+    await playlists();
+  }
+  assert.equal((await newReasons()).length, 2);
+});

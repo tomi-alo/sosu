@@ -186,3 +186,32 @@ test("the timer's door is shut without its password", async () => {
   assert.equal((await invoke("tick", world.stranger)).status, 403);
   assert.equal(fake.calls.length, 0);
 });
+
+test("an import in progress does not stop the music", async () => {
+  await admin.update("mixes", `id=eq.${world.carMix}`, { import_started_at: new Date().toISOString() });
+  await admin.insert("mix_songs", { mix_id: world.carMix, title: "New", artist: "A", source: "search", spotify_track_id: "abc", match_status: "matched" });
+  const reply = await onAux();
+  assert.equal(reply.status, 200, reply.text);
+  assert.equal(fake.to(PLAY).length, 1);
+});
+
+const later = () => admin.update("sessions", "ended_at=is.null", { started_at: minutesAgo(5) });
+
+test("tapping again after Spotify closed starts the music again", async () => {
+  await onAux();
+  await later();
+  music.player = null;
+  const again = await onAux();
+  assert.equal(again.body.already, true, again.text);
+  assert.equal(fake.to(PLAY).length, 2);
+  assert.equal(fake.to(PLAY)[1].body.context_uri, "spotify:playlist:made1");
+});
+
+test("tapping again while paused resumes instead of starting over", async () => {
+  await onAux();
+  await later();
+  music.player!.is_playing = false;
+  await onAux();
+  assert.equal(fake.to(PLAY).length, 2);
+  assert.equal(fake.to(PLAY)[1].body, null);
+});

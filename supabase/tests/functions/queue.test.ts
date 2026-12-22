@@ -146,17 +146,55 @@ test("two looks at the same moment send one song, once", async () => {
 
 test("a song Spotify did not take stays in the queue and is tried again", async () => {
   await added(world.tomi, "Two");
-  fake.on(QUEUE, { status: 404 });
-  await tick();
-  assert.equal((await items())[0].status, "waiting");
-  fake.reset();
-  fake.on(QUEUE, { status: 503 });
-  await tick();
-  assert.equal((await items())[0].status, "waiting");
-  assert.equal(fake.to(QUEUE).length, 1, "not repeated inside one look");
+  for (const status of [404, 429]) {
+    fake.reset();
+    fake.on(QUEUE, { status });
+    await tick();
+    assert.equal((await items())[0].status, "waiting", String(status));
+  }
   fake.reset();
   await tick();
   assert.equal((await items())[0].status, "sent");
+});
+
+test("a lost reply never puts the same song in twice", async () => {
+  await added(world.tomi, "Two");
+  fake.on(QUEUE, (call) => {
+    music.queue.push(call.query.get("uri")!); // Spotify did it, then the reply vanished
+    return { status: 503 };
+  });
+  await tick();
+  await tick();
+  await tick();
+  assert.equal(fake.to(QUEUE).length, 1);
+  assert.equal(music.queue.length, 1);
+});
+
+test("a song Spotify keeps refusing is set aside, and the queue moves on", async () => {
+  await added(world.tomi, "Two");
+  await added(world.tomi, "Three");
+  const two = songs.Two.spotify_track_id;
+  fake.on(QUEUE, (call) => (call.query.get("uri")!.endsWith(two) ? { status: 400 } : undefined));
+  for (let i = 0; i < 5; i++) await tick();
+  assert.deepEqual((await items()).map((i) => [i.title, i.status]), [["Two", "refused"], ["Three", "sent"]]);
+  assert.equal(sent().filter((t) => t === "Two").length, 3);
+});
+
+// 5: a look that was slow to arrive must not be read as news
+test("an out-of-date look is ignored", async () => {
+  await added(world.tomi, "Two");
+  await added(world.tomi, "Three");
+  await tick();
+  const [drive] = await admin.select("sessions", "ended_at=is.null");
+  const look = (track: string, at: number) => admin.rpc("observe_playback", {
+    p_session: drive.id, p_playing: true, p_track: track, p_progress: 0, p_device_id: "phone1",
+    p_device_name: "p", p_looked_at: new Date(at).toISOString(),
+  });
+  const now = Date.now();
+  assert.equal((await look("newer", now + 2000)).status, 204);
+  await look("older", now - 60_000);
+  await look("newer", now + 3000);
+  assert.equal((await items())[0].status, "sent", "Spotify still holds Two");
 });
 
 test("a queued song that was skipped before we saw it does not block the queue", async () => {

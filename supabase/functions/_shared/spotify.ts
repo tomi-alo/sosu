@@ -11,13 +11,13 @@ const TRIES = 4;
 
 type Reply = { status: number; body: any };
 
-// null = temporary trouble (no answer, 5xx, or "slow down"), even after every try.
+// null = temporary trouble (no answer or 5xx, and "slow down" while there are tries left), even after every try.
 async function send(url: string, init: RequestInit, tries: number): Promise<Reply | null> {
   for (let attempt = 1; attempt <= tries; attempt++) {
     try {
       const response = await fetch(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) });
       const text = await response.text(); // player calls answer with nothing at all
-      if (response.status < 500 && response.status !== 429) {
+      if (response.status < 500 && (response.status !== 429 || tries === 1)) {
         let body = null;
         try {
           body = text ? JSON.parse(text) : null;
@@ -109,10 +109,13 @@ export async function spotify(method: "GET" | "POST" | "PUT", path: string, body
   let reply = await call(await accessToken());
   if (reply?.status === 401) reply = await call(await accessToken(true));
   if (!reply) {
-    if (tries > 1) ok(await db.rpc("mark_spotify_unreachable"));
+    // A POST that got no answer may still have been done. The caller must not repeat it.
+    if (method === "POST") throw new SosuError("spotify_no_answer", "Spotify did not answer.", 503);
+    ok(await db.rpc("mark_spotify_unreachable"));
     throw unreachable();
   }
   if (reply.status === 401) throw refused();
+  ok(await db.from("spotify_login").update({ unreachable: false }).eq("unreachable", true)); // the outage is over
   return reply;
 }
 

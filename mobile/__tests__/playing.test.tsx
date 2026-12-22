@@ -1,5 +1,5 @@
 // Playing songs: what a tap, a skip and the end of a song do.
-import { screen, fireEvent } from '@testing-library/react-native';
+import { screen, fireEvent, within } from '@testing-library/react-native';
 import { Animated } from 'react-native';
 import { choose, last, miniTitle, openApp, openPlayer, openQueue, playerTitle, press, swipe, wait } from '../test-utils/helpers';
 
@@ -17,6 +17,16 @@ test('tapping a song plays it right away and leaves the queue alone', async () =
   expect(miniTitle()).toBe('Calm Down');
   expect(await queueSize()).toBe(4);
   expect(screen.queryAllByText('Calm Down')).toHaveLength(3); // Mix list, mini player, top of the queue screen: not in the queue itself
+});
+
+test('only the song that is playing is marked, and the mark follows it and shows a pause', async () => {
+  const marked = (title: string) => within(screen.getByTestId(`row-${title}`)).queryByLabelText(/^(Playing|Paused)$/);
+  expect(marked('Great Guy')).toBeTruthy();
+  await press(rowFor('Calm Down'));
+  expect(marked('Calm Down')).toBeTruthy();
+  expect(marked('Great Guy')).toBeNull();
+  await press(screen.getByLabelText('Pause'));
+  expect(marked('Calm Down')!.props.accessibilityLabel).toBe('Paused');
 });
 
 test('holding a song offers the menu and does not play it', async () => {

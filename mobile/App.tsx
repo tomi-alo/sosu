@@ -5,7 +5,7 @@ import { File, Paths } from 'expo-file-system';
 import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
 import { StatusBar } from 'expo-status-bar';
-import { Pop, Springy } from './Motion';
+import { NowPlaying, Pop, Springy } from './Motion';
 import { useEffect, useRef, useState } from 'react';
 import { ActionSheetIOS, Alert, Animated, Easing, Image, Modal, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View } from 'react-native';
 import { clock, type QueueSong } from './CircleQueue';
@@ -22,6 +22,8 @@ const dark = {
   onAux: '#161513',
   me: '#f5943a',
   her: '#8ad4f5',
+  meText: '#f5943a',
+  herText: '#8ad4f5',
 };
 const light = {
   background: '#f7f4ee',
@@ -34,6 +36,8 @@ const light = {
   onAux: '#f7f4ee',
   me: '#f5943a', // same true heart colours as dark: only the bar uses them
   her: '#8ad4f5',
+  meText: '#a4570b', // darker, or the words vanish into the cream
+  herText: '#0b668e',
 };
 
 // stand-in songs; later these come from Supabase. mine = from your playlist, or added by you
@@ -301,12 +305,17 @@ export default function App() {
         <View>
           {}
           {songs.map((song) => (
-            <Springy key={song.id} style={styles.row} onPress={() => play(song)} onLongPress={() => songMenu(song)}>
+            <Springy key={song.id} testID={`row-${song.title}`} style={styles.row} onPress={() => play(song)} onLongPress={() => songMenu(song)}>
               <View style={styles.art}>
                 {covers[song.id] && <Image source={{ uri: covers[song.id] }} style={styles.coverImage} />}
+                {playing.id === song.id && (
+                  <View style={styles.playingVeil}>
+                    <NowPlaying paused={paused} colour={song.mine ? colors.me : colors.her} />
+                  </View>
+                )}
               </View>
               <View style={styles.rowWords}>
-                <Text style={styles.songTitle}>{song.title}</Text>
+                <Text style={[styles.songTitle, playing.id === song.id && { color: song.mine ? colors.meText : colors.herText, fontWeight: '700' }]}>{song.title}</Text>
                 <Text style={styles.soft}>{song.artist}{lengths[song.id] ? ` · ${clock(lengths[song.id])}` : ''}</Text>
               </View>
               <Text accessibilityLabel={`added by ${song.mine ? myName : herName}`}>{song.mine ? '🧡' : '🩵'}</Text>
@@ -403,6 +412,7 @@ const makeStyles = (colors: typeof dark) =>
     row: { flexDirection: 'row', alignItems: 'center', gap: 12, height: 64 },
     art: { width: 48, height: 48, borderRadius: 4, overflow: 'hidden', backgroundColor: colors.card },
     rowWords: { flex: 1 },
+    playingVeil: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: '#000000a0', alignItems: 'center', justifyContent: 'center' },
     songTitle: { color: colors.text, fontSize: 16 },
     aux: { position: 'absolute', left: 20, right: 20, bottom: 40, height: 56, borderRadius: 16, overflow: 'hidden', backgroundColor: colors.aux + 'cc', alignItems: 'center', justifyContent: 'center' },
     miniPlace: { position: 'absolute', left: 12, right: 12, bottom: 104 },

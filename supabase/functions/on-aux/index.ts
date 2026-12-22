@@ -9,7 +9,7 @@ serve(async (request, body) => {
   const person = await requirePerson(request);
   const mixId = await requireMember(person, body.mix_id);
   if (person.service !== "spotify") {
-    throw new SosuError("not_allowed", "Only Tomi can be on aux for now: the music plays through his Spotify.", 403);
+    throw new SosuError("not_allowed", "Only Tomi can start the music for now.", 403);
   }
   const answer = (drive: any, already: boolean) => ({ session_id: drive.id, device_name: drive.device_name, already });
 

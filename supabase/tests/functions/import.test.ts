@@ -78,27 +78,54 @@ const nothing = async () => {
   assert.equal(Object.keys(music.made).length, 0);
 };
 
-test("0 songs on her page is a loud error and nothing is written", async () => {
+const failed = (body: any) => body.sources.filter((s: any) => !s.ok).map((s: any) => [s.source, s.error.code]);
+const titles = async () => (await songs()).map((s) => s.title);
+
+test("one playlist of three failing does not stop the other two", async () => {
+  music.mine.road2 = { name: "Trip", tracks: [track("Soweto", "Victony")] };
+  const reply = await run(world.tomi, { apple_link: APPLE_LINK, spotify_playlist_ids: ["road1", "gone", "road2"] });
+  assert.equal(reply.status, 200, reply.text);
+  assert.deepEqual(failed(reply.body), [["gone", "playlist_closed"]]);
+  assert.deepEqual(reply.body.sources.map((s: any) => [s.source, s.ok, s.songs ?? 0]),
+    [["apple", true, 3], ["road1", true, 2], ["gone", false, 0], ["road2", true, 1]]);
+  assert.ok((await titles()).includes("Soweto"));
+});
+
+for (const [name, breakIt] of [
+  ["0 songs on her page", () => (music.apple = [])],
+  ["a page Apple has changed", () => fake.on("GET /apple/ca/playlist/hers/pl.u-abc123", { text: "<html>new</html>" })],
+] as const) {
+  test(`${name}: her row fails loudly, his playlist still comes in`, async () => {
+    breakIt();
+    const reply = await run(world.tomi, both);
+    assert.equal(reply.status, 200, reply.text);
+    assert.deepEqual(failed(reply.body), [["apple", "no_songs"]]);
+    assert.deepEqual(await titles(), ["Essence", "Peru"]);
+  });
+}
+
+test("an empty Spotify playlist fails its own row", async () => {
+  music.mine.road1.tracks = [];
+  const reply = await run(world.tomi, both);
+  assert.deepEqual(failed(reply.body), [["road1", "no_songs"]], reply.text);
+  assert.equal((await titles()).length, 3);
+});
+
+test("when everything chosen fails it is an error and nothing is written", async () => {
   music.apple = [];
-  const reply = await run(world.tomi, both);
-  assert.equal(reply.status, 422, reply.text);
-  assert.equal(reply.body.error.code, "no_songs");
-  await nothing();
-});
-
-test("a page Apple has changed is the same loud error", async () => {
-  fake.on("GET /apple/ca/playlist/hers/pl.u-abc123", { text: "<html>new design</html>" });
-  const reply = await run(world.tomi, both);
-  assert.equal(reply.status, 422, reply.text);
-  await nothing();
-});
-
-test("an empty Spotify playlist is a loud error", async () => {
   music.mine.road1.tracks = [];
   const reply = await run(world.tomi, both);
   assert.equal(reply.status, 422, reply.text);
   assert.equal(reply.body.error.code, "no_songs");
   await nothing();
+});
+
+test("a link that failed does not replace the saved one", async () => {
+  await run(world.tomi, { apple_link: APPLE_LINK });
+  fake.on("GET /apple/ca/playlist/other/pl.u-zzz", { status: 404 });
+  await run(world.tomi, { apple_link: "https://music.apple.com/ca/playlist/other/pl.u-zzz", spotify_playlist_ids: ["road1"] });
+  const [mix] = await admin.select("mixes", `id=eq.${world.carMix}`);
+  assert.equal(mix.apple_link, APPLE_LINK);
 });
 
 test("only real Apple Music playlist links are fetched", async () => {

@@ -27,7 +27,7 @@ const { data, error } = await supabase.functions.invoke("on-aux", { body: { mix_
 | `spotify-login` | `{action:"status"}` | `{connected, needs_reconnect}` | |
 | `spotify-login` | `{action:"check"}` (renews if needed) | `{connected}` | `reconnect_spotify`, `spotify_unreachable` |
 | `import` | `{action:"playlists"}` (Tomi) | `{playlists:[{id,name,songs}]}` | |
-| `import` | `{mix_id, apple_link?, spotify_playlist_ids?, limit?}`; neither = resync her link | `{added, matched, remaining, unmatched:[{title,artist}]}` | `no_songs`, `bad_link`, `apple_unreachable`, `playlist_closed`, `import_running` |
+| `import` | `{mix_id, apple_link?, spotify_playlist_ids?, limit?}`; neither = resync her link | `{sources, added, matched, remaining, unmatched:[{title,artist}]}` | `no_songs`, `bad_link`, `apple_unreachable`, `playlist_closed`, `import_running` |
 | `on-aux` | `{mix_id}` (Tomi) | `{session_id, device_name, already}` | `no_device`, `empty_mix`, `import_running`, `not_allowed` |
 | `player` | `{mix_id, action:"pause"\|"resume"\|"next"}` (either of you, during a drive) | `{done}` | `no_drive`, `no_device` |
 | `player` | `{mix_id, action:"play", song_id \| item_id \| track}` (one of the three) | `{done}` | `no_drive`, `no_device`, `bad_request` |
@@ -42,6 +42,9 @@ Any of them can also answer `signed_out`, `not_allowed`, `connect_spotify`, `rec
 On `no_device`, open the Spotify app (`spotify:` link) on Tomi's phone and try again. Her phone can only show the message.
 
 - **Import:** call it again while `remaining > 0`.
+- **Import results:** `sources` has one row per source: `{source: "apple" | <playlist id>, ok, songs}` or
+  `{source, ok:false, error:{code,message}}`. One failing does not stop the others; if all fail, the call is an error.
+  For a live list (spinner, then check or cross), send **one source per call**, one after another.
 - **`tick`:** call it right after `queue_add` so the song reaches Spotify without waiting for the timer.
 
 ### Database functions

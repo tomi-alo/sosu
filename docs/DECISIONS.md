@@ -150,7 +150,6 @@ Change any of them.
 | Her songs are "the same" by title + artist | Matches the slice 1 rule; Apple gives no ID we rely on |
 | 50 songs matched per call; the app repeats while `remaining > 0` | A function has a time limit |
 | Unmatched songs are not searched again | The same search would give the same answer |
-| Nothing is written if any chosen source fails or has 0 songs | A half import is harder to understand than none |
 
 ### Queue
 
@@ -181,6 +180,8 @@ Change any of them.
 - **Queue:** only the song Spotify already holds is locked. Every other queued song stays editable.
 - **No reply to "add to queue":** never send it again; the screen says it may not have queued and you queue it
   yourself. Playing something else does not touch the queue.
+- **Import with a broken source:** bring in the ones that work and say which failed, shown like a list of CI checks
+  (importing, then a check or "failed to import"). Replaces "all or nothing".
 - **Added:** pause, resume, next and "play this song now" for either of us during a drive; phone before computer.
 
 ### Choices Claude made building those

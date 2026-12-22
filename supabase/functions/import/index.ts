@@ -40,6 +40,20 @@ async function myPlaylists(person: Person) {
   }
 }
 
+type Result = { source: string; ok: boolean; songs?: number; error?: { code: string; message: string } };
+
+async function spotifySongs(id: string) {
+  const tracks = await playlistTracks(id);
+  if (!tracks.length) throw new SosuError("no_songs", "Found 0 songs in that Spotify playlist.", 422);
+  return tracks.map((t) => ({
+    title: t.name,
+    artist: t.artists[0].name,
+    duration_ms: t.duration_ms,
+    isrc: t.external_ids?.isrc ?? null,
+    spotify_track_id: t.id,
+  }));
+}
+
 async function run(person: Person, mixId: string, body: any) {
   const ids: unknown = body.spotify_playlist_ids ?? [];
   if (!Array.isArray(ids) || ids.some((id) => typeof id !== "string" || !/^\w+$/.test(id))) {
@@ -53,20 +67,29 @@ async function run(person: Person, mixId: string, body: any) {
   const link: string | null = body.apple_link ?? (ids.length ? null : mix.apple_link);
   if (!link && !ids.length) throw new SosuError("bad_request", "Paste her playlist link, or pick a playlist.");
 
-  // Read every source before writing anything, so a broken one leaves the Mix as it was.
-  const hers = link ? await playlistSongs(link) : [];
+  // Each source stands alone: one that fails is reported, and the others still come in.
+  const sources: Result[] = [];
+  let firstFailure: SosuError | undefined;
+  async function read<T>(source: string, load: () => Promise<T[]>): Promise<T[]> {
+    try {
+      const songs = await load();
+      sources.push({ source, ok: true, songs: songs.length });
+      return songs;
+    } catch (error) {
+      // A signed-out Spotify breaks every source, so that one is not a row in the list.
+      if (!(error instanceof SosuError) || error.code.endsWith("_spotify")) throw error;
+      firstFailure ??= error;
+      sources.push({ source, ok: false, error: { code: error.code, message: error.message } });
+      return [];
+    }
+  }
+
+  const hers = link ? await read("apple", () => playlistSongs(link)) : [];
   const his = [];
   for (const id of ids as string[]) {
-    const tracks = await playlistTracks(id);
-    if (!tracks.length) throw new SosuError("no_songs", "Found 0 songs in one of the Spotify playlists.", 422);
-    his.push(...tracks.map((t) => ({
-      title: t.name,
-      artist: t.artists[0].name,
-      duration_ms: t.duration_ms,
-      isrc: t.external_ids?.isrc ?? null,
-      spotify_track_id: t.id,
-    })));
+    his.push(...await read(id, () => spotifySongs(id)));
   }
+  if (firstFailure && sources.every((s) => !s.ok)) throw firstFailure;
 
   const people = ok(await db.from("people").select("user_id, service"))!;
   const ownerOf = (service: string) => people.find((p) => p.service === service)?.user_id;
@@ -104,6 +127,7 @@ async function run(person: Person, mixId: string, body: any) {
     return reply.count!;
   };
   return {
+    sources,
     added,
     matched: await count("matched"),
     remaining: await count("pending"),

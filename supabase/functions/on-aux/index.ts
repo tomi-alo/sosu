@@ -1,6 +1,6 @@
 // "I'm on aux": pick Tomi's device, start a drive, play the Mix.
 import { db, ok, requireMember, requirePerson, serve, SosuError } from "../_shared/http.ts";
-import { ensurePlaylist, syncPlaylist } from "../_shared/playlist.ts";
+import { ensurePlaylist, syncPlaylistInTurn } from "../_shared/playlist.ts";
 import { forPerson, spotify, spotifyOk } from "../_shared/spotify.ts";
 
 const noDevice = () => new SosuError("no_device", "No device to play on. Open Spotify on Tomi's phone, then tap again.", 409);
@@ -21,7 +21,9 @@ serve(async (request, body) => {
   if (!playable.length) throw new SosuError("empty_mix", "This Mix has no songs to play yet. Import some first.", 409);
 
   try {
-    await syncPlaylist(mixId);
+    if (!(await syncPlaylistInTurn(mixId))) {
+      throw new SosuError("import_running", "An import is still running. Wait a moment.", 409);
+    }
     const playlist = await ensurePlaylist(mixId);
     const devices = ((await spotifyOk("GET", "/me/player/devices"))?.devices ?? []).filter((d: any) => d.id && !d.is_restricted);
     // A computer left open at home must not win over the phone in the car.

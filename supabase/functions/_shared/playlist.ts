@@ -45,3 +45,20 @@ export async function syncPlaylist(mixId: string) {
     ok(await db.from("mix_songs").update({ sync_status: "sent" }).in("id", ids));
   }
 }
+
+// syncPlaylist for callers that are not an import: waits its turn, so two senders never double a song.
+// false = still busy; the songs stay unsent and the next sync takes them.
+export async function syncPlaylistInTurn(mixId: string): Promise<boolean> {
+  for (let tries = 0; tries < 20; tries++) {
+    if (ok(await db.rpc("claim_import", { p_mix: mixId }))) {
+      try {
+        await syncPlaylist(mixId);
+        return true;
+      } finally {
+        ok(await db.from("mixes").update({ import_started_at: null }).eq("id", mixId));
+      }
+    }
+    await new Promise((done) => setTimeout(done, 500));
+  }
+  return false;
+}

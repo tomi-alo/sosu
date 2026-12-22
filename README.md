@@ -4,17 +4,13 @@ An iPhone app for two people on different music services (Spotify and Apple Musi
 
 ## Status
 
-Early, still being built.
+In development. The songs on screen are stand-ins, and there is no sound yet.
 
 **Works today**
-- The Mix screen on an iPhone (through Expo Go): song list, player, and a queue you can spin, reorder and remove from. Light or dark follows the phone.
-- The first database tables (`mixes`, `mix_songs`), locked so the app cannot read them yet.
+- The Mix screen on an iPhone (through Expo Go): song list, player, and a queue you can spin, reorder and remove from. Swipe up from the player for the queue, down to close it.
+- Names and the Mix photo are kept on the phone. Light or dark follows the phone.
+- The first database tables, locked so the app cannot read them yet.
 - Spikes: Spotify login and API calls, reading an Apple Music playlist link, matching songs across the two.
-
-**Not yet**
-- No sound: the songs on screen are stand-ins.
-- Nothing is saved or shared between the two phones.
-- No sign-in, no real playlist import.
 
 ## Run it
 

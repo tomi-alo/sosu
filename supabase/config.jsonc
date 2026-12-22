@@ -457,6 +457,11 @@
     }
   },
 
+  "functions": {
+    // The database timer has no login to show, so this one checks its own password (and logins) in code.
+    "tick": { "verify_jwt": false }
+  },
+
   "edge_runtime": {
     "enabled": true,
     // Supported request policies: `oneshot`, `per_worker`.

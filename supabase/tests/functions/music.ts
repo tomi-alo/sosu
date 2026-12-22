@@ -14,17 +14,32 @@ export const track = (name: string, artist: string, ms = 200_000): Track => {
 export const appleSong = (title: string, artistName: string, duration = 200_000) => ({ title, artistName, duration });
 export const APPLE_LINK = "https://music.apple.com/ca/playlist/hers/pl.u-abc123";
 
+export type Device = { id: string; name: string; type: string; is_active: boolean; is_restricted: boolean };
+export type Player = { is_playing: boolean; device: Device; progress_ms: number; item: { id: string; uri: string; type: string } };
+export const PHONE: Device = { id: "phone1", name: "Tomi's iPhone", type: "Smartphone", is_active: true, is_restricted: false };
+
 export function musicWorld(fake: Fake) {
   const world = {
     catalog: [] as Track[],
     apple: [] as ReturnType<typeof appleSong>[],
     mine: {} as Record<string, { name: string; tracks: Track[] }>, // Tomi's playlists
     made: {} as Record<string, string[]>, // playlists sosu created: id -> track uris
+    devices: [] as Device[],
+    player: null as null | Player, // null: Spotify is closed or idle
+    queue: [] as string[], // Spotify's own queue, which nobody can edit
+    // The current song ends (or is skipped): Spotify's queue goes first.
+    nextSong(uri = world.queue.shift()) {
+      world.player!.item = { id: uri!.split(":")[2], uri: uri!, type: "track" };
+      world.player!.progress_ms = 0;
+    },
     reset() {
       world.catalog = [];
       world.apple = [];
       world.mine = {};
       world.made = {};
+      world.devices = [{ ...PHONE }];
+      world.player = null;
+      world.queue = [];
     },
   };
 
@@ -49,6 +64,22 @@ export function musicWorld(fake: Fake) {
       const id = `made${Object.keys(world.made).length + 1}`;
       world.made[id] = [];
       return { status: 201, body: { id } };
+    }
+    if (path === "/me/player/devices") return { body: { devices: world.devices } };
+    if (path === "/me/player" && call.method === "GET") {
+      return world.player ? { body: world.player } : { status: 204 };
+    }
+    if (path === "/me/player/play") {
+      const device = world.devices.find((d) => d.id === call.query.get("device_id"));
+      if (!device) return { status: 404, body: { error: { reason: "NO_ACTIVE_DEVICE" } } };
+      const first = world.made[call.body.context_uri.split(":")[2]]?.[0] ?? "spotify:track:none";
+      world.player = { is_playing: true, device, progress_ms: 0, item: { id: first.split(":")[2], uri: first, type: "track" } };
+      return { status: 204 };
+    }
+    if (path === "/me/player/queue") {
+      if (!world.player) return { status: 404, body: { error: { reason: "NO_ACTIVE_DEVICE" } } };
+      world.queue.push(call.query.get("uri")!);
+      return { status: 204 };
     }
     const items = path.match(/^\/playlists\/(\w+)\/items$/);
     if (items) {

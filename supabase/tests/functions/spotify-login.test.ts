@@ -1,4 +1,4 @@
-// The Spotify login upkeep. LINE 1-7 are Tomi's spec of 2026-12-22 (line 6 is in aux.test.ts).
+// The Spotify login upkeep. LINE 1-7 are Tomi's spec of 2026-12-22 (line 6 is in on-aux.test.ts).
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import { startFake, type Fake } from "./fake.ts";

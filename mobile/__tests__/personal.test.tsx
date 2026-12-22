@@ -22,10 +22,12 @@ test('an empty queue still shows the playing song in the middle', async () => {
 });
 
 async function rename(mine: string, hers: string) {
-  await press(screen.getByLabelText('Change names'));
-  await fireEvent.changeText(screen.getByDisplayValue('Tomi'), mine);
-  await fireEvent.changeText(screen.getByDisplayValue('Her'), hers);
-  await press(screen.getByText('Done'));
+  const answers = [mine, hers];
+  jest.spyOn(Alert, 'prompt').mockImplementation((_t, _m, done) => (done as (name: string) => void)(answers.shift()!));
+  await press(screen.getByLabelText('Open menu'));
+  await press(screen.getByLabelText('Change your name'));
+  await press(screen.getByLabelText("Change Her's name"));
+  await press(screen.getByLabelText('Close menu'));
 }
 
 test('new names show on the page and on the player, with just the name', async () => {
@@ -43,8 +45,8 @@ test('new names show on the page and on the player, with just the name', async (
 
 test('the theme switches this phone only: nothing is sent anywhere', async () => {
   const calls = jest.mocked(global.fetch).mock.calls.length;
-  await press(screen.getByLabelText('Switch to light'));
-  expect(screen.getByLabelText('Switch to dark')).toBeTruthy();
+  await press(screen.getByLabelText('Open menu'));
+  await press(screen.getByLabelText('Light'));
   expect(jest.mocked(global.fetch).mock.calls.length).toBe(calls);
 });
 

@@ -18,29 +18,33 @@ test('two faces stand in for the written names, initials until there is a photo'
   expect(within(face('Her')).getByText('H')).toBeTruthy();
 });
 
-test('a photo lands on the face you tapped and not the other one', async () => {
-  pick().mockResolvedValueOnce(picked);
+async function changeMyPhoto() {
+  await press(screen.getByLabelText('Open menu'));
+  await press(screen.getByLabelText('Change your photo'));
+  await press(screen.getByLabelText('Close menu'));
+}
+
+test('tapping a face beside Car Mix changes nothing', async () => {
   await press(face('Her'));
-  expect(photoIn('Her')!.props.source.uri).toMatch(/^file:\/\/app\/herPhoto-/);
-  expect(photoIn('Tomi')).toBeNull();
-  expect(screen.queryByTestId('cover-photo')).toBeNull(); // and not on the big photo
-  expect(screen.queryByTestId('top-photo')).toBeNull(); // the circle at the top is yours, not hers
+  await press(face('Tomi'));
+  expect(pick()).not.toHaveBeenCalled();
 });
 
-test('your photo also shows at the top, and is still there after reopening', async () => {
+test('your photo lands on your face and the top circle, not hers, and survives reopening', async () => {
   pick().mockResolvedValueOnce(picked);
-  await press(face('Tomi'));
+  await changeMyPhoto();
   await reopenApp();
-  expect(photoIn('Tomi')!.props.source.uri).toMatch(/myPhoto-/);
+  expect(photoIn('Tomi')!.props.source.uri).toMatch(/^file:\/\/app\/myPhoto-/);
   expect(screen.getByTestId('top-photo').props.source.uri).toMatch(/myPhoto-/);
+  expect(photoIn('Her')).toBeNull();
 });
 
 test('cancelling the picker keeps the photo you had', async () => {
   pick().mockResolvedValueOnce(picked);
-  await press(face('Tomi'));
+  await changeMyPhoto();
   const before = photoIn('Tomi')!.props.source;
   pick().mockResolvedValueOnce({ canceled: true, assets: null } as never);
-  await press(face('Tomi'));
+  await changeMyPhoto();
   expect(photoIn('Tomi')!.props.source).toEqual(before);
 });
 

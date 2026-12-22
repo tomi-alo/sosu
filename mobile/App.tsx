@@ -5,7 +5,8 @@ import { File, Paths } from 'expo-file-system';
 import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
 import { StatusBar } from 'expo-status-bar';
-import { NowPlaying, Pop, Springy } from './Motion';
+import { NowPlaying, Springy } from './Motion';
+import { Sidebar, type Mode } from './Sidebar';
 import { useEffect, useRef, useState } from 'react';
 import { ActionSheetIOS, Alert, Animated, Easing, Image, Modal, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View } from 'react-native';
 import { clock, type QueueSong } from './CircleQueue';
@@ -60,17 +61,16 @@ export default function App() {
   const isLight = choice ?? phone === 'light';
   const [cover, setCover] = useState<string | null>(null);
   const [myPhoto, setMyPhoto] = useState<string | null>(null);
-  const [herPhoto, setHerPhoto] = useState<string | null>(null);
   const [myName, setMyName] = useState('Tomi');
   const [herName, setHerName] = useState('Her');
-  const [editing, setEditing] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [description, setDescription] = useState('');
 
-  // names, description and photos stay on this phone. Saved where you change them, so the starting values never overwrite them.
+  // names, description, theme and photos stay on this phone. Saved where you change them, so the starting values never overwrite them.
   useEffect(() => {
-    AsyncStorage.multiGet(['myName', 'herName', 'cover', 'description', 'myPhoto', 'herPhoto']).then(([[, mine], [, hers], [, photo], [, about], [, me], [, them]]) => {
+    AsyncStorage.multiGet(['myName', 'herName', 'cover', 'description', 'myPhoto', 'theme']).then(([[, mine], [, hers], [, photo], [, about], [, me], [, theme]]) => {
+      if (theme) setIsLight(theme === 'Light');
       if (me) setMyPhoto(new File(Paths.document, me).uri);
-      if (them) setHerPhoto(new File(Paths.document, them).uri);
       if (about !== null) setDescription(about);
       if (mine !== null) setMyName(mine);
       if (hers !== null) setHerName(hers);
@@ -199,12 +199,23 @@ export default function App() {
 
   const veil = useRef(new Animated.Value(0)).current;
   const [veilColour, setVeilColour] = useState(dark.background);
-  function switchTheme() {
-    setVeilColour(isLight ? dark.background : light.background);
-    Animated.timing(veil, { toValue: 1, duration: 220, useNativeDriver: true }).start(() => {
-      setIsLight(!isLight); // swap the colours while the screen is covered
-      Animated.timing(veil, { toValue: 0, duration: 380, useNativeDriver: true }).start();
-    });
+  const mode: Mode = choice === null ? 'Auto' : choice ? 'Light' : 'Dark';
+  function setMode(next: Mode) {
+    const chosen = next === 'Auto' ? null : next === 'Light';
+    const willBeLight = chosen ?? phone === 'light';
+    if (willBeLight === isLight) setIsLight(chosen); // same colours: nothing to fade
+    else {
+      setVeilColour(willBeLight ? light.background : dark.background);
+      Animated.timing(veil, { toValue: 1, duration: 220, useNativeDriver: true }).start(() => {
+        setIsLight(chosen); // swap the colours while the screen is covered
+        Animated.timing(veil, { toValue: 0, duration: 380, useNativeDriver: true }).start();
+      });
+    }
+    if (next === 'Auto') AsyncStorage.removeItem('theme');
+    else AsyncStorage.setItem('theme', next);
+  }
+  function askName(who: 'myName' | 'herName') {
+    Alert.prompt('Name', undefined, (name) => name?.trim() && rename(who, name.trim().slice(0, 16)), 'plain-text', who === 'myName' ? myName : herName);
   }
 
   // other Mixes you made this session (names -> song ids). Stand-in until Mixes are saved in Supabase
@@ -241,7 +252,7 @@ export default function App() {
   const colors = isLight ? light : dark;
   const styles = makeStyles(colors);
 
-  async function pickPhoto(key: 'cover' | 'myPhoto' | 'herPhoto', show: (uri: string) => void) {
+  async function pickPhoto(key: 'cover' | 'myPhoto', show: (uri: string) => void) {
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
       allowsEditing: true,
@@ -262,42 +273,19 @@ export default function App() {
   }
 
   return (
-    <View style={styles.screen}>
+    <View testID="screen" style={styles.screen}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         {}
         <View style={styles.header}>
           <Text style={styles.title}>sosu</Text>
-          <View style={styles.headerRight}>
-            <Springy style={styles.toggle} onPress={switchTheme} accessibilityLabel={isLight ? 'Switch to dark' : 'Switch to light'}>
-              {/* moon while light, sun while dark: it shows where a tap takes you */}
-              <Ionicons name={isLight ? 'moon-outline' : 'sunny-outline'} size={22} color={colors.text} />
-            </Springy>
-            <Springy style={styles.avatar} onPress={() => setEditing(!editing)} accessibilityLabel="Change names">
-              {myPhoto ? (
-                <Image testID="top-photo" source={{ uri: myPhoto }} style={styles.coverImage} />
-              ) : (
-                <Text style={styles.avatarLetter}>{myName.charAt(0).toUpperCase()}</Text>
-              )}
-            </Springy>
-          </View>
+          <Springy style={styles.avatar} onPress={() => setMenuOpen(true)} accessibilityLabel="Open menu">
+            {myPhoto ? (
+              <Image testID="top-photo" source={{ uri: myPhoto }} style={styles.coverImage} />
+            ) : (
+              <Text style={styles.avatarLetter}>{myName.charAt(0).toUpperCase()}</Text>
+            )}
+          </Springy>
         </View>
-
-        {}
-        <Pop show={editing}>
-          <View style={styles.names}>
-            <View style={styles.nameRow}>
-              <Text style={styles.body}>🧡</Text>
-              <TextInput style={styles.input} value={myName} onChangeText={(name) => rename('myName', name)} maxLength={16} />
-            </View>
-            <View style={styles.nameRow}>
-              <Text style={styles.body}>🩵</Text>
-              <TextInput style={styles.input} value={herName} onChangeText={(name) => rename('herName', name)} maxLength={16} />
-            </View>
-            <Springy style={styles.done} onPress={() => setEditing(false)}>
-              <Text style={styles.body}>Done</Text>
-            </Springy>
-          </View>
-        </Pop>
 
         {}
         <View style={styles.coverShadow}>
@@ -313,21 +301,16 @@ export default function App() {
           <Text style={styles.mixName}>Car Mix</Text>
           <View style={styles.faces}>
             {[
-              { key: 'myPhoto' as const, name: myName, photo: myPhoto, show: setMyPhoto, ring: colors.me },
-              { key: 'herPhoto' as const, name: herName, photo: herPhoto, show: setHerPhoto, ring: colors.her },
+              { name: myName, photo: myPhoto, ring: colors.me },
+              { name: herName, photo: null, ring: colors.her }, // hers arrives with the backend
             ].map((person, place) => (
-              <Springy
-                key={person.key}
-                style={[styles.face, { borderColor: person.ring }, place > 0 && styles.overlap]}
-                hitSlop={6}
-                onPress={() => pickPhoto(person.key, person.show)}
-                accessibilityLabel={`${person.name}'s photo`}>
+              <View key={place} style={[styles.face, { borderColor: person.ring }, place > 0 && styles.overlap]} accessible accessibilityLabel={`${person.name}'s photo`}>
                 {person.photo ? (
                   <Image testID="face-photo" source={{ uri: person.photo }} style={styles.coverImage} />
                 ) : (
                   <Text style={styles.faceLetter}>{person.name.charAt(0).toUpperCase()}</Text>
                 )}
-              </Springy>
+              </View>
             ))}
           </View>
         </View>
@@ -434,7 +417,20 @@ export default function App() {
         <Text style={styles.auxText}>I'm on aux</Text>
       </Pressable>
       {/* the fade between light and dark; touches pass straight through it */}
-      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: veilColour, opacity: veil }]} />
+      <Animated.View testID="theme-veil" pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: veilColour, opacity: veil }]} />
+      <Sidebar
+        veil={{ colour: veilColour, opacity: veil }}
+        visible={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        myName={myName}
+        herName={herName}
+        onRename={askName}
+        myPhoto={myPhoto}
+        onPhoto={() => pickPhoto('myPhoto', setMyPhoto)}
+        mode={mode}
+        onMode={setMode}
+        colors={colors}
+      />
       <StatusBar style={isLight ? 'dark' : 'light'} />
     </View>
   );
@@ -448,16 +444,11 @@ const makeStyles = (colors: typeof dark) =>
     content: { paddingTop: 64, paddingHorizontal: 20, paddingBottom: 208 }, // room for the clock and the button
     header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
     title: { color: colors.text, fontSize: 40, fontWeight: '800', letterSpacing: -1 },
-    headerRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     toggle: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
     avatar: { overflow: 'hidden', width: 44, height: 44, borderRadius: 22, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
     avatarLetter: { color: colors.text, fontSize: 18, fontWeight: '600' },
     body: { color: colors.text, fontSize: 15 },
     soft: { color: colors.soft, fontSize: 14, marginTop: 4 },
-    names: { marginTop: 16, backgroundColor: colors.card, borderRadius: 16, padding: 16, gap: 8 },
-    nameRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-    input: { flex: 1, height: 44, borderRadius: 8, backgroundColor: colors.background, color: colors.text, paddingHorizontal: 12, fontSize: 16 },
-    done: { height: 44, alignItems: 'center', justifyContent: 'center' },
     coverShadow: { marginTop: 24, borderRadius: 16, backgroundColor: colors.card, shadowColor: '#000', shadowOpacity: isDark(colors) ? 0.6 : 0.22, shadowRadius: 16, shadowOffset: { width: 0, height: 10 } },
     cover: { width: '100%', aspectRatio: 4 / 3, borderRadius: 16, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
     coverImage: { width: '100%', height: '100%' },

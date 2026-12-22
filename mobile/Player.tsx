@@ -1,8 +1,8 @@
-import { Ionicons } from '@expo/vector-icons'; // ready-made icons
+import { Ionicons } from '@expo/vector-icons';
 import { useRef, useState } from 'react';
 import { Animated, Easing, Image, PanResponder, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-import { CircleQueue, clock, type QueueSong } from './CircleQueue'; // the circle and the queue list
-import { TimeBar } from './TimeBar'; // the bar you can drag to jump in the song
+import { CircleQueue, clock, type QueueSong } from './CircleQueue';
+import { TimeBar } from './TimeBar';
 
 export type Song = { id: string; title: string; artist: string; mine: boolean };
 
@@ -13,34 +13,33 @@ type Props = {
   paused: boolean;
   queue: QueueSong[];
   setQueue: (next: QueueSong[]) => void;
-  covers: Record<string, string>; // song id -> picture address
+  covers: Record<string, string>;
   ringSongs: { id: string }[];
   myName: string;
   herName: string;
   colors: Colors;
-  position: number; // seconds into the song
+  position: number;
   lengths: Record<string, number>;
   onSeek: (seconds: number) => void;
   onPause: () => void;
   onNext: () => void;
   onPrevious: () => void;
   onClose: () => void;
-  startView?: 'player' | 'queue'; // which screen to open on
+  startView?: 'player' | 'queue';
 };
 
 const INK = '#161513'; // dark words that read well on orange and blue
 
 export function Player(props: Props) {
   const { playing, paused, queue, covers, myName, herName, colors } = props;
-  const [view, setView] = useState<'player' | 'queue'>(props.startView ?? 'player'); // which of the two is showing
+  const [view, setView] = useState<'player' | 'queue'>(props.startView ?? 'player');
   const fade = useRef(new Animated.Value(1)).current;
-  const art = useWindowDimensions().width - 104; // size of the big cover
-  const accent = playing.mine ? colors.me : colors.her; // the colour of whoever picked this song
+  const art = useWindowDimensions().width - 104;
+  const accent = playing.mine ? colors.me : colors.her;
   const heart = playing.mine ? '🧡' : '🩵';
 
   const slide = useRef(new Animated.Value(0)).current; // moves only the content, not the whole screen
 
-  // fade out, change what is showing, fade back in
   function go(to: 'player' | 'queue') {
     Animated.timing(fade, { toValue: 0, duration: 180, useNativeDriver: true }).start(() => {
       setView(to);
@@ -50,7 +49,7 @@ export function Player(props: Props) {
 
   // swipe down: the screen follows your finger, then closes (or steps back to the player)
   const height = useWindowDimensions().height;
-  const pull = useRef(new Animated.Value(0)).current; // how far the screen has been pulled down
+  const pull = useRef(new Animated.Value(0)).current;
   // swiping back: the content carries on downward and fades, then the screen before it eases in
   function goBack() {
     const to = 'player';
@@ -59,7 +58,7 @@ export function Player(props: Props) {
       Animated.timing(fade, { toValue: 0, duration: 160, useNativeDriver: true }),
     ]).start(() => {
       setView(to);
-      slide.setValue(-16); // start a little high
+      slide.setValue(-16);
       Animated.parallel([
         Animated.timing(slide, { toValue: 0, duration: 280, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
         Animated.timing(fade, { toValue: 1, duration: 280, useNativeDriver: true }),
@@ -117,7 +116,7 @@ export function Player(props: Props) {
       {...swipe.panHandlers}
       onAccessibilityEscape={props.onClose} // VoiceOver's "go back" gesture
       style={[styles.screen, { backgroundColor: colors.background, transform: [{ translateY: pull }] }]}>
-      {/* the little handle says "pull me down" */}
+      {}
       <View style={[styles.handle, { backgroundColor: colors.line }]} />
       <View style={styles.top}>
         <View style={styles.tap} />
@@ -212,13 +211,13 @@ const styles = StyleSheet.create({
   tap: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   small: { fontSize: 14 },
   body: { flex: 1, gap: 8 },
-  middle: { flex: 1, justifyContent: 'center', gap: 8 }, // spare space is shared above and below
+  middle: { flex: 1, justifyContent: 'center', gap: 8 },
   group: { gap: 8 },
   headline: { fontSize: 32, fontWeight: '900', letterSpacing: -0.5 },
   clip: { flex: 1, borderRadius: 16, overflow: 'hidden' },
   fill: { width: '100%', height: '100%' },
-  peek: { position: 'absolute', right: 0, top: -16, width: 136, height: 136, borderRadius: 12, overflow: 'hidden', transform: [{ rotate: '9deg' }] }, // next cover peeking out
-  backing: { position: 'absolute', left: 8, top: 14, borderRadius: 16, transform: [{ rotate: '3deg' }] }, // colour card behind
+  peek: { position: 'absolute', right: 0, top: -16, width: 136, height: 136, borderRadius: 12, overflow: 'hidden', transform: [{ rotate: '9deg' }] },
+  backing: { position: 'absolute', left: 8, top: 14, borderRadius: 16, transform: [{ rotate: '3deg' }] },
   big: { position: 'absolute', left: 8, top: 8, transform: [{ rotate: '-4deg' }], shadowColor: '#000', shadowOpacity: 0.5, shadowRadius: 24, shadowOffset: { width: 0, height: 16 } },
   title: { fontSize: 30, fontWeight: '800', marginTop: 8 },
   artist: { fontSize: 16 },

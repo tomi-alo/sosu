@@ -2,9 +2,9 @@
 -- pass/fail report format). Run with `npx supabase test db`; it uses a throwaway LOCAL database,
 -- never your real project.
 
-begin;                                              -- everything below is undone at the end (rollback)
-create extension if not exists pgtap with schema extensions;  -- load the test tools
-select plan(9);                                     -- we promise to run exactly 9 checks
+begin;
+create extension if not exists pgtap with schema extensions;
+select plan(9);
 
 -- Setup: one Mix to hang test songs on.
 insert into public.mixes (id, name)
@@ -15,7 +15,7 @@ values ('00000000-0000-0000-0000-000000000001', 'Test Mix');
 -- Failure it catches: RLS switched off, or someone adds a "let everyone in" policy.
 -- ---------------------------------------------------------------------------------------------
 select is(
-  (select relrowsecurity from pg_class where oid = 'public.mixes'::regclass),      -- is RLS on?
+  (select relrowsecurity from pg_class where oid = 'public.mixes'::regclass),
   true,
   'PROMISE 1a: Row Level Security is ON for mixes');
 
@@ -26,7 +26,7 @@ select is(
 
 select is_empty(
   $$ select 1 from pg_policies
-     where schemaname = 'public' and tablename in ('mixes', 'mix_songs') $$,        -- any policy at all?
+     where schemaname = 'public' and tablename in ('mixes', 'mix_songs') $$,
   'PROMISE 1c: no policies exist, so the phones are let in by nothing');
 
 -- ---------------------------------------------------------------------------------------------
@@ -34,7 +34,7 @@ select is_empty(
 -- Failure it catches: a song plays twice in the car.
 -- 23505 = Postgres's error code for "unique rule broken".
 -- ---------------------------------------------------------------------------------------------
-insert into public.mix_songs (mix_id, title, artist, source, isrc)                   -- first copy: fine
+insert into public.mix_songs (mix_id, title, artist, source, isrc)
 values ('00000000-0000-0000-0000-000000000001', 'Song A', 'Artist A', 'search', 'USAAA0000001');
 
 select throws_ok(
@@ -53,7 +53,7 @@ select lives_ok(                                                                
 -- Failure it catches: a re-import piles up duplicate "Couldn't match" rows.
 -- The check ignores upper/lower case: "Young Forever [Live]" = "young forever [live]".
 -- ---------------------------------------------------------------------------------------------
-insert into public.mix_songs (mix_id, title, artist, source)                         -- first copy, isrc left empty
+insert into public.mix_songs (mix_id, title, artist, source)
 values ('00000000-0000-0000-0000-000000000001', 'Young Forever [Live]', 'Some Artist', 'apple_playlist');
 
 select throws_ok(
@@ -74,7 +74,7 @@ insert into public.mix_songs (mix_id, title, artist, source, isrc)              
 values ('00000000-0000-0000-0000-000000000002', 'Halo', 'Beyonce', 'search', 'USHALO000001'),
        ('00000000-0000-0000-0000-000000000003', 'Halo', 'Beyonce', 'search', 'USHALO000001');
 
-select lives_ok(                                                                     -- do the thing: delete Car Mix
+select lives_ok(
   $$ delete from public.mixes where id = '00000000-0000-0000-0000-000000000002' $$,
   'PROMISE 4a: a Mix with songs in it can be deleted');
 
@@ -87,5 +87,5 @@ select results_eq(                                                              
   $$ values ('Halo'::text) $$,
   'PROMISE 4c: the same song in Chill Mix is untouched');
 
-select * from finish();                              -- print the score
-rollback;                                            -- throw away all the test data
+select * from finish();
+rollback;

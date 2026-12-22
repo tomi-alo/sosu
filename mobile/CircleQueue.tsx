@@ -1,51 +1,50 @@
-import { Ionicons } from '@expo/vector-icons'; // ready-made icons
-import * as Haptics from 'expo-haptics'; // the little taps you feel
-import { useEffect, useRef, useState, type ComponentRef } from 'react'; // useRef = a value that survives redraws
-import { Animated, Image, PanResponder, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'; // Animated = smooth movement
+import { Ionicons } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { Animated, Image, PanResponder, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
-export type QueueSong = { key: string; id: string; title: string; artist: string; mine: boolean }; // key = unique per queue spot
+export type QueueSong = { key: string; id: string; title: string; artist: string; mine: boolean };
 
 type Colors = { background: string; card: string; text: string; soft: string; me: string; her: string };
 
 type Props = {
-  queue: QueueSong[]; // what plays next, in order
-  setQueue: (next: QueueSong[]) => void; // save a new order
-  covers: Record<string, string>; // song id -> picture address
-  ringSongs: { id: string }[]; // songs whose covers make up the circle
+  queue: QueueSong[];
+  setQueue: (next: QueueSong[]) => void;
+  covers: Record<string, string>;
+  ringSongs: { id: string }[];
   myName: string;
   herName: string;
   colors: Colors;
-  lengths: Record<string, number>; // song id -> length in seconds
+  lengths: Record<string, number>;
   playing: { id: string; title: string }; // shown in the middle when the queue is empty
 };
 
-const RING = 14; // how many covers make the circle
-const ROW = 72; // height of one row in the list
+const RING = 14;
+const ROW = 72;
 
 export function clock(seconds: number) {
-  return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`; // 204 -> "3:24"
+  return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 }
 
 export function CircleQueue({ queue, setQueue, covers, ringSongs, myName, herName, colors, lengths, playing }: Props) {
   const screen = useWindowDimensions();
   const size = Math.min(screen.width - 96, screen.height * 0.32); // smaller, to leave room for the list
-  const dot = size * 0.22; // one small cover
+  const dot = size * 0.22;
   const big = size * 0.45; // the middle cover, with breathing room for its ring
-  const radius = size / 2 - dot / 2; // middle of the circle to each small cover
+  const radius = size / 2 - dot / 2;
 
-  const step = (2 * Math.PI) / RING; // the angle from one cover to the next
-  const [notch, setNotch] = useState(0); // how many steps the circle has been turned
+  const step = (2 * Math.PI) / RING;
+  const [notch, setNotch] = useState(0);
   const length = Math.max(queue.length, 1);
   const index = ((notch % length) + length) % length; // which queued song the middle shows (wraps around)
   const song = queue[index];
   const centre = song ?? playing; // never leave the middle blank
 
-  const felt = useRef(0); // the last cover you felt a tick for
-  const turn = useRef(new Animated.Value(0)).current; // the circle's angle right now
+  const felt = useRef(0);
+  const turn = useRef(new Animated.Value(0)).current;
   const wheel = useRef<ComponentRef<typeof View>>(null); // used to find where the middle of the circle is on the screen
-  const spin = useRef({ cx: 0, cy: 0, angle: 0, last: 0, time: 0, speed: 0 }); // notes about the current spin
+  const spin = useRef({ cx: 0, cy: 0, angle: 0, last: 0, time: 0, speed: 0 });
 
-  // the angle of your finger around the middle of the circle
   const angleAt = (x: number, y: number) => Math.atan2(x - spin.current.cx, spin.current.cy - y);
 
   const finger = useRef(
@@ -53,7 +52,7 @@ export function CircleQueue({ queue, setQueue, covers, ringSongs, myName, herNam
       onStartShouldSetPanResponder: () => true,
       onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: (_, g) => {
-        turn.stopAnimation((value) => (spin.current.angle = value)); // catch it if it is still spinning
+        turn.stopAnimation((value) => (spin.current.angle = value));
         spin.current.last = angleAt(g.x0, g.y0);
         spin.current.time = Date.now();
         spin.current.speed = 0;
@@ -68,15 +67,15 @@ export function CircleQueue({ queue, setQueue, covers, ringSongs, myName, herNam
         spin.current.angle += change;
         spin.current.last = now;
         spin.current.time = time;
-        turn.setValue(spin.current.angle); // follow the finger
+        turn.setValue(spin.current.angle);
         const reached = Math.round(spin.current.angle / step);
-        if (reached !== felt.current) Haptics.selectionAsync(); // one tick for each cover that passes
+        if (reached !== felt.current) Haptics.selectionAsync();
         felt.current = reached;
         setNotch(reached);
       },
       onPanResponderRelease: (_, g) => {
-        const throwOn = Date.now() - spin.current.time < 80 ? spin.current.speed * 160 : 0; // flicked? carry on a bit
-        const target = Math.round((spin.current.angle + throwOn) / step); // land exactly on a cover
+        const throwOn = Date.now() - spin.current.time < 80 ? spin.current.speed * 160 : 0;
+        const target = Math.round((spin.current.angle + throwOn) / step);
         spin.current.angle = target * step;
         felt.current = target;
         setNotch(target);
@@ -91,7 +90,7 @@ export function CircleQueue({ queue, setQueue, covers, ringSongs, myName, herNam
     spin.current.cy = y + height / 2;
   });
 
-  const [drag, setDrag] = useState<{ key: string; to: number } | null>(null); // which row is held, and where it would land
+  const [drag, setDrag] = useState<{ key: string; to: number } | null>(null);
   // the order as it would be if you let go now
   function preview(key: string, to: number) {
     const others = queue.filter((item) => item.key !== key);
@@ -125,7 +124,7 @@ export function CircleQueue({ queue, setQueue, covers, ringSongs, myName, herNam
                   top: size / 2 - radius * Math.cos(i * step) - dot / 2,
                   backgroundColor: colors.card,
                   borderWidth: 2,
-                  borderColor: colors.background, // thin gap where covers overlap
+                  borderColor: colors.background,
                 };
                 return <View key={i} style={[place, styles.clip]}>{uri && <Image source={{ uri }} style={styles.fill} />}</View>;
               })}
@@ -134,12 +133,12 @@ export function CircleQueue({ queue, setQueue, covers, ringSongs, myName, herNam
               <View style={[styles.clip, styles.fill, { borderRadius: big / 2 }]}>
                 {covers[centre.id] && <Image testID="circle-centre-art" source={{ uri: covers[centre.id] }} style={styles.fill} />}
               </View>
-              {/* a thin ring in the picker's colour marks the queued song */}
+              {}
               {song && <View pointerEvents="none" style={[styles.marker, { borderRadius: big / 2 + 7, borderColor: song.mine ? colors.me : colors.her }]} />}
             </View>
           </View>
 
-      {/* which song the middle is showing, and where it is in line */}
+      {}
       {song && <Text testID="circle-place" style={[styles.place, { color: song.mine ? colors.me : colors.her }]}>{index === 0 ? 'Next' : `#${index + 1}`}</Text>}
       <Text testID="circle-caption" style={[styles.caption, { color: colors.text }]} numberOfLines={1}>
         {song ? song.title : `${playing.title} is playing, nothing queued`}
@@ -174,7 +173,7 @@ export function CircleQueue({ queue, setQueue, covers, ringSongs, myName, herNam
 
 type RowProps = {
   song: QueueSong;
-  index: number; // where this row should sit
+  index: number;
   held: boolean;
   cover?: string;
   length?: number;
@@ -187,12 +186,11 @@ type RowProps = {
 
 function Row(props: RowProps) {
   const { song, index, held, cover, length, who, colors, onRemove } = props;
-  const y = useRef(new Animated.Value(index * ROW)).current; // how far down the row is drawn
-  const start = useRef(0); // where it was when you grabbed it
+  const y = useRef(new Animated.Value(index * ROW)).current;
+  const start = useRef(0);
   const latest = useRef(props); // the finger-follower is made once, so it reads the newest values from here
   latest.current = props;
 
-  // not held? glide to your place
   useEffect(() => {
     if (!held) Animated.spring(y, { toValue: index * ROW, useNativeDriver: true, speed: 20, bounciness: 0 }).start();
   }, [index, held, y]);
@@ -206,7 +204,7 @@ function Row(props: RowProps) {
         latest.current.onMove(start.current);
       },
       onPanResponderMove: (_, g) => {
-        y.setValue(start.current + g.dy); // follow the finger exactly
+        y.setValue(start.current + g.dy);
         latest.current.onMove(start.current + g.dy);
       },
       onPanResponderRelease: (_, g) => latest.current.onDrop(start.current + g.dy),
@@ -238,12 +236,12 @@ const styles = StyleSheet.create({
   heading: { fontSize: 20, fontWeight: '600', marginTop: 16, marginBottom: 8 },
   floating: { position: 'absolute', shadowColor: '#000', shadowOpacity: 0.55, shadowRadius: 20, shadowOffset: { width: 0, height: 12 } }, // lifts the middle cover above the ring
   clip: { overflow: 'hidden' },
-  marker: { position: 'absolute', top: -7, right: -7, bottom: -7, left: -7, borderWidth: 2 }, // thin, with a small gap around the cover
+  marker: { position: 'absolute', top: -7, right: -7, bottom: -7, left: -7, borderWidth: 2 },
   place: { textAlign: 'center', fontSize: 13, fontWeight: '600', marginTop: 12 },
   fill: { width: '100%', height: '100%' },
   small: { fontSize: 14 },
   row: { position: 'absolute', left: 0, right: 0, top: 0, height: ROW, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 12 },
-  held: { zIndex: 1, shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 12, shadowOffset: { width: 0, height: 8 } }, // lifted above the others
+  held: { zIndex: 1, shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 12, shadowOffset: { width: 0, height: 8 } },
   art: { width: 52, height: 52, borderRadius: 4, overflow: 'hidden' },
   songTitle: { fontSize: 16 },
   tap: { width: 36, height: 44, alignItems: 'center', justifyContent: 'center' },

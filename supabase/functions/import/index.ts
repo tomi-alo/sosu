@@ -1,0 +1,104 @@
+// run: her Apple Music link and/or Tomi's Spotify playlists into a Mix. Safe to repeat.
+// playlists: Tomi's Spotify playlists, to choose from.
+import { playlistPath, playlistSongs } from "../_shared/apple.ts";
+import { db, ok, type Person, requireMember, requirePerson, serve, SosuError } from "../_shared/http.ts";
+import { bestMatch, cleanTitle } from "../_shared/matching.ts";
+import { playlistTracks, syncPlaylist } from "../_shared/playlist.ts";
+import { forPerson, spotifyOk } from "../_shared/spotify.ts";
+
+const PAUSE_MS = 100; // between searches, to be gentle with Spotify
+
+serve(async (request, body) => {
+  const person = await requirePerson(request);
+  try {
+    if (body.action === "playlists") return { playlists: await myPlaylists(person) };
+    const mixId = await requireMember(person, body.mix_id);
+    if (!ok(await db.rpc("claim_import", { p_mix: mixId }))) {
+      throw new SosuError("import_running", "An import is already running. Wait a moment.", 409);
+    }
+    try {
+      return await run(person, mixId, body);
+    } finally {
+      ok(await db.from("mixes").update({ import_started_at: null }).eq("id", mixId));
+    }
+  } catch (error) {
+    throw forPerson(error, person);
+  }
+});
+
+function onlyTomi(person: Person) {
+  if (person.service !== "spotify") throw new SosuError("not_allowed", "Only Tomi can use his Spotify playlists.", 403);
+}
+
+async function myPlaylists(person: Person) {
+  onlyTomi(person);
+  const playlists = [];
+  for (let offset = 0; ; offset += 50) {
+    const page = await spotifyOk("GET", `/me/playlists?limit=50&offset=${offset}`);
+    playlists.push(...page.items.map((p: any) => ({ id: p.id, name: p.name, songs: p.items?.total ?? 0 })));
+    if (!page.next) return playlists;
+  }
+}
+
+async function run(person: Person, mixId: string, body: any) {
+  const ids: unknown = body.spotify_playlist_ids ?? [];
+  if (!Array.isArray(ids) || ids.some((id) => typeof id !== "string" || !/^\w+$/.test(id))) {
+    throw new SosuError("bad_request", "Which playlists?");
+  }
+  if (ids.length) onlyTomi(person);
+  if (body.apple_link !== undefined) playlistPath(body.apple_link);
+
+  const mix = ok(await db.from("mixes").select("apple_link").eq("id", mixId).single())!;
+  // Nothing chosen means "resync her playlist".
+  const link: string | null = body.apple_link ?? (ids.length ? null : mix.apple_link);
+  if (!link && !ids.length) throw new SosuError("bad_request", "Paste her playlist link, or pick a playlist.");
+
+  // Read every source before writing anything, so a broken one leaves the Mix as it was.
+  const hers = link ? await playlistSongs(link) : [];
+  const his = [];
+  for (const id of ids as string[]) {
+    const tracks = await playlistTracks(id);
+    if (!tracks.length) throw new SosuError("no_songs", "Found 0 songs in one of the Spotify playlists.", 422);
+    his.push(...tracks.map((t) => ({
+      title: t.name,
+      artist: t.artists[0].name,
+      duration_ms: t.duration_ms,
+      isrc: t.external_ids?.isrc ?? null,
+      spotify_track_id: t.id,
+    })));
+  }
+
+  const people = ok(await db.from("people").select("user_id, service"))!;
+  const ownerOf = (service: string) => people.find((p) => p.service === service)?.user_id;
+  let added = 0;
+  if (hers.length) {
+    added += ok(await db.rpc("import_songs", { p_mix: mixId, p_owner: ownerOf("apple"), p_source: "apple_playlist", p_songs: hers }))!;
+    ok(await db.from("mixes").update({ apple_link: link }).eq("id", mixId));
+  }
+  if (his.length) {
+    added += ok(await db.rpc("import_songs", { p_mix: mixId, p_owner: ownerOf("spotify"), p_source: "spotify_playlist", p_songs: his }))!;
+  }
+
+  // Matching is the slow part, so each call does a batch and says how many are left.
+  const limit = Math.min(Math.max(Number(body.limit) || 50, 1), 200);
+  const waiting = ok(await db.from("mix_songs").select("id, title, artist, duration_ms").eq("mix_id", mixId)
+    .eq("match_status", "pending").order("created_at").limit(limit))!;
+  for (const song of waiting) {
+    const query = encodeURIComponent(`${cleanTitle(song.title)} ${song.artist}`);
+    const found = await spotifyOk("GET", `/search?q=${query}&type=track&limit=10`);
+    const match = bestMatch(song, found.tracks.items);
+    ok(await db.rpc("set_match", { p_song: song.id, p_track: match?.id ?? null, p_isrc: match?.external_ids?.isrc ?? null }));
+    await new Promise((done) => setTimeout(done, PAUSE_MS));
+  }
+
+  await syncPlaylist(mixId);
+
+  const count = async (status: string) =>
+    ok(await db.from("mix_songs").select("title, artist").eq("mix_id", mixId).eq("match_status", status).order("title"))!;
+  return {
+    added,
+    matched: (await count("matched")).length,
+    remaining: (await count("pending")).length,
+    unmatched: await count("unmatched"),
+  };
+}

@@ -1,0 +1,182 @@
+// Her Apple Music link and Tomi's Spotify playlists into Car Mix.
+import assert from "node:assert/strict";
+import { after, before, beforeEach, test } from "node:test";
+import { startFake, type Fake } from "./fake.ts";
+import { APPLE_LINK, appleSong, musicWorld, track } from "./music.ts";
+import { admin, invoke, makeWorld, type Person, type World } from "./helpers.ts";
+
+let world: World;
+let fake: Fake;
+let music: ReturnType<typeof musicWorld>;
+
+before(async () => {
+  fake = await startFake();
+  music = musicWorld(fake);
+});
+after(() => fake.close());
+
+beforeEach(async () => {
+  fake.reset();
+  music.reset();
+  world = await makeWorld();
+  const login = await invoke("spotify-login", world.tomi, { action: "connect", code: "c", code_verifier: "v", redirect_uri: "sosu://callback" });
+  assert.equal(login.status, 200, login.text);
+
+  music.apple = [appleSong("Halo", "Beyoncé"), appleSong("Crazy In Love (feat. JAY-Z)", "Beyoncé"), appleSong("Lost Song", "Nobody")];
+  music.mine = { road1: { name: "Road", tracks: [track("Essence", "Wizkid"), track("Peru", "Fireboy DML")] } };
+  music.catalog = [track("Halo", "Beyoncé"), track("Crazy In Love (feat. JAY-Z)", "Beyoncé"), ...music.mine.road1.tracks];
+});
+
+const run = (who: Person, extra: object = {}) => invoke("import", who, { mix_id: world.carMix, ...extra });
+const both = { apple_link: APPLE_LINK, spotify_playlist_ids: ["road1"] };
+const songs = () => admin.select("mix_songs", "order=title.asc");
+const playlist = () => Object.values(music.made).flat().sort();
+const searches = () => fake.to("GET /spotify/search");
+
+test("both sources land in Car Mix, each song with its owner's heart", async () => {
+  const reply = await run(world.tomi, both);
+  assert.equal(reply.status, 200, reply.text);
+  assert.equal(reply.body.added, 5);
+  assert.equal(reply.body.remaining, 0);
+  const hearts = Object.fromEntries((await songs()).map((s) => [s.title, s.owner_id]));
+  assert.equal(hearts["Halo"], world.her.id);
+  assert.equal(hearts["Essence"], world.tomi.id);
+  assert.equal(Object.keys(music.made).length, 1);
+  assert.deepEqual(playlist(), music.catalog.map((t) => t.uri).sort());
+  assert.doesNotMatch(reply.text, /SECRET-/);
+});
+
+test("songs with no match are listed", async () => {
+  const reply = await run(world.tomi, both);
+  assert.deepEqual(reply.body.unmatched, [{ title: "Lost Song", artist: "Nobody" }]);
+});
+
+test("running it twice changes nothing", async () => {
+  await run(world.tomi, both);
+  const first = await songs();
+  const again = await run(world.tomi, both);
+  assert.equal(again.status, 200, again.text);
+  assert.equal(again.body.added, 0);
+  assert.deepEqual((await songs()).map((s) => s.id), first.map((s) => s.id));
+  assert.equal(Object.keys(music.made).length, 1, "no second Car Mix in Spotify");
+  assert.equal(playlist().length, 4, "no song twice in the playlist");
+});
+
+test("resync reads her saved link and adds only what is new", async () => {
+  await run(world.tomi, { apple_link: APPLE_LINK });
+  music.apple.push(appleSong("Love On Top", "Beyoncé"));
+  music.catalog.push(track("Love On Top", "Beyoncé"));
+  fake.calls.length = 0;
+  const reply = await run(world.her);
+  assert.equal(reply.status, 200, reply.text);
+  assert.equal(reply.body.added, 1);
+  assert.equal(searches().length, 1, "old songs are not searched again");
+});
+
+const nothing = async () => {
+  assert.equal((await songs()).length, 0);
+  assert.equal(Object.keys(music.made).length, 0);
+};
+
+test("0 songs on her page is a loud error and nothing is written", async () => {
+  music.apple = [];
+  const reply = await run(world.tomi, both);
+  assert.equal(reply.status, 422, reply.text);
+  assert.equal(reply.body.error.code, "no_songs");
+  await nothing();
+});
+
+test("a page Apple has changed is the same loud error", async () => {
+  fake.on("GET /apple/ca/playlist/hers/pl.u-abc123", { text: "<html>new design</html>" });
+  const reply = await run(world.tomi, both);
+  assert.equal(reply.status, 422, reply.text);
+  await nothing();
+});
+
+test("an empty Spotify playlist is a loud error", async () => {
+  music.mine.road1.tracks = [];
+  const reply = await run(world.tomi, both);
+  assert.equal(reply.status, 422, reply.text);
+  assert.equal(reply.body.error.code, "no_songs");
+  await nothing();
+});
+
+test("only real Apple Music playlist links are fetched", async () => {
+  fake.calls.length = 0;
+  for (const link of ["https://evil.example/ca/playlist/x", "http://music.apple.com/ca/playlist/x",
+    "https://music.apple.com.evil.example/playlist/x", "https://music.apple.com/ca/album/x", "not a link", 7]) {
+    const reply = await run(world.tomi, { apple_link: link });
+    assert.equal(reply.status, 400, `${link}: ${reply.text}`);
+  }
+  assert.equal(fake.calls.length, 0);
+});
+
+test("a song in both playlists is one row, and stays fine on a second run", async () => {
+  music.mine.road1.tracks.push(track("Halo", "Beyoncé"));
+  await run(world.tomi, both);
+  await run(world.tomi, both);
+  const halos = (await songs()).filter((s) => s.title === "Halo");
+  assert.equal(halos.filter((s) => s.match_status === "matched").length, 1);
+  assert.equal(playlist().filter((uri) => uri === track("Halo", "Beyoncé").uri).length, 1);
+});
+
+test("long playlists are read and written in pages of 100", async () => {
+  music.mine.road1.tracks = Array.from({ length: 230 }, (_, i) => track(`Tune${i}`, "Band"));
+  const reply = await run(world.tomi, { spotify_playlist_ids: ["road1"] });
+  assert.equal(reply.status, 200, reply.text);
+  assert.equal(reply.body.added, 230);
+  assert.equal(new Set(playlist()).size, 230);
+});
+
+test("a big import is done in pieces and picks up where it stopped", async () => {
+  const first = await run(world.tomi, { apple_link: APPLE_LINK, limit: 2 });
+  assert.equal(first.body.remaining, 1, first.text);
+  assert.equal(searches().length, 2);
+  const second = await run(world.tomi, { limit: 2 });
+  assert.equal(second.body.remaining, 0, second.text);
+  assert.equal(searches().length, 3);
+});
+
+test("Spotify failing halfway keeps what was already matched", async () => {
+  let answered = 0;
+  fake.on("GET /spotify/search", () => (++answered > 1 ? { status: 503 } : undefined));
+  const reply = await run(world.tomi, { apple_link: APPLE_LINK });
+  assert.equal(reply.status, 503, reply.text);
+  assert.equal((await songs()).filter((s) => s.match_status !== "pending").length, 1);
+  fake.reset();
+  assert.equal((await run(world.tomi)).body.remaining, 0);
+  assert.equal(playlist().length, 2);
+});
+
+test("songs whose 'added' reply got lost are not added twice", async () => {
+  let lose = true;
+  fake.on("POST /spotify/playlists/made1/items", (call) => {
+    if (!lose) return undefined;
+    lose = false;
+    music.made.made1.push(...call.body.uris); // Spotify did it, then the reply vanished
+    return { status: 503 };
+  });
+  assert.equal((await run(world.tomi, both)).status, 503);
+  assert.equal((await run(world.tomi, both)).status, 200);
+  assert.equal(playlist().length, new Set(playlist()).size);
+  assert.equal(playlist().length, 4);
+  assert.ok((await songs()).filter((s) => s.match_status === "matched").every((s) => s.sync_status === "sent"));
+});
+
+test("two imports at once: one is told to wait, and there is one playlist", async () => {
+  const [a, b] = await Promise.all([run(world.tomi, both), run(world.tomi, both)]);
+  assert.deepEqual([a.status, b.status].sort(), [200, 409], a.text + b.text);
+  assert.equal(Object.keys(music.made).length, 1);
+});
+
+test("who may import: not a stranger, and only Tomi reads Tomi's playlists", async () => {
+  assert.equal((await run(world.stranger, both)).status, 403);
+  assert.equal((await invoke("import", null, { mix_id: world.carMix, ...both })).status, 401);
+  assert.equal((await run(world.her, { spotify_playlist_ids: ["road1"] })).status, 403);
+  assert.equal((await invoke("import", world.her, { action: "playlists" })).status, 403);
+  const mine = await invoke("import", world.tomi, { action: "playlists" });
+  assert.deepEqual(mine.body.playlists, [{ id: "road1", name: "Road", songs: 2 }]);
+  const other = await admin.insert("mixes", { name: "Not hers" });
+  assert.equal((await run(world.her, { mix_id: other.id, apple_link: APPLE_LINK })).status, 404);
+  assert.equal((await songs()).length, 0);
+});

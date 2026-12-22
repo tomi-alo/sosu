@@ -11,7 +11,7 @@ insert into public.mixes (id, name)
 values ('00000000-0000-0000-0000-000000000001', 'Test Mix');
 
 -- ---------------------------------------------------------------------------------------------
--- PROMISE 1: the lock. The phones can read and write nothing.
+-- PROMISE 1: the lock. The phones can write nothing.
 -- Failure it catches: RLS switched off, or someone adds a "let everyone in" policy.
 -- ---------------------------------------------------------------------------------------------
 select is(
@@ -26,8 +26,8 @@ select is(
 
 select is_empty(
   $$ select 1 from pg_policies
-     where schemaname = 'public' and tablename in ('mixes', 'mix_songs') $$,
-  'PROMISE 1c: no policies exist, so the phones are let in by nothing');
+     where schemaname = 'public' and tablename in ('mixes', 'mix_songs') and cmd <> 'SELECT' $$,
+  'PROMISE 1c: no policy lets a phone write (who can read is tested in members.test.sql)');
 
 -- ---------------------------------------------------------------------------------------------
 -- PROMISE 2: the same ISRC twice in one Mix is refused.

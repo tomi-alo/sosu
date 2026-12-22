@@ -1,7 +1,7 @@
 // Playing songs: what a tap, a skip and the end of a song do.
 import { screen, fireEvent } from '@testing-library/react-native';
 import { Animated } from 'react-native';
-import { choose, drag, last, miniTitle, openApp, openPlayer, openQueue, playerTitle, press, wait } from '../test-utils/helpers';
+import { choose, last, miniTitle, openApp, openPlayer, openQueue, playerTitle, press, swipe, wait } from '../test-utils/helpers';
 
 beforeEach(openApp);
 afterEach(() => jest.useRealTimers());
@@ -26,6 +26,15 @@ test('holding a song offers the menu and does not play it', async () => {
   expect(await queueSize()).toBe(5);
 });
 
+test('queueing her song keeps her heart, and says who queued it', async () => {
+  await fireEvent(rowFor('Calm Down'), 'longPress');
+  await choose('Add to queue');
+  await openQueue();
+  // the new song is the last row in the queue
+  expect(last(screen.getAllByLabelText(/'s song$/)).props.accessibilityLabel).toBe("Her's song");
+  expect(last(screen.getAllByText(/^queued by/)).props.children.join('')).toBe('queued by Tomi');
+});
+
 test('next takes the queue first, and removes that song from it', async () => {
   await openPlayer();
   await press(screen.getByLabelText('Next'));
@@ -37,7 +46,7 @@ test('next takes the queue first, and removes that song from it', async () => {
 test('with an empty queue, next carries on down the Mix', async () => {
   await openQueue();
   while (screen.queryAllByLabelText('Remove').length) await press(screen.getAllByLabelText('Remove')[0]);
-  await drag(screen.getByText('Up next'), [0, 300]); // back to the player
+  await swipe('queue-swipe', 300); // back to the player
   await press(screen.getByLabelText('Next'));
   expect(playerTitle()).toBe('Dance For You'); // second in the Mix, after Great Guy
 });

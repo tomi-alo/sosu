@@ -2,7 +2,7 @@
 import { screen, fireEvent } from '@testing-library/react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { ActionSheetIOS, Alert, StyleSheet } from 'react-native';
-import { choose, miniTitle, openApp, openPlayer, openQueue, press, wait } from '../test-utils/helpers';
+import { choose, miniTitle, openApp, openPlayer, openQueue, press, reopenApp, wait } from '../test-utils/helpers';
 
 beforeEach(openApp);
 afterEach(() => jest.useRealTimers());
@@ -51,10 +51,25 @@ test('a chosen photo shows, and cancelling keeps the old one', async () => {
   const pick = jest.mocked(ImagePicker.launchImageLibraryAsync);
   pick.mockResolvedValueOnce({ canceled: false, assets: [{ uri: 'file://us.jpg' }] } as never);
   await press(screen.getByText('Add a photo of you two'));
-  expect(screen.getByTestId('cover-photo').props.source).toEqual({ uri: 'file://us.jpg' });
+  const shown = screen.getByTestId('cover-photo').props.source;
+  expect(shown.uri).toMatch(/mix-cover-/);
   pick.mockResolvedValueOnce({ canceled: true, assets: null } as never);
   await press(screen.getByTestId('cover-photo'));
-  expect(screen.getByTestId('cover-photo').props.source).toEqual({ uri: 'file://us.jpg' });
+  expect(screen.getByTestId('cover-photo').props.source).toEqual(shown);
+});
+
+test('names are still there after closing and opening the app', async () => {
+  await rename('Bo', 'Alexandria');
+  await reopenApp();
+  expect(screen.getByText('Bo 🧡 and Alexandria 🩵')).toBeTruthy();
+});
+
+test('the photo is still there after closing and opening the app', async () => {
+  jest.mocked(ImagePicker.launchImageLibraryAsync).mockResolvedValueOnce({ canceled: false, assets: [{ uri: 'file://cache/us.jpg' }] } as never);
+  await press(screen.getByText('Add a photo of you two'));
+  await reopenApp();
+  // the app's own copy, not the picker's temporary file
+  expect(screen.getByTestId('cover-photo').props.source.uri).toMatch(/^file:\/\/app\/mix-cover-/);
 });
 
 test('a song can be added to a new Mix from the hold menu', async () => {

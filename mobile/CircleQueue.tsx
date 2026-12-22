@@ -1,9 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { Animated, Image, PanResponder, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Animated, Image, PanResponder, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { GestureDetector, ScrollView, usePanGesture } from 'react-native-gesture-handler';
 
-export type QueueSong = { key: string; id: string; title: string; artist: string; mine: boolean };
+export type QueueSong = { key: string; id: string; title: string; artist: string; mine: boolean; queuedByMe: boolean };
 
 type Colors = { background: string; card: string; text: string; soft: string; me: string; her: string };
 
@@ -19,7 +20,7 @@ type Props = {
   playing: { id: string; title: string }; // shown in the middle when the queue is empty
 };
 
-const RING = 14;
+const RING = 20;
 const ROW = 72;
 
 export function clock(seconds: number) {
@@ -29,9 +30,9 @@ export function clock(seconds: number) {
 export function CircleQueue({ queue, setQueue, covers, ringSongs, myName, herName, colors, lengths, playing }: Props) {
   const screen = useWindowDimensions();
   const size = Math.min(screen.width - 96, screen.height * 0.32); // smaller, to leave room for the list
-  const dot = size * 0.22;
+  const dot = size * 0.16;
   const big = size * 0.45; // the middle cover, with breathing room for its ring
-  const radius = size / 2 - dot / 2;
+  const radius = size * 0.28 + dot / 2; // measured from the middle, so the gap stays put if the covers change size
 
   const step = (2 * Math.PI) / RING;
   const [notch, setNotch] = useState(0);
@@ -47,42 +48,42 @@ export function CircleQueue({ queue, setQueue, covers, ringSongs, myName, herNam
 
   const angleAt = (x: number, y: number) => Math.atan2(x - spin.current.cx, spin.current.cy - y);
 
-  const finger = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onPanResponderTerminationRequest: () => false,
-      onPanResponderGrant: (_, g) => {
-        turn.stopAnimation((value) => (spin.current.angle = value));
-        spin.current.last = angleAt(g.x0, g.y0);
-        spin.current.time = Date.now();
-        spin.current.speed = 0;
-      },
-      onPanResponderMove: (_, g) => {
-        const now = angleAt(g.moveX, g.moveY);
-        let change = now - spin.current.last;
-        if (change > Math.PI) change -= 2 * Math.PI; // crossing the bottom shouldn't count as a full turn back
-        if (change < -Math.PI) change += 2 * Math.PI;
-        const time = Date.now();
-        spin.current.speed = change / Math.max(time - spin.current.time, 1);
-        spin.current.angle += change;
-        spin.current.last = now;
-        spin.current.time = time;
-        turn.setValue(spin.current.angle);
-        const reached = Math.round(spin.current.angle / step);
-        if (reached !== felt.current) Haptics.selectionAsync();
-        felt.current = reached;
-        setNotch(reached);
-      },
-      onPanResponderRelease: (_, g) => {
-        const throwOn = Date.now() - spin.current.time < 80 ? spin.current.speed * 160 : 0;
-        const target = Math.round((spin.current.angle + throwOn) / step);
-        spin.current.angle = target * step;
-        felt.current = target;
-        setNotch(target);
-        Animated.spring(turn, { toValue: target * step, useNativeDriver: true, speed: 6, bounciness: 3 }).start();
-      },
-    }),
-  ).current;
+  // the phone decides this one, so it takes the finger before the page can start scrolling
+  const circle = usePanGesture({
+    testID: 'circle-spin',
+    runOnJS: true,
+    minDistance: 0,
+    onBegin: (e) => {
+      turn.stopAnimation((value) => (spin.current.angle = value));
+      spin.current.last = angleAt(e.absoluteX, e.absoluteY);
+      spin.current.time = Date.now();
+      spin.current.speed = 0;
+    },
+    onUpdate: (e) => {
+      const now = angleAt(e.absoluteX, e.absoluteY);
+      let change = now - spin.current.last;
+      if (change > Math.PI) change -= 2 * Math.PI; // crossing the bottom shouldn't count as a full turn back
+      if (change < -Math.PI) change += 2 * Math.PI;
+      const time = Date.now();
+      spin.current.speed = change / Math.max(time - spin.current.time, 1);
+      spin.current.angle += change;
+      spin.current.last = now;
+      spin.current.time = time;
+      turn.setValue(spin.current.angle);
+      const reached = Math.round(spin.current.angle / step);
+      if (reached !== felt.current) Haptics.selectionAsync();
+      felt.current = reached;
+      setNotch(reached);
+    },
+    onFinalize: () => {
+      const throwOn = Date.now() - spin.current.time < 80 ? spin.current.speed * 160 : 0;
+      const target = Math.round((spin.current.angle + throwOn) / step);
+      spin.current.angle = target * step;
+      felt.current = target;
+      setNotch(target);
+      Animated.spring(turn, { toValue: target * step, useNativeDriver: true, speed: 6, bounciness: 3 }).start();
+    },
+  });
 
   // find the middle once the circle is on screen
   const measure = () => wheel.current?.measureInWindow((x, y, width, height) => {
@@ -103,12 +104,13 @@ export function CircleQueue({ queue, setQueue, covers, ringSongs, myName, herNam
   const degrees = turn.interpolate({ inputRange: [-Math.PI, Math.PI], outputRange: ['-180deg', '180deg'] });
 
   return (
-    <View style={styles.page}>
+    <ScrollView scrollEnabled={!drag} alwaysBounceVertical showsVerticalScrollIndicator={false}>
+      <GestureDetector gesture={circle}>
+      <View>
       <View
         ref={wheel}
         onLayout={measure}
         onTouchStart={measure}
-        {...finger.panHandlers}
         accessibilityLabel="Spin to browse the queue"
         style={{ width: size, height: size, alignSelf: 'center' }}>
             {/* only this layer turns, like a record */}
@@ -137,6 +139,8 @@ export function CircleQueue({ queue, setQueue, covers, ringSongs, myName, herNam
               {song && <View pointerEvents="none" style={[styles.marker, { borderRadius: big / 2 + 7, borderColor: song.mine ? colors.me : colors.her }]} />}
             </View>
           </View>
+      </View>
+      </GestureDetector>
 
       {}
       {song && <Text testID="circle-place" style={[styles.place, { color: song.mine ? colors.me : colors.her }]}>{index === 0 ? 'Next' : `#${index + 1}`}</Text>}
@@ -145,7 +149,6 @@ export function CircleQueue({ queue, setQueue, covers, ringSongs, myName, herNam
       </Text>
 
       <Text style={[styles.heading, { color: colors.text }]}>Up next</Text>
-      <ScrollView scrollEnabled={!drag}>
         <View style={{ height: queue.length * ROW }}>
           {queue.map((item) => (
             <Row
@@ -155,7 +158,8 @@ export function CircleQueue({ queue, setQueue, covers, ringSongs, myName, herNam
               held={drag?.key === item.key}
               cover={covers[item.id]}
               length={lengths[item.id]}
-              who={item.mine ? myName : herName}
+              owner={item.mine ? myName : herName}
+              queuedBy={item.queuedByMe ? myName : herName}
               colors={colors}
               onMove={(y) => setDrag({ key: item.key, to: slotAt(y) })}
               onDrop={(y) => {
@@ -166,8 +170,8 @@ export function CircleQueue({ queue, setQueue, covers, ringSongs, myName, herNam
             />
           ))}
         </View>
-      </ScrollView>
-    </View>
+        <Text style={[styles.end, { color: colors.soft }]}>End of queue</Text>
+    </ScrollView>
   );
 }
 
@@ -177,7 +181,8 @@ type RowProps = {
   held: boolean;
   cover?: string;
   length?: number;
-  who: string;
+  owner: string;
+  queuedBy: string;
   colors: Colors;
   onMove: (y: number) => void;
   onDrop: (y: number) => void;
@@ -185,7 +190,7 @@ type RowProps = {
 };
 
 function Row(props: RowProps) {
-  const { song, index, held, cover, length, who, colors, onRemove } = props;
+  const { song, index, held, cover, length, owner, queuedBy, colors, onRemove } = props;
   const y = useRef(new Animated.Value(index * ROW)).current;
   const start = useRef(0);
   const latest = useRef(props); // the finger-follower is made once, so it reads the newest values from here
@@ -218,8 +223,9 @@ function Row(props: RowProps) {
       <View style={{ flex: 1 }}>
         <Text style={[styles.songTitle, { color: colors.text }]} numberOfLines={1}>{song.title}</Text>
         <Text style={[styles.small, { color: colors.soft }]} numberOfLines={1}>{song.artist}{length ? ` · ${clock(length)}` : ''}</Text>
+        <Text style={[styles.tiny, { color: colors.soft }]} numberOfLines={1}>queued by {queuedBy}</Text>
       </View>
-      <Text accessibilityLabel={`queued by ${who}`}>{song.mine ? '🧡' : '🩵'}</Text>
+      <Text accessibilityLabel={`${owner}'s song`}>{song.mine ? '🧡' : '🩵'}</Text>
       <Pressable style={styles.tap} onPress={onRemove} accessibilityLabel="Remove">
         <Ionicons name="close" size={18} color={colors.soft} />
       </Pressable>
@@ -231,7 +237,6 @@ function Row(props: RowProps) {
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1 },
   caption: { textAlign: 'center', fontSize: 16, fontWeight: '600', marginTop: 2 },
   heading: { fontSize: 20, fontWeight: '600', marginTop: 16, marginBottom: 8 },
   floating: { position: 'absolute', shadowColor: '#000', shadowOpacity: 0.55, shadowRadius: 20, shadowOffset: { width: 0, height: 12 } }, // lifts the middle cover above the ring
@@ -240,6 +245,8 @@ const styles = StyleSheet.create({
   place: { textAlign: 'center', fontSize: 13, fontWeight: '600', marginTop: 12 },
   fill: { width: '100%', height: '100%' },
   small: { fontSize: 14 },
+  tiny: { fontSize: 9 },
+  end: { textAlign: 'center', fontSize: 13, paddingVertical: 16 },
   row: { position: 'absolute', left: 0, right: 0, top: 0, height: ROW, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 12 },
   held: { zIndex: 1, shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 12, shadowOffset: { width: 0, height: 8 } },
   art: { width: 52, height: 52, borderRadius: 4, overflow: 'hidden' },

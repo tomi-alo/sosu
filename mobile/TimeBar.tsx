@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
-import { PanResponder, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import { clock } from './CircleQueue';
 
 type Props = {
@@ -15,37 +16,40 @@ export function TimeBar(props: Props) {
   const [held, setHeld] = useState<number | null>(null);
   const width = useRef(1);
   const start = useRef(0);
-  const latest = useRef(props);
-  latest.current = props; // the finger-follower is made once, so it reads from here
-  const at = (dx: number) => Math.max(0, Math.min(1, (start.current + dx) / width.current));
+  const spot = useRef(0); // where the finger is now, from 0 to 1
+  const move = (x: number) => {
+    spot.current = Math.max(0, Math.min(1, x / width.current));
+    setHeld(spot.current);
+  };
 
-  const finger = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onPanResponderTerminationRequest: () => false, // keep the touch, so dragging here never closes the player
-      onPanResponderGrant: (event) => {
-        start.current = event.nativeEvent.locationX;
-        setHeld(at(0));
-      },
-      onPanResponderMove: (_, g) => setHeld(at(g.dx)),
-      onPanResponderRelease: (_, g) => {
-        latest.current.onSeek(Math.floor(at(g.dx) * latest.current.length)); // jump once, when you let go
-        setHeld(null);
-      },
-      onPanResponderTerminate: () => setHeld(null),
-    }),
-  ).current;
+  // it takes the finger the moment you touch it, so dragging here never closes the player
+  const drag = usePanGesture({
+    testID: 'time-bar-drag',
+    runOnJS: true,
+    minDistance: 0,
+    onBegin: (e) => {
+      start.current = e.x;
+      move(e.x);
+    },
+    onUpdate: (e) => move(start.current + e.translationX),
+    onFinalize: () => {
+      props.onSeek(Math.floor(spot.current * props.length)); // jump once, when you let go
+      setHeld(null);
+    },
+  });
 
   const part = held ?? Math.min(props.position / props.length, 1);
   return (
     <View>
       {/* a tall invisible area around a thin bar, so it is easy to grab */}
-      <View testID="time-bar" {...finger.panHandlers} style={styles.grab} onLayout={(e) => (width.current = e.nativeEvent.layout.width)}>
+      <GestureDetector gesture={drag}>
+      <View testID="time-bar" style={styles.grab} onLayout={(e) => (width.current = e.nativeEvent.layout.width)}>
         <View pointerEvents="none" style={[styles.track, { backgroundColor: props.track }]}>
           <View style={[styles.filled, { width: `${part * 100}%`, backgroundColor: props.colour }]} />
         </View>
         <View pointerEvents="none" style={[styles.knob, { left: `${part * 100}%`, backgroundColor: props.colour }, held !== null && styles.knobHeld]} />
       </View>
+      </GestureDetector>
       <View style={styles.times}>
         <Text style={[styles.time, { color: props.text }]}>{clock(part * props.length)}</Text>
         <Text style={[styles.time, { color: props.text }]}>{clock(props.length)}</Text>

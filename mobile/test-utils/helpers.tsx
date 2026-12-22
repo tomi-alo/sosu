@@ -1,6 +1,9 @@
 // Shared setup for the tests: fake the phone's parts, open the app, and act like a finger.
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { ActionSheetIOS, Alert } from 'react-native';
+import { State } from 'react-native-gesture-handler';
+import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 import App from '../App';
 
 
@@ -13,6 +16,17 @@ export async function wait(ms: number) {
 
 // open the app with a fake song search: every song is 200 seconds (3:20) long
 export async function openApp() {
+  await AsyncStorage.clear(); // each test starts with nothing saved
+  await startApp();
+}
+
+// open it again without forgetting anything, like closing the app and coming back
+export async function reopenApp() {
+  await screen.unmount();
+  await startApp();
+}
+
+async function startApp() {
   jest.useFakeTimers();
   global.fetch = jest.fn(async () => ({
     json: async () => ({ results: [{ artworkUrl100: 'https://art/100x100.jpg', trackTimeMillis: 200000 }] }),
@@ -48,6 +62,19 @@ export async function choose(label: string) {
   await act(async () => pick(options.options.indexOf(label)));
 }
 
+// a finger on one of the screen-sized swipes. Where a swipe may start is the phone's job, so it is not tested here
+export async function swipe(id: string, y: number, speed = 0) {
+  await act(async () => {
+    fireGestureHandler(getByGestureTestId(id), [
+      { state: State.BEGAN },
+      { state: State.ACTIVE, translationY: 0 },
+      { translationY: y },
+      { state: State.END, translationY: y, velocityY: speed },
+    ]);
+  });
+  await wait(900);
+}
+
 // ---- a finger ----
 // This follows React Native's own rule for who gets a touch: when something already holds the
 // finger (a button), only the boxes AROUND it can take it over, never the boxes inside it.
@@ -78,7 +105,7 @@ function touch(start: Point, previous: Point, now: Point, locationX = 0) {
 
 const listens = (node: Node) => !!node.props.onMoveShouldSetResponderCapture; // one of our finger-followers
 
-export async function drag(target: unknown, move: Point, options: { from?: Point; locationX?: number } = {}) {
+export async function drag(target: unknown, move: Point, options: { from?: Point; locationX?: number; slow?: boolean } = {}) {
   const from = options.from ?? [200, 400];
   const path: Node[] = [];
   for (let node = target as Node | null; node; node = node.parent) path.push(node);
@@ -117,6 +144,7 @@ export async function drag(target: unknown, move: Point, options: { from?: Point
     }
 
     const end: Point = [begin[0] + move[0], begin[1] + move[1]];
+    if (options.slow) clock += 500; // otherwise the move takes 16ms, which counts as a flick
     holder!.props.onResponderMove(touch(from, begin, end, options.locationX));
     holder!.props.onResponderRelease(touch(from, end, end, options.locationX));
   });

@@ -1,8 +1,11 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
+import { File, Paths } from 'expo-file-system';
 import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
 import { StatusBar } from 'expo-status-bar';
+import { Pop, Springy } from './Motion';
 import { useEffect, useRef, useState } from 'react';
 import { ActionSheetIOS, Alert, Animated, Easing, Image, Modal, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View } from 'react-native';
 import { clock, type QueueSong } from './CircleQueue';
@@ -33,7 +36,7 @@ const light = {
   her: '#8ad4f5',
 };
 
-// stand-in songs; later these come from Supabase. mine = you added it
+// stand-in songs; later these come from Supabase. mine = from your playlist, or added by you
 const songs = [
   { id: '1', title: 'Great Guy', artist: 'Asake', mine: true },
   { id: '2', title: 'Dance For You', artist: 'Beyoncé', mine: false },
@@ -55,8 +58,21 @@ export default function App() {
   const [myName, setMyName] = useState('Tomi');
   const [herName, setHerName] = useState('Her');
   const [editing, setEditing] = useState(false);
+
+  // names and photo stay on this phone. Saved where you change them, so the starting values never overwrite them.
+  useEffect(() => {
+    AsyncStorage.multiGet(['myName', 'herName', 'cover']).then(([[, mine], [, hers], [, photo]]) => {
+      if (mine !== null) setMyName(mine);
+      if (hers !== null) setHerName(hers);
+      if (photo) setCover(new File(Paths.document, photo).uri);
+    });
+  }, []);
+  function rename(who: 'myName' | 'herName', name: string) {
+    (who === 'myName' ? setMyName : setHerName)(name);
+    AsyncStorage.setItem(who, name);
+  }
   const [queue, setQueue] = useState<QueueSong[]>(
-    [songs[1], songs[3], songs[2], songs[4]].map((song) => ({ ...song, key: song.id })),
+    [songs[1], songs[3], songs[2], songs[4]].map((song) => ({ ...song, key: song.id, queuedByMe: song.mine })),
   );
   const [playerOpen, setPlayerOpen] = useState(false);
   const [covers, setCovers] = useState<Record<string, string>>({});
@@ -167,7 +183,7 @@ export default function App() {
       { title: `${song.title} · ${song.artist}`, options: ['Add to queue', 'Add to another Mix', 'Cancel'], cancelButtonIndex: 2 },
       (choice) => {
         // "old =>" means: start from the newest queue, not the one from when the menu opened
-        if (choice === 0) setQueue((old) => [...old, { ...song, mine: true, key: `${song.id}-${Date.now()}` }]);
+        if (choice === 0) setQueue((old) => [...old, { ...song, queuedByMe: true, key: `${song.id}-${Date.now()}` }]);
         if (choice === 1) chooseMix(song);
       },
     );
@@ -198,7 +214,18 @@ export default function App() {
       allowsEditing: true,
       aspect: [4, 3],
     });
-    if (!result.canceled) setCover(result.assets[0].uri);
+    if (result.canceled) return;
+    // the picker's file is temporary, so keep our own copy. Only its name is saved: the app's folder can move on an update.
+    const name = `mix-cover-${Date.now()}.jpg`;
+    const kept = new File(Paths.document, name);
+    new File(result.assets[0].uri).copy(kept);
+    const old = await AsyncStorage.getItem('cover');
+    await AsyncStorage.setItem('cover', name);
+    if (old) {
+      const previous = new File(Paths.document, old);
+      if (previous.exists) previous.delete();
+    }
+    setCover(kept.uri);
   }
 
   return (
@@ -208,42 +235,42 @@ export default function App() {
         <View style={styles.header}>
           <Text style={styles.title}>sosu</Text>
           <View style={styles.headerRight}>
-            <Pressable style={styles.toggle} onPress={switchTheme} accessibilityLabel={isLight ? 'Switch to dark' : 'Switch to light'}>
+            <Springy style={styles.toggle} onPress={switchTheme} accessibilityLabel={isLight ? 'Switch to dark' : 'Switch to light'}>
               {/* moon while light, sun while dark: it shows where a tap takes you */}
               <Ionicons name={isLight ? 'moon-outline' : 'sunny-outline'} size={22} color={colors.text} />
-            </Pressable>
-            <Pressable style={styles.avatar} onPress={() => setEditing(!editing)} accessibilityLabel="Change names">
+            </Springy>
+            <Springy style={styles.avatar} onPress={() => setEditing(!editing)} accessibilityLabel="Change names">
               <Text style={styles.avatarLetter}>{myName.charAt(0).toUpperCase()}</Text>
-            </Pressable>
+            </Springy>
           </View>
         </View>
 
         {}
-        {editing && (
+        <Pop show={editing}>
           <View style={styles.names}>
             <View style={styles.nameRow}>
               <Text style={styles.body}>🧡</Text>
-              <TextInput style={styles.input} value={myName} onChangeText={setMyName} maxLength={16} />
+              <TextInput style={styles.input} value={myName} onChangeText={(name) => rename('myName', name)} maxLength={16} />
             </View>
             <View style={styles.nameRow}>
               <Text style={styles.body}>🩵</Text>
-              <TextInput style={styles.input} value={herName} onChangeText={setHerName} maxLength={16} />
+              <TextInput style={styles.input} value={herName} onChangeText={(name) => rename('herName', name)} maxLength={16} />
             </View>
-            <Pressable style={styles.done} onPress={() => setEditing(false)}>
+            <Springy style={styles.done} onPress={() => setEditing(false)}>
               <Text style={styles.body}>Done</Text>
-            </Pressable>
+            </Springy>
           </View>
-        )}
+        </Pop>
 
         {}
         <View style={styles.coverShadow}>
-          <Pressable style={styles.cover} onPress={pickCover}>
+          <Springy style={styles.cover} onPress={pickCover}>
             {cover ? (
               <Image testID="cover-photo" source={{ uri: cover }} style={styles.coverImage} />
             ) : (
               <Text style={styles.soft}>Add a photo of you two</Text>
             )}
-          </Pressable>
+          </Springy>
         </View>
         <Text style={styles.mixName}>Car Mix</Text>
         <Text style={styles.soft}>
@@ -269,12 +296,12 @@ export default function App() {
           </View>
         </View>
 
-        {/* song list; the heart on the right says who added it */}
+        {/* song list; the heart on the right says whose song it is */}
         <Text style={styles.heading}>Songs</Text>
         <View>
           {}
           {songs.map((song) => (
-            <Pressable key={song.id} style={styles.row} onPress={() => play(song)} onLongPress={() => songMenu(song)}>
+            <Springy key={song.id} style={styles.row} onPress={() => play(song)} onLongPress={() => songMenu(song)}>
               <View style={styles.art}>
                 {covers[song.id] && <Image source={{ uri: covers[song.id] }} style={styles.coverImage} />}
               </View>
@@ -283,9 +310,10 @@ export default function App() {
                 <Text style={styles.soft}>{song.artist}{lengths[song.id] ? ` · ${clock(lengths[song.id])}` : ''}</Text>
               </View>
               <Text accessibilityLabel={`added by ${song.mine ? myName : herName}`}>{song.mine ? '🧡' : '🩵'}</Text>
-            </Pressable>
+            </Springy>
           ))}
         </View>
+        <Text style={styles.end}>End of playlist</Text>
       </ScrollView>
 
       {}
@@ -300,12 +328,12 @@ export default function App() {
         </View>
         </Animated.View>
         {}
-        <Pressable style={styles.toggle} onPress={() => { setStartView('queue'); setPlayerOpen(true); }} accessibilityLabel="Open queue">
+        <Springy style={styles.toggle} onPress={() => { setStartView('queue'); setPlayerOpen(true); }} accessibilityLabel="Open queue">
           <Ionicons name="list" size={22} color={colors.text} />
-        </Pressable>
-        <Pressable style={styles.toggle} onPress={() => setPaused(!paused)} accessibilityLabel={paused ? 'Play' : 'Pause'}>
+        </Springy>
+        <Springy style={styles.toggle} onPress={() => setPaused(!paused)} accessibilityLabel={paused ? 'Play' : 'Pause'}>
           <Ionicons name={paused ? 'play' : 'pause'} size={22} color={colors.text} />
-        </Pressable>
+        </Springy>
       </Pressable>
       </View>
 
@@ -370,6 +398,7 @@ const makeStyles = (colors: typeof dark) =>
     most: { flexDirection: 'row', alignItems: 'center', gap: 12 },
     mostArt: { width: 44, height: 44, borderRadius: 6, overflow: 'hidden', backgroundColor: colors.card },
     barNames: { flexDirection: 'row', justifyContent: 'space-between' },
+    end: { color: colors.soft, fontSize: 13, textAlign: 'center', paddingVertical: 16 },
     heading: { color: colors.text, fontSize: 24, fontWeight: '600', marginTop: 24, marginBottom: 8 },
     row: { flexDirection: 'row', alignItems: 'center', gap: 12, height: 64 },
     art: { width: 48, height: 48, borderRadius: 4, overflow: 'hidden', backgroundColor: colors.card },

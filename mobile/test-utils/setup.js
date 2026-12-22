@@ -1,4 +1,37 @@
 // Fake versions of the parts that only exist on a real phone. Loaded before every test file.
+require('react-native-gesture-handler/jestSetup');
+// animations jump straight to where they end up
+jest.mock('react-native-worklets', () => ({ scheduleOnRN: (fn, ...args) => fn(...args) }));
+jest.mock('react-native-reanimated', () => {
+  const { View } = require('react-native');
+  return {
+    __esModule: true,
+    default: { View, createAnimatedComponent: (component) => component },
+    useSharedValue: (value) => ({ value }),
+    isSharedValue: () => false,
+    useAnimatedReaction: () => {},
+    useEvent: () => () => {},
+    useComposedEventHandler: () => () => {},
+    useAnimatedStyle: (style) => style(),
+    withSpring: (to, _how, done) => {
+      done?.(true);
+      return to;
+    },
+  };
+});
+// the phone's storage, kept in memory
+jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
+jest.mock('expo-file-system', () => ({
+  Paths: { document: 'file://app' },
+  File: class {
+    constructor(...parts) {
+      this.uri = parts.join('/');
+      this.exists = false;
+    }
+    copy() {}
+    delete() {}
+  },
+}));
 jest.mock('expo-haptics', () => ({ selectionAsync: jest.fn(), impactAsync: jest.fn() }));
 jest.mock('expo-image-picker', () => ({ launchImageLibraryAsync: jest.fn() }));
 jest.mock('expo-blur', () => ({ BlurView: () => null }));

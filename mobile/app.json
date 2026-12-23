@@ -1,14 +1,21 @@
 {
   "expo": {
-    "name": "mobile",
-    "slug": "mobile",
+    "name": "sosu",
+    "slug": "sosu",
     "scheme": "sosu",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.tomialo.sosu",
+      "config": {
+        "usesNonExemptEncryption": false
+      },
+      "runtimeVersion": {
+        "policy": "appVersion"
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -23,7 +30,17 @@
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
-      "expo-web-browser"
-    ]
+      "expo-web-browser",
+      "expo-font"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "4fdfa027-7b33-4b61-afed-08a3814a3232"
+      }
+    },
+    "owner": "alooa",
+    "updates": {
+      "url": "https://u.expo.dev/4fdfa027-7b33-4b61-afed-08a3814a3232"
+    }
   }
 }

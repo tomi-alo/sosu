@@ -31,8 +31,12 @@ serve(async (request, body) => {
   try {
     // With songs already in the Spotify copy there is something to play, so an import is not waited for.
     const sent = ok(await db.from("mix_songs").select("id").eq("mix_id", mixId).eq("sync_status", "sent").limit(1))!;
-    if (!(await syncPlaylistInTurn(mixId, sent.length ? 1 : 20)) && !sent.length) {
-      throw new SosuError("import_running", "An import is still running. Wait a moment.", 409);
+    try {
+      if (!(await syncPlaylistInTurn(mixId, sent.length ? 1 : 20)) && !sent.length) {
+        throw new SosuError("import_running", "An import is still running. Wait a moment.", 409);
+      }
+    } catch (error) {
+      if (!sent.length || !(error instanceof SosuError)) throw error; // the new songs wait for the next sync
     }
     const playlist = await ensurePlaylist(mixId);
     const device = await chooseDevice();
@@ -47,6 +51,11 @@ serve(async (request, body) => {
     } catch (error) {
       ok(await db.from("sessions").update({ ended_at: new Date().toISOString() }).eq("id", drive.id));
       throw error;
+    }
+    // "End" may have been tapped while Spotify was still starting.
+    if (ok(await db.from("sessions").select("ended_at").eq("id", drive.id).single())!.ended_at) {
+      await spotify("PUT", "/me/player/pause");
+      throw new SosuError("drive_ended", "The session was ended.", 409);
     }
     return answer(drive, false);
   } catch (error) {

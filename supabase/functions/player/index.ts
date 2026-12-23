@@ -17,9 +17,16 @@ serve(async (request, body) => {
   const mixId = await requireMember(person, body.mix_id);
   if (!["pause", "resume", "next", "play", "end"].includes(body.action)) throw new SosuError("bad_request", "Do what?");
 
-  ok(await db.rpc("end_idle_sessions"));
+  // "End" looks before stale drives are closed: one the timer never closed may still be playing.
+  if (body.action !== "end") ok(await db.rpc("end_idle_sessions"));
   const row = ok(await db.from("sessions").select("id, current_track_id").eq("mix_id", mixId).is("ended_at", null).maybeSingle());
-  if (body.action === "end") return { done: true, paused: row ? await end(row.id) : true };
+  if (body.action === "end") {
+    if (row) return { done: true, paused: await end(row.id) };
+    // Tapped again right after a drive closed: the first pause may have failed, so try it, don't assume.
+    const justEnded = ok(await db.from("sessions").select("id").eq("mix_id", mixId)
+      .gt("ended_at", new Date(Date.now() - 60_000).toISOString()).limit(1))!.length;
+    return { done: true, paused: justEnded ? await tryPause() : true };
+  }
   if (!row) throw new SosuError("no_drive", "Nobody is on aux yet.", 409);
   const drive: Drive = { id: row.id, mixId, currentTrack: row.current_track_id };
   ok(await db.from("sessions").update({ last_activity_at: new Date().toISOString() }).eq("id", drive.id)); // a tap
@@ -29,6 +36,11 @@ serve(async (request, body) => {
     else if (body.action === "resume") await resume(mixId);
     else if (body.action === "next") await next(drive);
     else await playNow(drive, body);
+    // "End" may have been tapped while this was on its way to Spotify.
+    if (body.action !== "pause" && ok(await db.from("sessions").select("ended_at").eq("id", drive.id).single())!.ended_at) {
+      await pause();
+      throw new SosuError("drive_ended", "The session was ended.", 409);
+    }
     return { done: true };
   } catch (error) {
     throw forPerson(error, person);
@@ -52,14 +64,18 @@ async function pause() {
 
 // The drive ends even if Spotify will not answer: a drive left open would let songs into Tomi's music.
 async function end(session: string) {
-  let paused = true;
+  // Closed first: pausing can take a while, and the timer must not hand over a song meanwhile.
+  ok(await db.from("sessions").update({ ended_at: new Date().toISOString(), is_playing: false }).eq("id", session));
+  return tryPause();
+}
+
+async function tryPause() {
   try {
     await pause();
+    return true;
   } catch {
-    paused = false;
+    return false;
   }
-  ok(await db.from("sessions").update({ ended_at: new Date().toISOString(), is_playing: false }).eq("id", session));
-  return paused;
 }
 
 async function resume(mixId: string) {
@@ -75,8 +91,10 @@ async function next(drive: Drive) {
   await tick(); // a song queued a second ago must be in Spotify's queue first
   await new Promise((done) => setTimeout(done, 300)); // Spotify may not take two requests in order
   const reply = await spotify("POST", "/me/player/next");
-  if (reply.status === 404) throw noDevice();
-  if (reply.status >= 300) throw refused();
+  if (reply.status < 300) return;
+  // Certainly not skipped, so the next tap must not be taken for a double tap.
+  ok(await db.from("sessions").update({ skipped_at: null }).eq("id", drive.id));
+  throw reply.status === 404 ? noDevice() : refused();
 }
 
 async function playNow(drive: Drive, body: any) {
@@ -106,19 +124,30 @@ async function playNow(drive: Drive, body: any) {
   }
 
   // Spotify already has it as the next song, so skipping to it plays it once instead of twice.
-  if (held?.spotify_track_id === trackId) return next(drive);
+  if (held?.spotify_track_id === trackId) {
+    // It may have started since the timer last looked. Skipping then would skip the very song that was tapped.
+    const now = await nowPlaying();
+    if (now?.item?.id !== trackId) return next(drive);
+    if (!now.is_playing) await play(now.device.id);
+    return;
+  }
 
   // Taken out of the queue before playing, so the timer cannot hand it over at the same moment.
   if (item && !ok(await db.from("queue_items").update({ status: "played" }).eq("id", item.id).eq("status", "waiting").select("id"))!.length) {
     return next(drive); // the timer handed it over a moment ago
   }
 
+  let asked = false;
   try {
     const what = await playRequest(drive, trackId);
     const now = await nowPlaying();
-    await play(now?.device?.id ?? (await chooseDevice()).id, what);
+    const device = now?.device?.id ?? (await chooseDevice()).id;
+    asked = true;
+    await play(device, what);
   } catch (error) {
-    if (item) ok(await db.from("queue_items").update({ status: "waiting" }).eq("id", item.id));
+    // No answer to "play" may still mean it played. Such a song is never sent again, only shown as unconfirmed.
+    const lost = asked && error instanceof SosuError && error.code === "spotify_unreachable";
+    if (item) ok(await db.from("queue_items").update({ status: lost ? "unconfirmed" : "waiting" }).eq("id", item.id));
     throw error;
   }
   // Written down as already seen, so the timer does not count our own jump as "another song started".

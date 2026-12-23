@@ -35,7 +35,7 @@ async function myPlaylists(person: Person) {
   const playlists = [];
   for (let offset = 0; ; offset += 50) {
     const page = await spotifyOk("GET", `/me/playlists?limit=50&offset=${offset}`);
-    playlists.push(...page.items.map((p: any) => ({ id: p.id, name: p.name, songs: p.items?.total ?? 0 })));
+    playlists.push(...page.items.filter(Boolean).map((p: any) => ({ id: p.id, name: p.name, songs: p.items?.total ?? 0 })));
     if (!page.next) return playlists;
   }
 }

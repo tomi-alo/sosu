@@ -38,7 +38,7 @@ const { data, error } = await supabase.functions.invoke("on-aux", { body: { mix_
 | `tick` | `{}` | `{active}` | |
 
 Any of them can also answer `signed_out`, `not_allowed`, `connect_spotify`, `reconnect_spotify`,
-`spotify_unreachable`, `spotify_refused`, `bad_request` or `server_error`.
+`spotify_unreachable`, `spotify_refused`, `spotify_no_answer`, `drive_ended`, `bad_request` or `server_error`.
 
 On `no_device`, open the Spotify app (`spotify:` link) on Tomi's phone and try again. Her phone can only show the message.
 

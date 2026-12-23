@@ -32,24 +32,43 @@ export async function syncPlaylist(mixId: string) {
   const playlist = await ensurePlaylist(mixId);
   const there = new Set((await playlistTracks(playlist)).map((t) => t.id));
 
+  // A refused song stays unsent, so each one is tried once per run or this would never finish.
+  const tried = new Set<string>();
+
   // The database hands out at most 1000 rows at a time, so ask again until none are left.
   for (let start = 0; unsent.length; start += 100) {
     if (start >= unsent.length) {
-      unsent = await unsentSongs(mixId);
+      unsent = (await unsentSongs(mixId)).filter((s) => !tried.has(s.id));
       start = 0;
       if (!unsent.length) return;
     }
     const batch = unsent.slice(start, start + 100);
     const ids = batch.map((s) => s.id);
+    ids.forEach((id) => tried.add(id));
     const uris = batch.filter((s) => !there.has(s.spotify_track_id)).map((s) => `spotify:track:${s.spotify_track_id}`);
+    const refused: string[] = [];
     try {
-      if (uris.length) await spotifyOk("POST", `/playlists/${playlist}/items`, { uris });
+      const status = uris.length ? await addTo(playlist, uris) : 201;
+      // One bad song refuses its whole batch, so send that batch one at a time to find it.
+      if (status === 400) {
+        for (const song of batch.filter((s) => !there.has(s.spotify_track_id))) {
+          if (await addTo(playlist, [`spotify:track:${song.spotify_track_id}`]) === 400) refused.push(song.id);
+        }
+      }
     } catch (error) {
       ok(await db.from("mix_songs").update({ sync_status: "failed" }).in("id", ids));
       throw error;
     }
-    ok(await db.from("mix_songs").update({ sync_status: "sent" }).in("id", ids));
+    if (refused.length) ok(await db.from("mix_songs").update({ sync_status: "failed" }).in("id", refused));
+    ok(await db.from("mix_songs").update({ sync_status: "sent" }).in("id", ids.filter((id) => !refused.includes(id))));
   }
+}
+
+// 201, or 400 = Spotify will not take something in this list. Anything else is thrown.
+async function addTo(playlist: string, uris: string[]) {
+  const reply = await spotify("POST", `/playlists/${playlist}/items`, { uris });
+  if (reply.status >= 300 && reply.status !== 400) throw new SosuError("spotify_refused", "Spotify said no. Try again later.", 502);
+  return reply.status;
 }
 
 async function unsentSongs(mixId: string) {

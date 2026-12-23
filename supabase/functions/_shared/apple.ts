@@ -32,8 +32,8 @@ export async function playlistSongs(link: string) {
     // no data block, or a new shape: the same as finding nothing
   }
   const songs = items
-    .filter((i) => i.title && i.artistName)
-    .map((i) => ({ title: String(i.title), artist: String(i.artistName), duration_ms: Math.round(i.duration ?? 0) }));
+    .filter((i) => i.title && i.artistName && i.duration > 0) // matching needs the length
+    .map((i) => ({ title: String(i.title), artist: String(i.artistName), duration_ms: Math.round(i.duration) }));
   if (!songs.length) {
     throw new SosuError("no_songs", "Found 0 songs on her playlist page. Is it public? Apple may have changed the page.", 422);
   }

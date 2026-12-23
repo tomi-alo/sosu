@@ -7,7 +7,7 @@ An iPhone app for two people on different music services (Spotify and Apple Musi
 In development. The songs on screen are stand-ins, and there is no sound yet.
 
 **Works today**
-- The Car Mix screen on an iPhone (through Expo Go): song list, Play and Shuffle, a description, the player, and a queue you can spin, reorder and remove from. Swipe up from the player for the queue, down to close it.
+- The Car Mix screen on an iPhone (through Expo Go): song list, Play and Shuffle, a description, the player with a progress line, and a queue you can spin, reorder and remove from. Swipe up from the player for the queue, down to close it.
 - A sidebar with your photo, names and light, dark or automatic theme.
 - Sign-in with email and password, once the app is pointed at your own Supabase project.
 - The server side, tested on a local Supabase against stand-ins for Spotify and Apple Music: importing playlists, search, the shared queue and playback control.

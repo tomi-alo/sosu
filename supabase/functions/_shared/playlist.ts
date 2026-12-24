@@ -73,7 +73,7 @@ async function addTo(playlist: string, uris: string[]) {
 
 async function unsentSongs(mixId: string) {
   return ok(await db.from("mix_songs").select("id, spotify_track_id").eq("mix_id", mixId)
-    .eq("match_status", "matched").neq("sync_status", "sent").order("created_at"))!;
+    .eq("match_status", "matched").neq("sync_status", "sent").order("position"))!;
 }
 
 // syncPlaylist for callers that are not an import: waits its turn, so two senders never double a song.

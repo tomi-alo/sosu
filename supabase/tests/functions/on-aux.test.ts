@@ -51,6 +51,20 @@ test("a phone that is open but not playing yet is used", async () => {
   assert.equal((await onAux()).status, 200);
 });
 
+test("an idle iPhone that will not start is handed the player, then plays", async () => {
+  let asleep = true;
+  fake.on(PLAY, () => {
+    if (!asleep) return undefined;
+    asleep = false;
+    return { status: 404, body: { error: { reason: "NO_ACTIVE_DEVICE" } } };
+  });
+  const reply = await onAux();
+  assert.equal(reply.status, 200, reply.text);
+  assert.deepEqual(fake.to("PUT /spotify/me/player")[0].body.device_ids, ["phone1"]);
+  assert.equal(fake.to(PLAY).length, 2);
+  assert.equal((await active()).length, 1);
+});
+
 for (const [name, devices] of [
   ["nothing listed", []],
   ["only an idle computer", [{ ...PHONE, id: "pc", type: "Computer", is_active: false }]],

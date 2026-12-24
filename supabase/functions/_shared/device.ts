@@ -18,7 +18,13 @@ export async function chooseDevice(): Promise<{ id: string; name: string }> {
 
 // No body means "carry on from where you paused".
 export async function play(deviceId: string, what?: object) {
-  const reply = await spotify("PUT", `/me/player/play?device_id=${encodeURIComponent(deviceId)}`, what);
+  const start = () => spotify("PUT", `/me/player/play?device_id=${encodeURIComponent(deviceId)}`, what);
+  let reply = await start();
+  // An iPhone that is open but idle is listed yet will not start. Handing it the player first wakes it.
+  if (reply.status === 404 && (await spotify("PUT", "/me/player", { device_ids: [deviceId], play: false })).status < 300) {
+    await new Promise((done) => setTimeout(done, 700)); // Spotify takes a moment to move over
+    reply = await start();
+  }
   if (reply.status === 404) throw noDevice();
   if (reply.status >= 300) throw new SosuError("spotify_refused", "Spotify would not start the music.", 502);
 }

@@ -162,7 +162,7 @@ async function playNow(drive: Drive, body: any) {
 // A song of the Mix starts the Mix from there. Any other song is followed by the rest of the Mix.
 async function playRequest(drive: Drive, trackId: string) {
   const mix = ok(await db.from("mix_songs").select("spotify_track_id").eq("mix_id", drive.mixId)
-    .eq("match_status", "matched").eq("sync_status", "sent").order("created_at"))!.map((s) => s.spotify_track_id as string);
+    .eq("match_status", "matched").eq("sync_status", "sent").order("position"))!.map((s) => s.spotify_track_id as string);
   const uri = (id: string) => `spotify:track:${id}`;
   if (mix.includes(trackId)) {
     return { context_uri: `spotify:playlist:${await ensurePlaylist(drive.mixId)}`, offset: { uri: uri(trackId) } };

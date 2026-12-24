@@ -247,3 +247,22 @@ test("the heart on a shared song goes to whoever's copy went in first", async ()
   await run(world.tomi, { apple_link: APPLE_LINK });
   assert.equal(await heart(), world.tomi.id);
 });
+
+test("songs keep the order of the playlist, in the Mix and in Spotify", async () => {
+  const titles = ["Zebra", "Apple", "Mango", "Kite", "Bell", "Yarn"];
+  music.mine = { road1: { name: "Road", tracks: titles.map((title) => track(title, "Someone")) } };
+  await run(world.tomi, { spotify_playlist_ids: ["road1"] });
+  assert.deepEqual((await admin.select("mix_songs", "order=position.asc")).map((s) => s.title), titles);
+  assert.deepEqual(Object.values(music.made).flat(), music.mine.road1.tracks.map((t) => t.uri));
+});
+
+test("album covers are kept, from his playlist and from her matches", async () => {
+  const covered = <T extends { name: string }>(t: T) => ({ ...t, album: { images: [{ url: `https://art/${t.name}` }] } });
+  music.mine = { road1: { name: "Road", tracks: [covered(track("Essence", "Wizkid"))] } };
+  music.apple = [appleSong("Halo", "Beyoncé")];
+  music.catalog = [covered(track("Halo", "Beyoncé"))];
+  await run(world.tomi, both);
+  const art = Object.fromEntries((await songs()).map((s) => [s.title, s.image_url]));
+  assert.deepEqual(art, { Essence: "https://art/Essence", Halo: "https://art/Halo" });
+});
+

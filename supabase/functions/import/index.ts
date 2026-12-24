@@ -51,6 +51,7 @@ async function spotifySongs(id: string) {
     duration_ms: t.duration_ms,
     isrc: t.external_ids?.isrc ?? null,
     spotify_track_id: t.id,
+    image_url: t.album?.images?.[0]?.url ?? null,
   }));
 }
 
@@ -105,7 +106,7 @@ async function run(person: Person, mixId: string, body: any) {
   // Matching is the slow part, so each call does a batch and says how many are left.
   const limit = Math.min(Math.max(Number(body.limit) || 50, 1), 200);
   const waiting = ok(await db.from("mix_songs").select("id, title, artist, duration_ms").eq("mix_id", mixId)
-    .eq("match_status", "pending").order("created_at").limit(limit))!;
+    .eq("match_status", "pending").order("position").limit(limit))!;
   for (const song of waiting) {
     // Spotify refuses very long searches, and one bad song must not stop the rest.
     const query = encodeURIComponent(`${cleanTitle(song.title)} ${song.artist}`.slice(0, 200));
@@ -114,7 +115,7 @@ async function run(person: Person, mixId: string, body: any) {
       throw new SosuError("spotify_refused", "Spotify said no. Try again later.", 502);
     }
     const match = bestMatch(song, found.body?.tracks?.items ?? []);
-    ok(await db.rpc("set_match", { p_song: song.id, p_track: match?.id ?? null, p_isrc: match?.external_ids?.isrc ?? null }));
+    ok(await db.rpc("set_match", { p_song: song.id, p_track: match?.id ?? null, p_isrc: match?.external_ids?.isrc ?? null, p_image: match?.album?.images?.[0]?.url ?? null }));
     await new Promise((done) => setTimeout(done, PAUSE_MS));
   }
 

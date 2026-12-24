@@ -68,6 +68,7 @@ export function musicWorld(fake: Fake) {
       return { status: 201, body: { id } };
     }
     if (path === "/me/player/devices") return { body: { devices: world.devices } };
+    if (path === "/me/player" && call.method === "PUT") return { status: 204 }; // hand the player to a device
     if (path === "/me/player" && call.method === "GET") {
       return world.player ? { body: world.player } : { status: 204 };
     }

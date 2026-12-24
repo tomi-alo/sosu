@@ -14,6 +14,7 @@ export type Candidate = {
   duration_ms: number;
   artists: { name: string }[];
   external_ids?: { isrc?: string };
+  album?: { images?: { url: string }[] };
 };
 
 export function bestMatch(hers: Hers, candidates: Candidate[]): Candidate | undefined {

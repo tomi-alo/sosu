@@ -8,5 +8,7 @@ export function readTrack(t: any) {
     throw new SosuError("bad_request", "Pick a song from the search results.");
   }
   const { spotify_track_id, title, artist, duration_ms } = t;
-  return { spotify_track_id, title, artist, duration_ms, isrc: (t.isrc ?? null) as string | null };
+  // a cover is a nicety: a bad one is left out rather than refused
+  const image_url = text(t.image) && t.image.startsWith("https://") ? (t.image as string) : null;
+  return { spotify_track_id, title, artist, duration_ms, image_url, isrc: (t.isrc ?? null) as string | null };
 }

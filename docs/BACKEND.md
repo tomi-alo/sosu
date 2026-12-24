@@ -1,6 +1,6 @@
 # sosu backend
 
-The server side of v1: Supabase tables, rules and functions. Built and tested on a **local** Supabase only.
+The server side of v1: Supabase tables, rules and functions. Tests run on a **local** Supabase.
 Why things are the way they are: `DECISIONS.md`.
 
 ## Calling it from the app
@@ -140,10 +140,10 @@ They use port 8765. Restart Supabase (`stop`, `start`) after changing `config.js
 
 Do these in order. Nothing here has been done.
 
-**The app is still a mock.** It has no sign-in or Spotify login screen and calls none of this, so steps 7 and 12
-need that work first. `sosu://callback` works only in a real build (TestFlight), not in Expo Go.
+The app signs in, connects Spotify and calls all of this. `sosu://callback` works only in a real build (TestFlight),
+not in Expo Go.
 
-1. Read the diff, then merge `backend` into `main`.
+1. Read the diff, then merge into `main`.
 2. `npx supabase db push --remote` (from the folder that is linked; it applies every migration, `token_events` included).
 3. Dashboard → Authentication:
    - turn **off** "Allow new users to sign up" and anonymous sign-ins;

@@ -5,7 +5,7 @@ It keeps shared playlists ("Mixes") and a shared "play next" queue, and the phon
 
 Visual map: https://claude.ai/artifact/X9pMx1Ecvy11JzBdG5qwhK
 
-Status: the server side of v1 is built and tested locally, not live. How to call it: `BACKEND.md`. The app screens are still a mock.
+Status: the server side of v1 is live, and the app is connected to it. Not yet tried on a real drive. How to call it: `BACKEND.md`.
 
 ## The pieces
 

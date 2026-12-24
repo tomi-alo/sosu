@@ -4,13 +4,16 @@ An iPhone app for two people on different music services (Spotify and Apple Musi
 
 ## Status
 
-In development. The songs on screen are stand-ins, and there is no sound yet.
+In development. The app is connected to its server, and has not been tried on a real drive yet.
 
-**Works today**
-- The Car Mix screen on an iPhone (through Expo Go or TestFlight): song list, Play and Shuffle, a description, the player with a progress line, and a queue you can spin, reorder and remove from, and an "I’m on aux" button that asks before ending a session. Swipe up from the player for the queue, down to close it.
-- A sidebar with your photo, names and light, dark or automatic theme.
-- Sign-in with email and password, once the app is pointed at your own Supabase project.
-- The server side, tested on a local Supabase against stand-ins for Spotify and Apple Music: importing playlists, search, the shared queue and playback control.
+**Built**
+- Car Mix with your real songs: tap one to play it, start a session with "I'm on aux", pause, skip, and a queue you can spin, reorder and remove from.
+- Importing Spotify playlists and an Apple Music playlist link, and searching to add a song or play it next.
+- A sidebar with Connect Spotify, your photo, names and light, dark or automatic theme.
+- Sign-in with email and password.
+
+**Not built:** shuffle, previous, jumping within a song, hosting from an Apple Music phone, and syncing photos and the description.
+
 - Spikes: Spotify login and API calls, reading an Apple Music playlist link, matching songs across the two.
 
 ## Run it

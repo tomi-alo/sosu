@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Animated, Easing, Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { SpotifyCard } from './ConnectSpotify';
 import { Springy } from './Motion';
 
 export type Mode = 'Auto' | 'Light' | 'Dark';
@@ -69,10 +70,7 @@ export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, 
             </View>
 
             <Text style={styles.label}>Music</Text>
-            <View style={styles.card}>
-              <Text style={styles.strong}>Spotify</Text>
-              <Text style={[styles.soft, styles.under]}>Not connected yet</Text>
-            </View>
+            <SpotifyCard colors={colors} />
             <Springy style={styles.line} onPress={() => Alert.alert('Apple Music comes later')} accessibilityLabel="Switch music service">
               <Text style={styles.body}>Switch music service</Text>
               {chevron}

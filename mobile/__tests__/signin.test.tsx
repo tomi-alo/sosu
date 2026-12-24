@@ -1,12 +1,9 @@
 // The door: nobody gets to Car Mix without signing in, once the real server is set up. The server is faked here.
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import * as WebBrowser from 'expo-web-browser';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 import { press, wait } from '../test-utils/helpers';
 import Root from '../Root';
 
-jest.mock('expo-web-browser', () => ({ openAuthSessionAsync: jest.fn() }));
-jest.mock('expo-linking', () => ({ createURL: (path: string) => `sosu://${path}` }));
 
 let session: object | null = null;
 let changed: (event: string, next: object | null) => void;
@@ -17,8 +14,6 @@ const mockAuth = {
     return { data: { subscription: { unsubscribe: jest.fn() } } };
   }),
   signInWithPassword: jest.fn(),
-  signInWithOAuth: jest.fn(async () => ({ data: { url: 'https://google' }, error: null })),
-  exchangeCodeForSession: jest.fn(async () => ({ error: null })),
   signOut: jest.fn(async () => changed('SIGNED_OUT', null)),
 };
 jest.mock('../server', () => ({ ...jest.requireActual('../server'), supabaseServer: () => require('../standIn').standInServer() }));
@@ -47,7 +42,7 @@ async function type(email: string, password: string) {
 test('signed out, there is no way to Car Mix', async () => {
   await start();
   expect(inside()).toBe(false);
-  expect(screen.getByLabelText('Continue with Google')).toBeTruthy();
+  expect(screen.getByLabelText('Sign in')).toBeTruthy();
 });
 
 test('a wrong password keeps you out, in plain words', async () => {
@@ -91,30 +86,4 @@ test('a phone already signed in skips the door, and Sign out puts it back', asyn
   await press(screen.getByLabelText('Sign out'));
   expect(mockAuth.signOut).toHaveBeenCalled();
   expect(inside()).toBe(false);
-});
-
-async function google(result: object) {
-  jest.mocked(WebBrowser.openAuthSessionAsync).mockResolvedValue(result as never);
-  await start();
-  await act(async () => {
-    await fireEvent.press(screen.getByLabelText('Continue with Google'));
-  });
-  await wait(900);
-}
-
-test('closing the Google page changes nothing and shows no error', async () => {
-  await google({ type: 'cancel' });
-  expect(mockAuth.exchangeCodeForSession).not.toHaveBeenCalled();
-  expect(screen.queryByText(/Google sign-in/)).toBeNull();
-});
-
-test('a Google trip that returns a code signs in with that code', async () => {
-  await google({ type: 'success', url: 'sosu://auth?code=abc123' });
-  expect(mockAuth.exchangeCodeForSession).toHaveBeenCalledWith('abc123');
-});
-
-test('a Google trip that returns a refusal says so and stays out', async () => {
-  await google({ type: 'success', url: 'sosu://auth?error=access_denied' });
-  expect(screen.getByText("Google sign-in didn't work. Use email and password")).toBeTruthy();
-  expect(mockAuth.exchangeCodeForSession).not.toHaveBeenCalled();
 });

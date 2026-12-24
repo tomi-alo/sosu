@@ -90,13 +90,13 @@ async function search(words: string) {
   await wait(10);
 }
 
-test('search adds to the Mix, and offers Play next only during a drive', async () => {
+test('search adds to the Mix, and offers Queue only during a drive', async () => {
   await openAppFresh();
   await press(screen.getByLabelText('Add songs'));
   await search('  ');
   expect(server.state.calls).toEqual([]);
   await search('essence');
-  expect(screen.queryByLabelText('Play essence song next')).toBeNull();
+  expect(screen.queryByLabelText('Queue essence song')).toBeNull();
   await press(screen.getByLabelText('Add essence song to Car Mix'));
   expect(server.state.calls).toContain('addSong mix found');
   expect(Alert.alert).toHaveBeenCalledWith('Added to Car Mix');
@@ -115,4 +115,42 @@ test('an older search cannot replace a newer one', async () => {
   await act(async () => late());
   expect(screen.getByText('New')).toBeTruthy();
   expect(screen.queryByText('Old')).toBeNull();
+});
+
+test('a lost reply, as when the phone locks, is waited out', async () => {
+  await openAppFresh();
+  const imports = jest.spyOn(server, 'importSongs')
+    .mockRejectedValueOnce(new ServerError('offline', "Couldn't reach sosu. Try again."))
+    .mockRejectedValueOnce(new ServerError('import_running', 'Wait.'))
+    .mockResolvedValue(reply());
+  await pick('Drive');
+  await wait(20000);
+  expect(imports).toHaveBeenCalledTimes(3);
+  expect(screen.getByText('1 new')).toBeTruthy();
+});
+
+test('an import that cannot get through says some songs may be saved', async () => {
+  await openAppFresh();
+  jest.spyOn(server, 'importSongs').mockRejectedValue(new ServerError('offline', 'x'));
+  await pick('Drive');
+  await wait(60000);
+  expect(screen.getByText('Some songs may be saved. Import again to carry on.')).toBeTruthy();
+});
+
+test('during a drive search can queue a song, and says where it went', async () => {
+  await open(standInServer({ driving: true }));
+  await press(screen.getByLabelText('Add songs'));
+  await search('essence');
+  await press(screen.getByLabelText('Queue essence song'));
+  expect(Alert.alert).toHaveBeenCalledWith('Added to the queue');
+});
+
+test('a queue add that gets no answer does not invite a second one', async () => {
+  const fake = standInServer({ driving: true });
+  await open(fake);
+  jest.spyOn(fake, 'addSong').mockRejectedValue(new ServerError('offline', "Couldn't reach sosu. Try again."));
+  await press(screen.getByLabelText('Add songs'));
+  await search('essence');
+  await press(screen.getByLabelText('Queue essence song'));
+  expect(Alert.alert).toHaveBeenCalledWith('It may have been added. Check the queue');
 });

@@ -68,7 +68,8 @@ export function supabaseServer(client: SupabaseClient): Server {
 
   return {
     async home() {
-      const { data } = await client.auth.getSession();
+      const { data, error } = await client.auth.getSession();
+      if (error?.name === 'AuthRetryableFetchError') throw NO_ANSWER();
       if (!data.session) throw new ServerError('signed_out', 'Sign in first.');
       const id = data.session.user.id;
       const people = read(await client.from('people').select('user_id, service'))!;

@@ -103,12 +103,17 @@ export function CircleQueue({ queue, onMove, onRemove, covers, ringSongs, myName
     return others;
   }
   const shown = drag ? preview(drag.key, drag.to) : queue;
+  const movable = (key: string) => queue.some((item) => item.key === key && !item.locked);
+  // Spotify can take the song while you hold it, and then its handle goes away without ever letting go
+  useEffect(() => {
+    if (drag && !movable(drag.key)) setDrag(null);
+  }, [queue, drag]);
   const slotAt = (y: number) => Math.max(0, Math.min(queue.length - 1, Math.round(y / ROW)));
 
   const degrees = turn.interpolate({ inputRange: [-Math.PI, Math.PI], outputRange: ['-180deg', '180deg'] });
 
   return (
-    <ScrollView scrollEnabled={!drag} alwaysBounceVertical showsVerticalScrollIndicator={false}>
+    <ScrollView testID="queue-scroll" scrollEnabled={!drag} alwaysBounceVertical showsVerticalScrollIndicator={false}>
       <GestureDetector gesture={circle}>
       <View>
       <View
@@ -167,7 +172,7 @@ export function CircleQueue({ queue, onMove, onRemove, covers, ringSongs, myName
               colors={colors}
               onMove={(y) => setDrag({ key: item.key, to: slotAt(y) })}
               onDrop={(y) => {
-                if (queue.some((other) => other.key === item.key)) onMove(item.key, preview(item.key, slotAt(y)));
+                if (movable(item.key)) onMove(item.key, preview(item.key, slotAt(y)));
                 setDrag(null);
               }}
               onRemove={() => onRemove(item.key)}

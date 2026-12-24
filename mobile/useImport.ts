@@ -7,6 +7,7 @@ export type Line = { name: string; state: 'waiting' | 'working' | 'done' | 'fail
 
 const BUSY_WAIT_MS = 5000;
 const BUSY_TRIES = 60; // a crashed import frees itself after 5 minutes
+const LOST_TRIES = 3;
 
 export function useImport(server: Server, mixId: string | undefined, onSongs: () => void) {
   const [lines, setLines] = useState<Line[]>([]);
@@ -19,6 +20,7 @@ export function useImport(server: Server, mixId: string | undefined, onSongs: ()
     let added = 0;
     let left = Infinity;
     let waits = 0;
+    let lost = 0;
     show('working', 'Importing…');
     for (;;) {
       try {
@@ -34,11 +36,13 @@ export function useImport(server: Server, mixId: string | undefined, onSongs: ()
         show('working', `${left} songs left to match…`);
         onSongs();
       } catch (error) {
-        if ((error as ServerError).code === 'import_running' && waits++ < BUSY_TRIES) {
+        const { code } = error as ServerError;
+        // the phone locking drops the reply, not the import, and repeating one adds nothing twice
+        if ((code === 'import_running' && waits++ < BUSY_TRIES) || (code === 'offline' && lost++ < LOST_TRIES)) {
           await new Promise((done) => setTimeout(done, BUSY_WAIT_MS));
           continue;
         }
-        return show('failed', (error as Error).message);
+        return show('failed', code === 'offline' ? 'Some songs may be saved. Import again to carry on.' : (error as Error).message);
       }
     }
   }

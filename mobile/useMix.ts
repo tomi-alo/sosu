@@ -4,8 +4,8 @@ import { Alert, AppState, Linking } from 'react-native';
 import { type Drive, type Home, type MixSong, type QueueRow, type Server, ServerError } from './server';
 
 export const DRIVE_POLL_MS = 3000;
-const IDLE_POLL_MS = 10000;
 const GIVE_UP_MS = 10000; // a read with no answer
+const SONGS_GIVE_UP_MS = 30000; // the whole list, page by page
 const INTENT_MS = 12000; // the server's timer looks every 10s; after this, believe the server
 const LOOKS_MS = [1500, 4000]; // when to ask for a fresh look after a tap
 const WAKE_MS = 120000; // how long coming back from Spotify still starts the music
@@ -22,9 +22,9 @@ const agrees = (intent: Intent, drive: Drive) =>
   : intent.kind === 'skip' ? drive.trackId !== intent.from
   : intent.kind === 'track' && drive.trackId === intent.trackId;
 
-const within = <T,>(work: Promise<T>) =>
+const within = <T,>(work: Promise<T>, ms = GIVE_UP_MS) =>
   new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new ServerError('offline', "Couldn't reach sosu. Try again.")), GIVE_UP_MS);
+    const timer = setTimeout(() => reject(new ServerError('offline', "Couldn't reach sosu. Try again.")), ms);
     work.then(resolve, reject).finally(() => clearTimeout(timer));
   });
 
@@ -84,14 +84,16 @@ export function useMix(server: Server) {
         homeRef.current = at;
         setHome(at);
       }
-      const list = await server.songs(at.mixId);
-      if (mine !== songsVersion.current || !alive.current) return;
-      setSongs(list);
-      setFailed(null);
+      const check = refresh(); // the drive matters most, so it does not wait for the songs
+      const list = await within(server.songs(at.mixId), SONGS_GIVE_UP_MS);
+      if (mine === songsVersion.current && alive.current) {
+        setSongs(list);
+        setFailed(null);
+      }
+      await check;
     } catch (error) {
       if (mine === songsVersion.current && alive.current) setFailed((error as Error).message);
     }
-    await refresh();
   }
 
   // one poll at a time, and none while the app is away
@@ -105,9 +107,10 @@ export function useMix(server: Server) {
       timer = setTimeout(async () => {
         await (homeRef.current ? refresh() : load());
         if (running && mine === turn) poll(mine);
-      }, driveRef.current ? DRIVE_POLL_MS : IDLE_POLL_MS);
+      }, DRIVE_POLL_MS);
     };
-    load().then(() => running && turn === 0 && poll(0));
+    load();
+    poll(0);
     const watch = AppState.addEventListener('change', (state) => {
       if (state === 'background') {
         if (wake.current) wake.current.left = true;
@@ -117,7 +120,8 @@ export function useMix(server: Server) {
       } else if (state === 'active' && !running) {
         running = true;
         const mine = ++turn;
-        load().then(() => running && mine === turn && poll(mine));
+        load();
+        poll(mine);
         const waiting = wake.current;
         if (waiting?.left) {
           wake.current = null;
@@ -210,19 +214,32 @@ export function useMix(server: Server) {
     }
   }
 
+  // Controls go one at a time, so an older tap cannot land after a newer one. Only the newest waits.
+  const sending = useRef(false);
+  const waiting = useRef<(() => Promise<void>) | null>(null);
   async function control(next: Intent, action: 'pause' | 'resume' | 'next' | 'play', song?: { song_id: string }) {
     const at = homeRef.current;
     if (!at) return;
     version.current++;
     want(next);
-    try {
-      await server.player(at.mixId, action, song);
-      lookSoon();
-    } catch (error) {
-      want(null);
-      if ((error as ServerError).code === 'no_device' && at.me.service === 'spotify') await openSpotify();
-      say(error);
+    waiting.current = async () => {
+      try {
+        await server.player(at.mixId, action, song);
+        lookSoon();
+      } catch (error) {
+        if (intentRef.current === next) want(null); // a newer tap keeps its own
+        if ((error as ServerError).code === 'no_device' && at.me.service === 'spotify') await openSpotify();
+        say(error);
+      }
+    };
+    if (sending.current) return;
+    sending.current = true;
+    while (waiting.current) {
+      const send = waiting.current;
+      waiting.current = null;
+      await send();
     }
+    sending.current = false;
     await refresh();
   }
 

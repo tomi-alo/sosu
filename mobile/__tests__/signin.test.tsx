@@ -1,6 +1,6 @@
 // The door: nobody gets to Car Mix without signing in, once the real server is set up. The server is faked here.
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { press, wait } from '../test-utils/helpers';
 import Root from '../Root';
 
@@ -87,3 +87,20 @@ test('a phone already signed in skips the door, and Sign out puts it back', asyn
   expect(mockAuth.signOut).toHaveBeenCalled();
   expect(inside()).toBe(false);
 });
+
+test('no signal with a saved sign-in does not show the door', async () => {
+  mockAuth.getSession.mockResolvedValueOnce({ data: { session: null }, error: { name: 'AuthRetryableFetchError' } } as never);
+  await start();
+  await act(async () => changed('INITIAL_SESSION', null));
+  await wait(100);
+  expect(screen.queryByLabelText('Sign in')).toBeNull();
+  expect(inside()).toBe(true);
+});
+
+test('a sign-in the server no longer accepts shows the door', async () => {
+  mockAuth.getSession.mockResolvedValueOnce({ data: { session: null }, error: { name: 'AuthApiError' } } as never);
+  await start();
+  await wait(100);
+  expect(screen.getByLabelText('Sign in')).toBeTruthy();
+});
+

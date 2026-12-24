@@ -260,3 +260,61 @@ test('removing the last queued song leaves the playing one in the middle', async
   await swipe('queue-swipe', 300);
   expect(screen.getByText('Queue is empty')).toBeTruthy();
 });
+
+test('the device the music is on is named, so the laptop at home is not mistaken for the car', async () => {
+  await openApp();
+  server.state.drive!.device = 'Home PC';
+  await wait(4000);
+  expect(screen.getByText('Playing on Home PC')).toBeTruthy();
+});
+
+test('one control goes at a time, and only your newest tap waits behind it', async () => {
+  await openApp();
+  let release = () => {};
+  const real = server.player.bind(server);
+  const player = jest.spyOn(server, 'player').mockImplementationOnce((...args) => new Promise((resolve) => (release = () => resolve(real(...args))))).mockImplementation(real);
+  await press(screen.getByText('Calm Down'));
+  await press(screen.getByText('Peru'));
+  await press(screen.getByText('Soweto'));
+  expect(player).toHaveBeenCalledTimes(1);
+  await act(async () => release());
+  await looked();
+  expect(player.mock.calls.map((c) => c[2])).toEqual([{ song_id: 's6' }, { song_id: 's8' }]);
+  expect(miniTitle()).toBe('Soweto');
+});
+
+test('an older tap that fails does not undo the newer one', async () => {
+  await openApp();
+  let fail = () => {};
+  const real = server.player.bind(server);
+  jest.spyOn(server, 'player').mockImplementationOnce(() => new Promise((_, reject) => (fail = () => reject(new ServerError('offline', 'x'))))).mockImplementation(real);
+  jest.spyOn(server, 'tick').mockResolvedValue();
+  await press(screen.getByText('Calm Down'));
+  await press(screen.getByText('Peru'));
+  await act(async () => fail());
+  await wait(100);
+  expect(miniTitle()).toBe('Peru');
+});
+
+test('a song list that never answers does not hide the drive', async () => {
+  const fake = standInServer({ driving: true });
+  jest.spyOn(fake, 'songs').mockImplementation(() => new Promise(() => {}));
+  await open(fake);
+  expect(screen.getByText("You're on aux")).toBeTruthy();
+  fake.state.drive = null;
+  await wait(4000);
+  expect(screen.getByText("I'm on aux")).toBeTruthy();
+});
+
+test('a song that reaches Spotify while you hold it lets go, and nothing is moved', async () => {
+  await openApp();
+  await openQueue();
+  const handle = screen.getAllByLabelText('Drag to reorder')[0];
+  const touch = { nativeEvent: { touches: [], changedTouches: [] }, touchHistory: { touchBank: [{ touchActive: true, startPageY: 0, currentPageX: 0, currentPageY: 0, currentTimeStamp: 1, previousPageX: 0, previousPageY: 0, previousTimeStamp: 0 }], numberActiveTouches: 1, indexOfSingleActiveTouch: 0, mostRecentTimeStamp: 1 }, persist() {} };
+  await act(async () => handle.props.onResponderGrant(touch));
+  expect(screen.getByTestId('queue-scroll').props.scrollEnabled).toBe(false);
+  server.state.queue[0].status = 'sent';
+  await wait(4000);
+  expect(screen.getByTestId('queue-scroll').props.scrollEnabled).toBe(true);
+  expect(called('queueMove')).toHaveLength(0);
+});

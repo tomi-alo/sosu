@@ -303,6 +303,7 @@ export default function App({ server, onSignOut }: Props) {
         </View>
 
         {mix.offline && <Text style={styles.soft}>Reconnecting…</Text>}
+        {mix.drive?.device && <Text style={styles.soft}>Playing on {mix.drive.device}</Text>}
         {mix.songs === null && !mix.failed && <Text style={styles.end}>Loading…</Text>}
         {mix.songs === null && mix.failed && (
           <View>

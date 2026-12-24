@@ -3,7 +3,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRef, useState } from 'react';
 import { Alert, Image, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Springy } from './Motion';
-import type { Server, Track } from './server';
+import type { Server, ServerError, Track } from './server';
 
 type Colors = { background: string; card: string; text: string; soft: string; line: string };
 
@@ -39,10 +39,12 @@ export function Search({ server, mixId, driving, colors, onClose, onAdded }: Pro
     adding.current = true;
     try {
       const reply = await server.addSong(mixId, to, track);
-      Alert.alert(to === 'queue' ? 'Playing next' : reply.already ? 'Already in Car Mix' : 'Added to Car Mix');
+      Alert.alert(to === 'queue' ? 'Added to the queue' : reply.already ? 'Already in Car Mix' : 'Added to Car Mix');
       onAdded();
     } catch (error) {
-      Alert.alert((error as Error).message);
+      const unsure = to === 'queue' && (error as ServerError).code === 'offline';
+      Alert.alert(unsure ? 'It may have been added. Check the queue' : (error as Error).message);
+      onAdded(); // read again, so what is really there shows
     }
     adding.current = false;
   }
@@ -63,8 +65,8 @@ export function Search({ server, mixId, driving, colors, onClose, onAdded }: Pro
               <Text style={styles.soft} numberOfLines={1}>{track.artist}</Text>
             </View>
             {driving && (
-              <Springy style={styles.button} onPress={() => add(track, 'queue')} accessibilityLabel={`Play ${track.title} next`}>
-                <Text style={styles.body}>Next</Text>
+              <Springy style={styles.button} onPress={() => add(track, 'queue')} accessibilityLabel={`Queue ${track.title}`}>
+                <Text style={styles.body}>Queue</Text>
               </Springy>
             )}
             <Springy style={styles.button} onPress={() => add(track, 'mix')} accessibilityLabel={`Add ${track.title} to Car Mix`}>

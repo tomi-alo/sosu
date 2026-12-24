@@ -15,8 +15,12 @@ export default function Root() {
 
   useEffect(() => {
     if (!supabase) return;
-    supabase.auth.getSession().then(({ data }) => setSignedIn(!!data.session));
-    const { data } = supabase.auth.onAuthStateChange((_event, session) => setSignedIn(!!session));
+    // No signal means the saved sign-in could not be renewed, not that it is gone.
+    supabase.auth.getSession().then(({ data, error }) => setSignedIn(!!data.session || error?.name === 'AuthRetryableFetchError'));
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
+      if (session) setSignedIn(true);
+      else if (event === 'SIGNED_OUT') setSignedIn(false);
+    });
     return () => data.subscription.unsubscribe();
   }, []);
 

@@ -1,0 +1,53 @@
+// The real server layer, against a pretend supabase client.
+import { supabaseServer } from '../server';
+
+const rows = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => ({ id: `s${from + i}`, title: 't', artist: 'a', created_at: 'same' }));
+
+function client(over: object) {
+  return supabaseServer(over as never);
+}
+const table = (answer: (from: number, to: number) => object) => {
+  const chain: any = { select: () => chain, eq: () => chain, order: () => chain, range: async (from: number, to: number) => answer(from, to) };
+  return { from: () => chain };
+};
+
+test('more than 1000 songs all arrive once', async () => {
+  const server = client(table((from, to) => ({ data: rows(from, Math.min(to + 1, 2300)), error: null })));
+  const songs = await server.songs('m');
+  expect(new Set(songs.map((s) => s.id)).size).toBe(2300);
+});
+
+test('a failed read is an error, never an empty Mix or no drive', async () => {
+  const failed = { data: null, error: { message: 'fetch failed' } };
+  await expect(client(table(() => failed)).songs('m')).rejects.toMatchObject({ code: 'offline' });
+  await expect(client({ rpc: async () => failed }).drive('m')).rejects.toMatchObject({ code: 'offline' });
+  expect(await client({ rpc: async () => ({ data: null, error: null }) }).drive('m')).toBeNull();
+});
+
+test('a server refusal keeps its code and sentence, and silence gets a plain one', async () => {
+  const answer = (context: object) => client({ functions: { invoke: async () => ({ data: null, error: { context } }) } });
+  await expect(answer({ json: async () => ({ error: { code: 'no_device', message: 'Open Spotify.' } }) }).onAux('m')).rejects.toMatchObject({ code: 'no_device', message: 'Open Spotify.' });
+  await expect(answer({}).onAux('m')).rejects.toMatchObject({ code: 'offline' });
+});
+
+test('each call sends the names the server expects', async () => {
+  const sent: unknown[] = [];
+  const server = client({
+    functions: { invoke: async (name: string, options: { body: object }) => (sent.push([name, options.body]), { data: {}, error: null }) },
+    rpc: async (name: string, args: object) => (sent.push([name, args]), { data: null, error: null }),
+  });
+  await server.onAux('m');
+  await server.player('m', 'play', { song_id: 's' });
+  await server.queueAdd('m', 's');
+  await server.queueMove('q', 2);
+  await server.queueRemove('q');
+  await server.importSongs('m', { spotify_playlist_ids: ['p'] });
+  expect(sent).toEqual([
+    ['on-aux', { mix_id: 'm' }],
+    ['player', { mix_id: 'm', action: 'play', song_id: 's' }],
+    ['queue_add', { p_mix: 'm', p_song: 's' }],
+    ['queue_move', { p_item: 'q', p_place: 2 }],
+    ['queue_remove', { p_item: 'q' }],
+    ['import', { mix_id: 'm', spotify_playlist_ids: ['p'] }],
+  ]);
+});

@@ -1,8 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Animated, Easing, Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Animated, Easing, Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SpotifyCard } from './ConnectSpotify';
 import { Springy } from './Motion';
+import { Playlists, type Importing } from './Playlists';
 
 export type Mode = 'Auto' | 'Light' | 'Dark';
 
@@ -21,19 +22,20 @@ type Props = {
   onMode: (mode: Mode) => void;
   colors: Colors;
   veil: { colour: string; opacity: Animated.Value };
+  startPage: 'menu' | 'lists';
+  importing: Importing;
 };
 
 const WIDTH = 312;
 
-export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, onPhoto, mode, onMode, colors, veil, onSignOut }: Props) {
+export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, onPhoto, mode, onMode, colors, veil, onSignOut, startPage, importing }: Props) {
   const [page, setPage] = useState<'menu' | 'lists'>('menu');
-  const [link, setLink] = useState('');
   const slide = useRef(new Animated.Value(WIDTH)).current;
   const styles = makeStyles(colors);
 
   useEffect(() => {
     if (!visible) return;
-    setPage('menu');
+    setPage(startPage);
     slide.setValue(WIDTH);
     Animated.timing(slide, { toValue: 0, duration: 260, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
   }, [visible]);
@@ -99,21 +101,7 @@ export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, 
           <Text style={styles.title}>Our playlists</Text>
           <Text style={[styles.soft, styles.under]}>Their songs go into Car Mix</Text>
 
-          <Text style={[styles.label, { color: colors.her }]}>{herName}, from Apple Music</Text>
-          <View style={styles.entry}>
-            <TextInput style={styles.input} value={link} onChangeText={setLink} placeholder="Paste a playlist link" placeholderTextColor={colors.soft} autoCapitalize="none" autoCorrect={false} />
-            <Springy style={styles.add} onPress={() => Alert.alert('Importing is not connected yet')} accessibilityLabel="Add link">
-              <Text style={styles.addText}>Add</Text>
-            </Springy>
-          </View>
-
-          <Text style={[styles.label, { color: colors.me }]}>{myName}, from Spotify</Text>
-          <Springy style={styles.pick} onPress={() => Alert.alert('Importing is not connected yet')} accessibilityLabel="Choose from your Spotify">
-            <Text style={styles.strong}>Choose from your Spotify</Text>
-          </Springy>
-
-          <Text style={styles.label}>Couldn't be matched</Text>
-          <Text style={styles.body}>Nothing yet</Text>
+          <Playlists {...importing} colors={colors} />
         </ScrollView>
       )}
       {/* the menu is its own window, above the page, so it needs its own copy of the fade */}
@@ -151,9 +139,4 @@ const makeStyles = (colors: Colors) =>
     pageContent: { paddingTop: 56, paddingHorizontal: 20, paddingBottom: 40 },
     back: { width: 44, height: 44, marginLeft: -12, alignItems: 'center', justifyContent: 'center' },
     title: { color: colors.text, fontSize: 24, fontWeight: '600', marginTop: 8 },
-    entry: { flexDirection: 'row', gap: 8 },
-    input: { flex: 1, height: 44, borderRadius: 12, borderWidth: 1, borderColor: colors.line, color: colors.text, paddingHorizontal: 16, fontSize: 16 },
-    add: { height: 44, paddingHorizontal: 16, borderRadius: 12, backgroundColor: colors.text, alignItems: 'center', justifyContent: 'center' },
-    addText: { color: colors.background, fontSize: 15, fontWeight: '600' },
-    pick: { height: 44, alignSelf: 'flex-start', paddingHorizontal: 16, borderRadius: 22, backgroundColor: colors.card, justifyContent: 'center' },
   });

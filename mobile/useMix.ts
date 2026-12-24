@@ -1,0 +1,291 @@
+// The app is a remote control: this keeps what the server says, and what you just tapped.
+import { useEffect, useRef, useState } from 'react';
+import { Alert, AppState, Linking } from 'react-native';
+import { type Drive, type Home, type MixSong, type QueueRow, type Server, ServerError } from './server';
+
+export const DRIVE_POLL_MS = 3000;
+const IDLE_POLL_MS = 10000;
+const GIVE_UP_MS = 10000; // a read with no answer
+const INTENT_MS = 12000; // the server's timer looks every 10s; after this, believe the server
+const LOOKS_MS = [1500, 4000]; // when to ask for a fresh look after a tap
+const WAKE_MS = 120000; // how long coming back from Spotify still starts the music
+const WAKE_TRIES = 3;
+
+type Intent =
+  | { kind: 'paused' | 'playing'; until: number }
+  | { kind: 'skip'; from: string | null; until: number }
+  | { kind: 'track'; trackId: string; until: number };
+
+const agrees = (intent: Intent, drive: Drive) =>
+  intent.kind === 'paused' ? !drive.isPlaying
+  : intent.kind === 'playing' ? drive.isPlaying
+  : intent.kind === 'skip' ? drive.trackId !== intent.from
+  : intent.kind === 'track' && drive.trackId === intent.trackId;
+
+const within = <T,>(work: Promise<T>) =>
+  new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new ServerError('offline', "Couldn't reach sosu. Try again.")), GIVE_UP_MS);
+    work.then(resolve, reject).finally(() => clearTimeout(timer));
+  });
+
+const say = (error: unknown) => Alert.alert((error as Error).message);
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+export function useMix(server: Server) {
+  const [home, setHome] = useState<Home | null>(null);
+  const [songs, setSongs] = useState<MixSong[] | null>(null); // null = not loaded yet, which is not "empty"
+  const [failed, setFailed] = useState<string | null>(null);
+  const [drive, setDrive] = useState<Drive | null>(null);
+  const [queue, setQueue] = useState<QueueRow[]>([]);
+  const [intent, setIntent] = useState<Intent | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [offline, setOffline] = useState(false);
+  const [, setSecond] = useState(0);
+
+  const version = useRef(0); // anything read before your latest tap is out of date
+  const songsVersion = useRef(0);
+  const homeRef = useRef(home);
+  homeRef.current = home;
+  const driveRef = useRef(drive);
+  driveRef.current = drive;
+  const intentRef = useRef(intent);
+  intentRef.current = intent;
+  const alive = useRef(true);
+
+  const want = (next: Intent | null) => {
+    intentRef.current = next;
+    setIntent(next);
+  };
+
+  async function refresh() {
+    const at = homeRef.current;
+    if (!at) return;
+    const mine = ++version.current;
+    try {
+      const nextDrive = await within(server.drive(at.mixId));
+      const nextQueue = nextDrive ? await within(server.queue(nextDrive.sessionId)) : [];
+      if (mine !== version.current || !alive.current) return;
+      driveRef.current = nextDrive;
+      setDrive(nextDrive);
+      setQueue(nextQueue);
+      setOffline(false);
+      const pending = intentRef.current;
+      if (pending && (!nextDrive || agrees(pending, nextDrive) || Date.now() > pending.until)) want(null);
+    } catch {
+      if (mine === version.current && alive.current) setOffline(true); // keep what we had
+    }
+  }
+
+  async function load() {
+    const mine = ++songsVersion.current;
+    try {
+      const at = homeRef.current ?? (await within(server.home()));
+      if (!homeRef.current) {
+        homeRef.current = at;
+        setHome(at);
+      }
+      const list = await server.songs(at.mixId);
+      if (mine !== songsVersion.current || !alive.current) return;
+      setSongs(list);
+      setFailed(null);
+    } catch (error) {
+      if (mine === songsVersion.current && alive.current) setFailed((error as Error).message);
+    }
+    await refresh();
+  }
+
+  // one poll at a time, and none while the app is away
+  const wake = useRef<{ until: number; left: boolean; songId?: string } | null>(null);
+  useEffect(() => {
+    alive.current = true;
+    let timer: ReturnType<typeof setTimeout>;
+    let running = true;
+    let turn = 0;
+    const poll = (mine: number) => {
+      timer = setTimeout(async () => {
+        await (homeRef.current ? refresh() : load());
+        if (running && mine === turn) poll(mine);
+      }, driveRef.current ? DRIVE_POLL_MS : IDLE_POLL_MS);
+    };
+    load().then(() => running && turn === 0 && poll(0));
+    const watch = AppState.addEventListener('change', (state) => {
+      if (state === 'background') {
+        if (wake.current) wake.current.left = true;
+        turn++;
+        clearTimeout(timer);
+        running = false;
+      } else if (state === 'active' && !running) {
+        running = true;
+        const mine = ++turn;
+        load().then(() => running && mine === turn && poll(mine));
+        const waiting = wake.current;
+        if (waiting?.left) {
+          wake.current = null;
+          if (Date.now() < waiting.until) start(waiting.songId, true);
+        }
+      }
+    });
+    return () => {
+      running = false;
+      alive.current = false;
+      turn++;
+      clearTimeout(timer);
+      watch.remove();
+    };
+  }, []);
+
+  // the bar moves between looks, starting from what Spotify last reported
+  const anchor = useRef({ key: '', ms: 0, at: 0, running: false });
+  const trackId = intent?.kind === 'track' ? intent.trackId : (drive?.trackId ?? null);
+  const isPlaying = !!drive && (intent?.kind === 'paused' ? false : intent?.kind === 'playing' || intent?.kind === 'track' ? true : drive.isPlaying);
+  const elapsed = () => anchor.current.ms + (anchor.current.running ? Date.now() - anchor.current.at : 0);
+  const newSong = intent?.kind === 'track';
+  const key = `${trackId}|${newSong ? 'tapped' : drive?.isPlaying ? drive.lookedAt : 'still'}`;
+  if (key !== anchor.current.key) {
+    const sameSong = anchor.current.key.startsWith(`${trackId}|`);
+    // a paused look reports no progress, so the bar stays where it got to
+    const ms = newSong ? 0 : drive?.isPlaying ? drive.progressMs : sameSong ? elapsed() : (drive?.progressMs ?? 0);
+    anchor.current = { key, ms, at: Date.now(), running: isPlaying };
+  } else if (anchor.current.running !== isPlaying) {
+    anchor.current = { key, ms: elapsed(), at: Date.now(), running: isPlaying };
+  }
+  useEffect(() => {
+    if (!isPlaying) return;
+    const timer = setInterval(() => setSecond((n) => n + 1), 1000);
+    return () => clearInterval(timer);
+  }, [isPlaying]);
+
+  function lookSoon() {
+    for (const ms of LOOKS_MS) {
+      setTimeout(async () => {
+        if (!alive.current) return;
+        await server.tick().catch(() => {});
+        await refresh();
+      }, ms);
+    }
+  }
+
+  async function openSpotify() {
+    try {
+      await Linking.openURL('spotify:');
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  // "I'm on aux", then the song you tapped, if you tapped one
+  async function start(songId?: string, woken = false) {
+    const at = homeRef.current;
+    if (!at) return;
+    setStarting(true);
+    version.current++;
+    try {
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await server.onAux(at.mixId);
+          break;
+        } catch (error) {
+          const noDevice = (error as ServerError).code === 'no_device';
+          if (noDevice && woken && attempt < WAKE_TRIES) {
+            await wait(2000); // Spotify takes a moment to show up after opening
+            continue;
+          }
+          if (noDevice && woken) throw new ServerError('no_device', "Press play in Spotify, then come back and tap I'm on aux.");
+          if (noDevice) {
+            wake.current = { until: Date.now() + WAKE_MS, left: false, songId };
+            if (await openSpotify()) return;
+            wake.current = null;
+          }
+          throw error;
+        }
+      }
+      if (songId) await server.player(at.mixId, 'play', { song_id: songId });
+      lookSoon();
+    } catch (error) {
+      say(error);
+    } finally {
+      setStarting(false);
+      await refresh();
+    }
+  }
+
+  async function control(next: Intent, action: 'pause' | 'resume' | 'next' | 'play', song?: { song_id: string }) {
+    const at = homeRef.current;
+    if (!at) return;
+    version.current++;
+    want(next);
+    try {
+      await server.player(at.mixId, action, song);
+      lookSoon();
+    } catch (error) {
+      want(null);
+      if ((error as ServerError).code === 'no_device' && at.me.service === 'spotify') await openSpotify();
+      say(error);
+    }
+    await refresh();
+  }
+
+  const until = () => Date.now() + INTENT_MS;
+
+  return {
+    home,
+    songs,
+    failed,
+    drive,
+    queue,
+    offline,
+    starting,
+    trackId,
+    isPlaying,
+    skipping: intent?.kind === 'skip',
+    seconds: Math.floor(elapsed() / 1000),
+    reload: load,
+    start,
+    togglePause: () => control({ kind: isPlaying ? 'paused' : 'playing', until: until() }, isPlaying ? 'pause' : 'resume'),
+    next() {
+      if (intentRef.current?.kind === 'skip') return; // the first tap is still on its way
+      control({ kind: 'skip', from: driveRef.current?.trackId ?? null, until: until() }, 'next');
+    },
+    play: (song: MixSong) => control({ kind: 'track', trackId: song.trackId, until: until() }, 'play', { song_id: song.id }),
+    async end() {
+      const at = homeRef.current;
+      if (!at) return;
+      version.current++;
+      try {
+        const reply = await server.player(at.mixId, 'end');
+        driveRef.current = null;
+        setDrive(null);
+        setQueue([]);
+        want(null);
+        if (reply.paused === false) Alert.alert('Session ended, but Spotify may still be playing');
+      } catch (error) {
+        say(error);
+      }
+      await refresh();
+    },
+    async queueAdd(song: MixSong) {
+      const at = homeRef.current;
+      if (!at) return;
+      version.current++;
+      try {
+        await server.queueAdd(at.mixId, song.id);
+        await server.tick().catch(() => {}); // hand it to Spotify now; the timer would otherwise
+      } catch (error) {
+        say(error); // never sent twice: the list is read again below
+      }
+      await refresh();
+    },
+    // shown at once, then the server's order replaces it
+    async queueChange(next: QueueRow[], change: () => Promise<void>) {
+      version.current++;
+      setQueue(next);
+      try {
+        await change();
+      } catch (error) {
+        say(error);
+      }
+      await refresh();
+    },
+  };
+}

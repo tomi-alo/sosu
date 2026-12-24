@@ -1,0 +1,262 @@
+// The aux button and the player, against a server that only changes when Spotify is looked at.
+import { act, fireEvent, screen } from '@testing-library/react-native';
+import { Alert, AppState, Linking } from 'react-native';
+import { ServerError } from '../server';
+import { standInServer } from '../standIn';
+import { choose, looked, miniTitle, openApp, openAppFresh, openPlayer, openQueue, playerTitle, press, server, startApp, swipe, wait } from '../test-utils/helpers';
+
+let appState: ((state: string) => void)[] = [];
+beforeEach(() => {
+  appState = [];
+  jest.spyOn(AppState, 'addEventListener').mockImplementation(((_: string, listener: (state: string) => void) => {
+    appState.push(listener);
+    return { remove: () => {} };
+  }) as never);
+  jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined as never);
+});
+afterEach(() => jest.useRealTimers());
+
+const goTo = async (state: string) => {
+  await act(async () => appState.forEach((listener) => listener(state)));
+  await wait(100);
+};
+const called = (name: string) => server.state.calls.filter((c) => c.split(' ')[0] === name);
+const noDevice = () => new ServerError('no_device', 'No device to play on.');
+const open = async (fake: ReturnType<typeof standInServer>) => {
+  jest.useFakeTimers();
+  jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  global.fetch = jest.fn(async () => ({ json: async () => ({ results: [] }) })) as unknown as typeof fetch;
+  await startApp(fake);
+};
+
+test('tapping it puts you on aux, and ending asks first', async () => {
+  await openAppFresh();
+  await press(screen.getByText("I'm on aux"));
+  await looked();
+  expect(miniTitle()).toBe('Great Guy');
+  await press(screen.getByText("You're on aux"));
+  await press(screen.getByText('Keep going'));
+  expect(called('end')).toHaveLength(0);
+  await press(screen.getByText("You're on aux"));
+  await press(screen.getByText('End session'));
+  expect(screen.getByText("I'm on aux")).toBeTruthy();
+  expect(screen.queryByTestId('mini-title')).toBeNull();
+});
+
+test('opening the app starts nothing', async () => {
+  await openAppFresh();
+  await wait(60000);
+  expect(screen.queryByTestId('mini-title')).toBeNull();
+  expect(server.state.calls).toEqual([]);
+});
+
+test('tapping a song with nobody on aux asks first, then starts and plays that song', async () => {
+  await openAppFresh();
+  await press(screen.getByText('Calm Down'));
+  expect(server.state.calls).toEqual([]);
+  await press(screen.getByText('Start'));
+  await looked();
+  expect(server.state.calls.slice(0, 2)).toEqual(['onAux', 'play s6']);
+  expect(miniTitle()).toBe('Calm Down');
+});
+
+test('on her phone the button never offers what only Tomi can do', async () => {
+  await open(standInServer({ service: 'apple' }));
+  await press(screen.getByText("I'm on aux"));
+  await press(screen.getByLabelText('Play Car Mix'));
+  expect(Alert.alert).toHaveBeenCalledWith('Only Tomi can start the music for now.');
+  expect(server.state.calls).toEqual([]);
+});
+
+test('closed Spotify is opened, and the drive starts when you come back', async () => {
+  await openAppFresh();
+  const real = server.onAux.bind(server);
+  const onAux = jest.spyOn(server, 'onAux').mockRejectedValueOnce(noDevice()).mockImplementation(real);
+  await press(screen.getByText("I'm on aux"));
+  expect(Linking.openURL).toHaveBeenCalledWith('spotify:');
+  await goTo('inactive'); // Control Center is not leaving the app
+  await goTo('active');
+  expect(onAux).toHaveBeenCalledTimes(1);
+  await goTo('background');
+  await goTo('active');
+  await looked();
+  expect(screen.getByText("You're on aux")).toBeTruthy();
+});
+
+test('still no device after coming back gives up and says what to do', async () => {
+  await openAppFresh();
+  const onAux = jest.spyOn(server, 'onAux').mockRejectedValue(noDevice());
+  await press(screen.getByText("I'm on aux"));
+  await goTo('background');
+  await goTo('active');
+  await wait(10000);
+  expect(onAux).toHaveBeenCalledTimes(4); // the tap, then three tries
+  expect(Alert.alert).toHaveBeenCalledWith("Press play in Spotify, then come back and tap I'm on aux.");
+  expect(screen.getByText("I'm on aux")).toBeTruthy();
+});
+
+test('coming back much later starts nothing', async () => {
+  await openAppFresh();
+  const onAux = jest.spyOn(server, 'onAux').mockRejectedValue(noDevice());
+  await press(screen.getByText("I'm on aux"));
+  await goTo('background');
+  await wait(180000);
+  await goTo('active');
+  expect(onAux).toHaveBeenCalledTimes(1);
+});
+
+test('it says Starting until the server answers, and a second tap does nothing', async () => {
+  await openAppFresh();
+  const onAux = jest.spyOn(server, 'onAux').mockImplementation(() => new Promise<void>(() => {}));
+  await press(screen.getByText("I'm on aux"));
+  await press(screen.getByText('Starting…'));
+  expect(onAux).toHaveBeenCalledTimes(1);
+});
+
+test('one failed check does not end the drive', async () => {
+  await openApp();
+  const drive = jest.spyOn(server, 'drive').mockRejectedValue(new ServerError('offline', 'x'));
+  await wait(7000);
+  expect(screen.getByText("You're on aux")).toBeTruthy();
+  expect(screen.getByText('Reconnecting…')).toBeTruthy();
+  drive.mockRestore();
+  await wait(4000);
+  expect(screen.queryByText('Reconnecting…')).toBeNull();
+});
+
+test('a drive ended on the other phone clears the player', async () => {
+  await openApp();
+  server.state.drive = null;
+  await wait(4000);
+  expect(screen.queryByTestId('mini-title')).toBeNull();
+  expect(screen.getByText("I'm on aux")).toBeTruthy();
+});
+
+test('a check that never answers does not stop the next one', async () => {
+  await openApp();
+  jest.spyOn(server, 'drive').mockImplementationOnce(() => new Promise(() => {}));
+  server.state.drive!.trackId = 't6';
+  await wait(20000);
+  expect(miniTitle()).toBe('Calm Down');
+});
+
+test('checks stop while the app is away', async () => {
+  await openApp();
+  const drive = jest.spyOn(server, 'drive');
+  await goTo('background');
+  drive.mockClear();
+  await wait(30000);
+  expect(drive).not.toHaveBeenCalled();
+});
+
+test('pause stays paused before Spotify has been looked at, and is sent once', async () => {
+  await openApp();
+  await press(screen.getByLabelText('Pause'));
+  expect(screen.getByLabelText('Play')).toBeTruthy();
+  await looked();
+  expect(screen.getByLabelText('Play')).toBeTruthy();
+  expect(called('pause')).toHaveLength(1);
+});
+
+test('a check that started before your tap is ignored', async () => {
+  await openApp();
+  let release = () => {};
+  const old = { ...server.state.drive!, trackId: 't9' };
+  jest.spyOn(server, 'drive').mockImplementationOnce(() => new Promise((resolve) => (release = () => resolve(old))));
+  await wait(3100);
+  await press(screen.getByLabelText('Pause'));
+  await act(async () => release());
+  expect(miniTitle()).toBe('Great Guy');
+});
+
+test('a pause Spotify never confirms gives way to what Spotify says', async () => {
+  await openApp();
+  jest.spyOn(server, 'tick').mockResolvedValue();
+  await press(screen.getByLabelText('Pause'));
+  await wait(16000);
+  expect(screen.getByLabelText('Pause')).toBeTruthy();
+});
+
+test('two quick taps on next skip once', async () => {
+  await openApp();
+  await openPlayer();
+  await fireEvent.press(screen.getByLabelText('Next'));
+  await wait(900);
+  await fireEvent.press(screen.getByLabelText('Next'));
+  await looked();
+  expect(called('next')).toHaveLength(1);
+  expect(playerTitle()).toBe('Dance For You');
+});
+
+test('the end of a song never presses next', async () => {
+  await openApp();
+  await wait(260000);
+  expect(called('next')).toHaveLength(0);
+  expect(miniTitle()).toBe('Great Guy');
+});
+
+test('a queued song from search keeps its title while it plays', async () => {
+  await openApp();
+  server.state.queue.push({ id: 'q9', trackId: 'zz', title: 'New One', artist: 'X', seconds: 100, ownerId: 'her', queuedBy: 'her', status: 'played' });
+  server.state.drive!.trackId = 'zz';
+  await wait(4000);
+  expect(miniTitle()).toBe('New One');
+});
+
+test('a song started in Spotify is not given the old title', async () => {
+  await openApp();
+  server.state.drive!.trackId = 'elsewhere';
+  await wait(4000);
+  expect(miniTitle()).toBe('Playing from Spotify');
+});
+
+test('ending when Spotify will not pause says so', async () => {
+  await openApp();
+  jest.spyOn(server, 'player').mockResolvedValue({ paused: false });
+  await press(screen.getByText("You're on aux"));
+  await press(screen.getByText('End session'));
+  expect(Alert.alert).toHaveBeenCalledWith('Session ended, but Spotify may still be playing');
+});
+
+test('a refused control says why', async () => {
+  await openApp();
+  jest.spyOn(server, 'player').mockRejectedValue(new ServerError('reconnect_spotify', 'Spotify signed you out. Connect it again.'));
+  await press(screen.getByLabelText('Pause'));
+  expect(Alert.alert).toHaveBeenCalledWith('Spotify signed you out. Connect it again.');
+  expect(screen.getByLabelText('Pause')).toBeTruthy();
+});
+
+test('the song Spotify already has cannot be moved or removed', async () => {
+  await openApp();
+  server.state.queue[0].status = 'sent';
+  await wait(4000);
+  await openQueue();
+  expect(screen.getAllByLabelText('Drag to reorder')).toHaveLength(3);
+  expect(screen.getAllByLabelText('Remove')).toHaveLength(3);
+});
+
+test('a song that may not have queued says so and can be removed', async () => {
+  await openApp();
+  server.state.queue[0].status = 'unconfirmed';
+  await wait(4000);
+  await openQueue();
+  expect(screen.getByText('may not have queued')).toBeTruthy();
+  expect(screen.getAllByLabelText('Remove')).toHaveLength(4);
+});
+
+test('adding from the hold menu queues once and hands it to Spotify at once', async () => {
+  await openApp();
+  await fireEvent(screen.getAllByText('Calm Down')[0], 'longPress');
+  await choose('Add to queue');
+  await wait(100);
+  expect(server.state.calls).toEqual(['queueAdd s6', 'tick']);
+});
+
+test('removing the last queued song leaves the playing one in the middle', async () => {
+  await openApp();
+  await openQueue();
+  while (screen.queryAllByLabelText('Remove').length) await press(screen.getAllByLabelText('Remove')[0]);
+  expect(called('queueRemove')).toHaveLength(4);
+  await swipe('queue-swipe', 300);
+  expect(screen.getByText('Queue is empty')).toBeTruthy();
+});

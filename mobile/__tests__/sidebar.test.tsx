@@ -1,7 +1,7 @@
-// The sidebar and the "Our playlists" page. Nothing here reaches a server yet, so it must not pretend to.
+// The sidebar and the "Our playlists" page. What is not built must not pretend to be.
 import { fireEvent, screen } from '@testing-library/react-native';
 import { Alert } from 'react-native';
-import { openAppFresh, press } from '../test-utils/helpers';
+import { openAppFresh, press, server } from '../test-utils/helpers';
 
 beforeEach(openAppFresh);
 afterEach(() => jest.useRealTimers());
@@ -31,13 +31,13 @@ test.each([
   expect(Alert.alert).toHaveBeenCalledWith(message);
 });
 
-test('a pasted link is not thrown away while importing is not connected', async () => {
+test('a pasted link is sent to be imported, and stays in the box', async () => {
   await open();
   await press(screen.getByLabelText('Our playlists'));
   const box = screen.getByPlaceholderText('Paste a playlist link');
   await fireEvent.changeText(box, 'https://music.apple.com/x');
   await press(screen.getByLabelText('Add link'));
-  expect(Alert.alert).toHaveBeenCalledWith('Importing is not connected yet');
+  expect(server.state.calls).toContain('import https://music.apple.com/x');
   expect(screen.getByDisplayValue('https://music.apple.com/x')).toBeTruthy();
 });
 

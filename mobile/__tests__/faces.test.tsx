@@ -1,7 +1,6 @@
-// Under "Car Mix": your two faces instead of names, the Add button and the shuffle colour.
+// Under "Car Mix": your two faces instead of names, and the Add button.
 import { screen, within } from '@testing-library/react-native';
 import * as ImagePicker from 'expo-image-picker';
-import { Alert, StyleSheet } from 'react-native';
 import { openAppFresh, press, reopenApp } from '../test-utils/helpers';
 
 beforeEach(openAppFresh);
@@ -48,20 +47,7 @@ test('cancelling the picker keeps the photo you had', async () => {
   expect(photoIn('Tomi')!.props.source).toEqual(before);
 });
 
-const dot = () => screen.queryByTestId('shuffle-dot');
-test.each([
-  [0.1, '#f5943a'],
-  [0.9, '#8ad4f5'],
-])('shuffle lights up orange or blue by chance (%s)', async (chance, colour) => {
-  jest.spyOn(Math, 'random').mockReturnValue(chance);
-  expect(dot()).toBeNull();
-  await press(screen.getByLabelText('Turn shuffle on'));
-  expect(StyleSheet.flatten(dot()!.props.style).backgroundColor).toBe(colour);
-  await press(screen.getByLabelText('Turn shuffle off'));
-  expect(dot()).toBeNull();
-});
-
-test('Add says search is not built yet instead of doing nothing', async () => {
+test('Add opens search', async () => {
   await press(screen.getByLabelText('Add songs'));
-  expect(Alert.alert).toHaveBeenCalledWith('Search is coming next');
+  expect(screen.getByPlaceholderText('Song or artist')).toBeTruthy();
 });

@@ -5,6 +5,10 @@ import { ActionSheetIOS, Alert } from 'react-native';
 import { State } from 'react-native-gesture-handler';
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 import App from '../App';
+import { standInServer } from '../standIn';
+
+// the pretend server the open app is talking to
+export let server = standInServer();
 
 
 // let time pass: animations finish and the song clock ticks
@@ -14,32 +18,36 @@ export async function wait(ms: number) {
   });
 }
 
-// open the app and press Play, so there is a song going
+// open the app during a drive: the first song is going and four are queued
 export async function openApp() {
-  await openAppFresh();
-  await press(screen.getByLabelText('Play Car Mix'));
+  await AsyncStorage.clear();
+  await startApp(standInServer({ driving: true }));
 }
+
+// long enough for the app to ask for a fresh look at Spotify after a tap
+export const looked = () => wait(2000);
 
 // open the app with a fake song search: every song is 200 seconds (3:20) long
 export async function openAppFresh() {
   await AsyncStorage.clear(); // each test starts with nothing saved
-  await startApp();
+  await startApp(standInServer());
 }
 
 // open it again without forgetting anything, like closing the app and coming back
 export async function reopenApp() {
   await screen.unmount();
-  await startApp();
+  await startApp(server);
 }
 
-async function startApp() {
+export async function startApp(talkingTo: ReturnType<typeof standInServer>) {
+  server = talkingTo;
   jest.useFakeTimers();
   global.fetch = jest.fn(async () => ({
     json: async () => ({ results: [{ artworkUrl100: 'https://art/100x100.jpg', trackTimeMillis: 200000 }] }),
   })) as unknown as typeof fetch;
   jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   jest.spyOn(ActionSheetIOS, 'showActionSheetWithOptions').mockImplementation(() => {});
-  await render(<App />);
+  await render(<App server={server} />);
   await wait(10);
 }
 

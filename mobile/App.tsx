@@ -10,41 +10,32 @@ import { Sidebar, type Mode } from './Sidebar';
 import { useEffect, useRef, useState } from 'react';
 import { ActionSheetIOS, Alert, Animated, Easing, Image, Modal, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View } from 'react-native';
 import { clock, type QueueSong } from './CircleQueue';
+import { Search } from './Search';
+import type { MixSong, Server } from './server';
+import { useImport } from './useImport';
+import { useMix } from './useMix';
 import { dark, light } from './colors';
 import { Player, type Song } from './Player';
 
-// stand-in songs; later these come from Supabase. mine = from your playlist, or added by you
-const songs = [
-  { id: '1', title: 'Great Guy', artist: 'Asake', mine: true },
-  { id: '2', title: 'Dance For You', artist: 'Beyoncé', mine: false },
-  { id: '3', title: 'Essence', artist: 'Wizkid', mine: true },
-  { id: '4', title: 'Run the World (Girls)', artist: 'Beyoncé', mine: false },
-  { id: '5', title: 'Blinding Lights', artist: 'The Weeknd', mine: true },
-  { id: '6', title: 'Calm Down', artist: 'Rema', mine: false },
-  { id: '7', title: 'Peru', artist: 'Fireboy DML', mine: true },
-  { id: '8', title: 'Soweto', artist: 'Victony', mine: false },
-  { id: '9', title: 'Passionfruit', artist: 'Drake', mine: true },
-  { id: '10', title: 'Too Sweet', artist: 'Hozier', mine: false },
-];
+const COVER_LOOKUPS = 30; // Apple's free search allows only so many a minute
 
-// stands in for the server until the functions are live: start and end always work
-const standIn = { start: async () => {}, end: async () => {} };
+type Props = { server: Server; onSignOut?: () => void };
+type Question = 'start' | 'end';
 
-type Props = { onSignOut?: () => void; auxAtStart?: 'none' | 'me' | 'her'; canHost?: boolean; drive?: typeof standIn };
-
-// auxAtStart and canHost will come from the server too. canHost is false on her phone in v1.
-export default function App({ onSignOut, auxAtStart = 'none', canHost = true, drive = standIn }: Props) {
-  const [starting, setStarting] = useState(false);
-  const [aux, setAux] = useState(auxAtStart);
+export default function App({ server, onSignOut }: Props) {
+  const mix = useMix(server);
   const [asking, setAsking] = useState(false);
-  const [question, setQuestion] = useState<'end' | 'take'>('end');
+  const [question, setQuestion] = useState<Question>('end');
+  const asked = useRef<string | undefined>(undefined); // the song you tapped before there was a session
+  const [searching, setSearching] = useState(false);
+  const [menuPage, setMenuPage] = useState<'menu' | 'lists'>('menu');
   const phone = useColorScheme();
   const [choice, setIsLight] = useState<boolean | null>(null); // null = you haven't chosen, so follow the phone
   const isLight = choice ?? phone === 'light';
   const [cover, setCover] = useState<string | null>(null);
   const [myPhoto, setMyPhoto] = useState<string | null>(null);
-  const [myName, setMyName] = useState('Tomi');
-  const [herName, setHerName] = useState('Her');
+  const [savedMine, setMyName] = useState<string | null>(null);
+  const [savedHers, setHerName] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [description, setDescription] = useState('');
 
@@ -63,145 +54,109 @@ export default function App({ onSignOut, auxAtStart = 'none', canHost = true, dr
     (who === 'myName' ? setMyName : setHerName)(name);
     AsyncStorage.setItem(who, name);
   }
-  const [queue, setQueue] = useState<QueueSong[]>(
-    [songs[1], songs[3], songs[2], songs[4]].map((song) => ({ ...song, key: song.id, queuedByMe: song.mine })),
-  );
   const [playerOpen, setPlayerOpen] = useState(false);
-  const [covers, setCovers] = useState<Record<string, string>>({});
+  const [startView, setStartView] = useState<'player' | 'queue'>('player');
 
-  // once, when the app opens: ask Apple's free song search for each cover.
-  // Stand-in until the real songs from Spotify bring their own covers.
+  // orange is Tomi and blue is her, on both phones
+  const isTomi = mix.home?.me.service !== 'apple';
+  const myName = savedMine ?? (isTomi ? 'Tomi' : 'Her');
+  const herName = savedHers ?? (isTomi ? 'Her' : 'Tomi');
+  const orangeName = isTomi ? myName : herName;
+  const blueName = isTomi ? herName : myName;
+  const orange = (id: string | null) => id === mix.home?.spotifyId;
+
+  const songs = mix.songs ?? [];
+  const byTrack = new Map(songs.map((song) => [song.trackId, song]));
+  // a playing song may be in the Mix, or only in the queue (from search). Anything else was started in Spotify.
+  const nowRow = mix.queue.find((item) => item.trackId === mix.trackId);
+  const known = (mix.trackId ? byTrack.get(mix.trackId) : undefined) ?? nowRow;
+  const playing: Song = known
+    ? { id: known.trackId, title: known.title, artist: known.artist, mine: orange(known.ownerId) }
+    : { id: mix.trackId ?? '', title: mix.trackId ? 'Playing from Spotify' : 'Starting…', artist: '', mine: true };
+  const length = known?.seconds || 0;
+
+  const upcoming = mix.queue.filter((item) => ['sent', 'waiting', 'unconfirmed'].includes(item.status) && !(item.status === 'sent' && item.trackId === mix.trackId));
+  const queue: QueueSong[] = upcoming.map((item) => ({
+    key: item.id,
+    id: item.trackId,
+    title: item.title,
+    artist: item.artist,
+    mine: orange(item.ownerId),
+    queuedByMe: orange(item.queuedBy),
+    locked: item.status !== 'waiting',
+    unconfirmed: item.status === 'unconfirmed',
+  }));
+  const lengths: Record<string, number> = {};
+  for (const song of [...mix.queue, ...songs]) if (song.seconds) lengths[song.trackId] = song.seconds;
+
+  // covers come with the song once the database stores them; until then, ask Apple for the ones on screen first
+  const [found, setFound] = useState<Record<string, string>>({});
+  const tried = useRef(new Set<string>());
   useEffect(() => {
-    songs.forEach(async (song) => {
+    const wanted = [...(known ? [known] : []), ...upcoming, ...songs]
+      .filter((song) => !('image' in song && song.image) && !tried.current.has(song.trackId))
+      .slice(0, Math.max(0, COVER_LOOKUPS - tried.current.size));
+    wanted.forEach(async (song) => {
+      tried.current.add(song.trackId);
       try {
         const term = encodeURIComponent(`${song.artist} ${song.title}`);
         const response = await fetch(`https://itunes.apple.com/search?term=${term}&entity=song&limit=1`);
-        const found = (await response.json()).results[0];
-        if (found?.trackTimeMillis) setLengths((old) => ({ ...old, [song.id]: Math.round(found.trackTimeMillis / 1000) }));
-        if (found) setCovers((old) => ({ ...old, [song.id]: found.artworkUrl100.replace('100x100', '600x600') })); // ask for the big size
+        const hit = (await response.json()).results[0];
+        if (hit) setFound((old) => ({ ...old, [song.trackId]: hit.artworkUrl100.replace('100x100', '600x600') })); // ask for the big size
       } catch {
         // no internet or no answer: the plain square stays
       }
     });
-  }, []);
+  }, [mix.songs, mix.trackId, mix.queue]);
+  const covers: Record<string, string> = { ...found };
+  for (const song of songs) if (song.image) covers[song.trackId] = song.image;
 
-  const [playing, setPlaying] = useState<Song>(songs[0]);
-  const [startView, setStartView] = useState<'player' | 'queue'>('player');
-  const [paused, setPaused] = useState(true);
-  const [started, setStarted] = useState(false); // nothing plays until you ask
-  const [shuffled, setShuffled] = useState<Song[] | null>(null);
-  const [shuffleMine, setShuffleMine] = useState(true);
-  const order = shuffled ?? songs;
-  const [history, setHistory] = useState<Song[]>([]);
+  const importing = useImport(server, mix.home?.mixId, mix.reload);
 
-  const [position, setPosition] = useState(0);
-  const [lengths, setLengths] = useState<Record<string, number>>({});
-  const length = lengths[playing.id] ?? 200; // a guess until the real length arrives
-
-  // a stand-in clock: one second passes each second while playing
-  useEffect(() => {
-    if (paused) return;
-    const timer = setInterval(() => setPosition((seconds) => seconds + 1), 1000);
-    return () => clearInterval(timer);
-  }, [paused, playing]);
-
-  useEffect(() => {
-    if (position >= length) playNext();
-  }, [position, length]);
-
-  function play(song: Song) {
-    if (started) setHistory([...history, playing]);
-    setStarted(true);
-    setPlaying(song);
-    setPosition(0);
-    setPaused(false);
-  }
-
-  // next: the queue goes first; when it is empty, carry on down the Mix
-  function playNext() {
-    if (queue.length) {
-      play(queue[0]);
-      setQueue(queue.slice(1));
-    } else {
-      play(order[(order.findIndex((song) => song.id === playing.id) + 1) % order.length]);
-    }
-  }
-
-  function playMix() {
-    if (started) setPaused(!paused);
-    else play(order[0]);
-  }
-
-  function tapAux() {
-    if (starting) return;
-    if (!canHost && aux !== 'me') return Alert.alert('Only Tomi can start the music for now.');
-    if (aux === 'none') return void startDrive();
-    setQuestion(aux === 'me' ? 'end' : 'take');
+  // only Tomi can start the music for now
+  function askToStart(songId?: string) {
+    if (mix.starting) return;
+    if (!isTomi) return Alert.alert('Only Tomi can start the music for now.');
+    asked.current = songId;
+    setQuestion('start');
     setAsking(true);
   }
 
-  // you're only on aux once the music has really started
-  async function startDrive() {
-    setStarting(true);
-    try {
-      await drive.start();
-      setAux('me');
-    } catch (error) {
-      Alert.alert((error as Error).message);
-    }
-    setStarting(false);
+  function tapSong(song: MixSong) {
+    if (mix.drive) mix.play(song);
+    else askToStart(song.id);
   }
 
-  async function endSession() {
-    try {
-      await drive.end();
-      setAux('none');
-      setPaused(true);
-    } catch (error) {
-      Alert.alert((error as Error).message);
-    }
+  function playMix() {
+    if (mix.drive) mix.togglePause();
+    else askToStart();
   }
 
-  function toggleShuffle() {
-    Haptics.selectionAsync();
-    if (shuffled) return setShuffled(null);
-    setShuffleMine(Math.random() < 0.5);
-    const mixed: Song[] = [...songs];
-    for (let i = mixed.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [mixed[i], mixed[j]] = [mixed[j], mixed[i]];
+  function tapAux() {
+    if (mix.starting || !mix.home) return;
+    if (!mix.drive) {
+      if (!isTomi) return Alert.alert('Only Tomi can start the music for now.');
+      return void mix.start();
     }
-    // the song already going counts as heard, so it moves to the front
-    setShuffled(started ? [...mixed.filter((song) => song.id === playing.id), ...mixed.filter((song) => song.id !== playing.id)] : mixed);
+    if (mix.drive.startedBy !== mix.home.me.id) return;
+    setQuestion('end');
+    setAsking(true);
   }
 
-  function playPrevious() {
-    if (position > 3) return setPosition(0); // like Spotify: first press restarts the song
-    const last = history[history.length - 1];
-    if (!last) return;
-    setHistory(history.slice(0, -1));
-    // going back from a queued song puts it back at the front of the queue, so it is not lost
-    if ('key' in playing) setQueue((old) => [playing as QueueSong, ...old]);
-    setPlaying(last);
-    setPosition(0);
-    setPaused(false);
-  }
   const swipeX = useRef(new Animated.Value(0)).current;
-  const skip = useRef({ next: playNext, previous: playPrevious });
-  skip.current = { next: playNext, previous: playPrevious }; // the finger-follower is made once, so it reads from here
+  const skip = useRef(mix.next);
+  skip.current = mix.next; // the finger-follower is made once, so it reads from here
   const sideways = (g: { dx: number; dy: number }) => Math.abs(g.dx) > 12 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5;
   const settle = () => Animated.spring(swipeX, { toValue: 0, useNativeDriver: true, bounciness: 0 }).start();
   const miniSwipe = useRef(
     PanResponder.create({
       onMoveShouldSetPanResponderCapture: (_, g) => sideways(g), // a sideways drag wins over tapping
-      onPanResponderMove: (_, g) => swipeX.setValue(g.dx),
+      onPanResponderMove: (_, g) => swipeX.setValue(Math.min(0, g.dx)), // left is next; there is no previous
       onPanResponderRelease: (_, g) => {
-        if (Math.abs(g.dx) < 60) return settle();
-        const way = g.dx < 0 ? -1 : 1;
-        Animated.timing(swipeX, { toValue: way * 320, duration: 180, useNativeDriver: true }).start(() => {
-          if (way < 0) skip.current.next();
-          else skip.current.previous();
-          swipeX.setValue(-way * 320);
+        if (g.dx > -60) return settle();
+        Animated.timing(swipeX, { toValue: -320, duration: 180, useNativeDriver: true }).start(() => {
+          skip.current();
+          swipeX.setValue(320);
           Animated.timing(swipeX, { toValue: 0, duration: 320, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
         });
       },
@@ -230,36 +185,35 @@ export default function App({ onSignOut, auxAtStart = 'none', canHost = true, dr
     Alert.prompt('Name', undefined, (name) => name?.trim() && rename(who, name.trim().slice(0, 16)), 'plain-text', who === 'myName' ? myName : herName);
   }
 
-  // other Mixes you made this session (names -> song ids). Stand-in until Mixes are saved in Supabase
-  const [mixes, setMixes] = useState<Record<string, string[]>>({});
-
-  function songMenu(song: Song) {
+  function songMenu(song: MixSong) {
     Haptics.impactAsync();
     ActionSheetIOS.showActionSheetWithOptions(
-      { title: `${song.title} · ${song.artist}`, options: ['Add to queue', 'Add to another Mix', 'Cancel'], cancelButtonIndex: 2 },
+      { title: `${song.title} · ${song.artist}`, options: ['Add to queue', 'Cancel'], cancelButtonIndex: 1 },
       (choice) => {
-        // "old =>" means: start from the newest queue, not the one from when the menu opened
-        if (choice === 0) setQueue((old) => [...old, { ...song, queuedByMe: true, key: `${song.id}-${Date.now()}` }]);
-        if (choice === 1) chooseMix(song);
+        if (choice !== 0) return;
+        if (mix.drive) mix.queueAdd(song);
+        else Alert.alert('Nobody is on aux yet.');
       },
     );
   }
 
-  function chooseMix(song: Song) {
-    const names = Object.keys(mixes);
-    ActionSheetIOS.showActionSheetWithOptions(
-      { title: 'Add to which Mix?', options: [...names, 'New Mix…', 'Cancel'], cancelButtonIndex: names.length + 1 },
-      (choice) => {
-        if (choice < names.length) addToMix(names[choice], song);
-        if (choice === names.length) Alert.prompt('New Mix', 'What should it be called?', (name) => name?.trim() && addToMix(name.trim(), song));
-      },
-    );
+  function moveInQueue(key: string, order: QueueSong[]) {
+    const rows = order.map((item) => upcoming.find((row) => row.id === item.key)!);
+    const waiting = rows.filter((row) => row.status === 'waiting');
+    const place = waiting.findIndex((row) => row.id === key) + 1;
+    const others = mix.queue.filter((row) => !rows.includes(row));
+    if (place) mix.queueChange([...others, ...rows], () => server.queueMove(key, place));
+  }
+  function removeFromQueue(key: string) {
+    mix.queueChange(mix.queue.filter((row) => row.id !== key), () => server.queueRemove(key));
   }
 
-  function addToMix(name: string, song: Song) {
-    setMixes((old) => ({ ...old, [name]: [...new Set([...(old[name] ?? []), song.id])] }));
-    Alert.alert(`Added to ${name}`);
+  function openMenu(page: 'menu' | 'lists') {
+    setMenuPage(page);
+    setMenuOpen(true);
   }
+
+  const auxLabel = mix.starting ? 'Starting…' : !mix.drive ? "I'm on aux" : mix.drive.startedBy === mix.home?.me.id ? "You're on aux" : `${herName} is on aux`;
 
   const colors = isLight ? light : dark;
   const styles = makeStyles(colors);
@@ -290,7 +244,7 @@ export default function App({ onSignOut, auxAtStart = 'none', canHost = true, dr
         {}
         <View style={styles.header}>
           <Text style={styles.title}>sosu</Text>
-          <Springy style={styles.avatar} onPress={() => setMenuOpen(true)} accessibilityLabel="Open menu">
+          <Springy style={styles.avatar} onPress={() => openMenu('menu')} accessibilityLabel="Open menu">
             {myPhoto ? (
               <Image testID="top-photo" source={{ uri: myPhoto }} style={styles.coverImage} />
             ) : (
@@ -313,8 +267,8 @@ export default function App({ onSignOut, auxAtStart = 'none', canHost = true, dr
           <Text style={styles.mixName}>Car Mix</Text>
           <View style={styles.faces}>
             {[
-              { name: myName, photo: myPhoto, ring: colors.me },
-              { name: herName, photo: null, ring: colors.her }, // hers arrives with the backend
+              { name: orangeName, photo: isTomi ? myPhoto : null, ring: colors.me },
+              { name: blueName, photo: isTomi ? null : myPhoto, ring: colors.her }, // the other photo is not synced yet
             ].map((person, place) => (
               <View key={place} style={[styles.face, { borderColor: person.ring }, place > 0 && styles.overlap]} accessible accessibilityLabel={`${person.name}'s photo`}>
                 {person.photo ? (
@@ -339,47 +293,63 @@ export default function App({ onSignOut, auxAtStart = 'none', canHost = true, dr
           multiline
         />
         <View style={styles.playRow}>
-          <Springy style={styles.add} onPress={() => Alert.alert('Search is coming next')} accessibilityLabel="Add songs">
+          <Springy style={styles.add} onPress={() => mix.home && setSearching(true)} accessibilityLabel="Add songs">
             <Ionicons name="add" size={20} color={colors.text} />
             <Text style={styles.addText}>Add</Text>
           </Springy>
-          <View style={styles.playSide}>
-          <Springy style={styles.toggle} onPress={toggleShuffle} accessibilityLabel={shuffled ? 'Turn shuffle off' : 'Turn shuffle on'}>
-            {shuffled && <View testID="shuffle-dot" style={[styles.lit, { backgroundColor: shuffleMine ? colors.me : colors.her }]} />}
-            <Ionicons name="shuffle" size={26} color={shuffled ? '#161513' : colors.soft} />
+          <Springy style={styles.playButton} onPress={playMix} accessibilityLabel={mix.isPlaying ? 'Pause Car Mix' : 'Play Car Mix'}>
+            <Ionicons name={mix.isPlaying ? 'pause' : 'play'} size={22} color={colors.onAux} style={!mix.isPlaying && styles.nudge} />
           </Springy>
-          <Springy style={styles.playButton} onPress={playMix} accessibilityLabel={paused ? 'Play Car Mix' : 'Pause Car Mix'}>
-            <Ionicons name={paused ? 'play' : 'pause'} size={22} color={colors.onAux} style={paused && styles.nudge} />
-          </Springy>
-          </View>
         </View>
 
-        {/* song list; the heart on the right says whose song it is */}
-                <View>
-          {}
-          {songs.map((song) => (
-            <Springy key={song.id} testID={`row-${song.title}`} style={styles.row} onPress={() => play(song)} onLongPress={() => songMenu(song)}>
-              <View style={styles.art}>
-                {covers[song.id] && <Image source={{ uri: covers[song.id] }} style={styles.coverImage} />}
-                {started && playing.id === song.id && (
-                  <View style={styles.playingVeil}>
-                    <NowPlaying paused={paused} colour={song.mine ? colors.me : colors.her} />
-                  </View>
-                )}
-              </View>
-              <View style={styles.rowWords}>
-                <Text style={[styles.songTitle, started && playing.id === song.id && { color: song.mine ? colors.meText : colors.herText, fontWeight: '700' }]}>{song.title}</Text>
-                <Text style={styles.soft}>{song.artist}{lengths[song.id] ? ` · ${clock(lengths[song.id])}` : ''}</Text>
-              </View>
-              <Text accessibilityLabel={`added by ${song.mine ? myName : herName}`}>{song.mine ? '🧡' : '🩵'}</Text>
+        {mix.offline && <Text style={styles.soft}>Reconnecting…</Text>}
+        {mix.songs === null && !mix.failed && <Text style={styles.end}>Loading…</Text>}
+        {mix.songs === null && mix.failed && (
+          <View>
+            <Text style={styles.end}>{mix.failed}</Text>
+            <Springy style={styles.askNo} onPress={mix.reload}>
+              <Text style={styles.songTitle}>Try again</Text>
             </Springy>
-          ))}
+          </View>
+        )}
+        {mix.songs?.length === 0 && (
+          <View>
+            <Text style={styles.end}>No songs yet</Text>
+            <Springy style={styles.askNo} onPress={() => openMenu('lists')}>
+              <Text style={styles.songTitle}>Add your playlists</Text>
+            </Springy>
+          </View>
+        )}
+
+        {/* song list; the heart on the right says whose song it is */}
+        <View>
+          {songs.map((song) => {
+            const now = !!mix.drive && mix.trackId === song.trackId;
+            const warm = orange(song.ownerId);
+            return (
+              <Springy key={song.id} testID={`row-${song.title}`} style={styles.row} onPress={() => tapSong(song)} onLongPress={() => songMenu(song)}>
+                <View style={styles.art}>
+                  {covers[song.trackId] && <Image source={{ uri: covers[song.trackId] }} style={styles.coverImage} />}
+                  {now && (
+                    <View style={styles.playingVeil}>
+                      <NowPlaying paused={!mix.isPlaying} colour={warm ? colors.me : colors.her} />
+                    </View>
+                  )}
+                </View>
+                <View style={styles.rowWords}>
+                  <Text style={[styles.songTitle, now && { color: warm ? colors.meText : colors.herText, fontWeight: '700' }]}>{song.title}</Text>
+                  <Text style={styles.soft}>{song.artist}{song.seconds ? ` · ${clock(song.seconds)}` : ''}</Text>
+                </View>
+                <Text accessibilityLabel={`added by ${warm ? orangeName : blueName}`}>{warm ? '🧡' : '🩵'}</Text>
+              </Springy>
+            );
+          })}
         </View>
-        <Text style={styles.end}>End of playlist</Text>
+        {songs.length > 0 && <Text style={styles.end}>End of playlist</Text>}
       </ScrollView>
 
       {}
-      {started && (
+      {mix.drive && (
       <View {...miniSwipe.panHandlers} style={styles.miniPlace}>
       <Pressable style={styles.mini} onPress={() => { setStartView('player'); setPlayerOpen(true); }}>
         <BlurView style={StyleSheet.absoluteFill} intensity={60} tint={isLight ? 'light' : 'dark'} />
@@ -394,52 +364,55 @@ export default function App({ onSignOut, auxAtStart = 'none', canHost = true, dr
         <Springy style={styles.toggle} onPress={() => { setStartView('queue'); setPlayerOpen(true); }} accessibilityLabel="Open queue">
           <Ionicons name="list" size={22} color={colors.text} />
         </Springy>
-        <Springy style={styles.toggle} onPress={() => setPaused(!paused)} accessibilityLabel={paused ? 'Play' : 'Pause'}>
-          <Ionicons name={paused ? 'play' : 'pause'} size={22} color={colors.text} />
+        <Springy style={styles.toggle} onPress={mix.togglePause} accessibilityLabel={mix.isPlaying ? 'Pause' : 'Play'}>
+          <Ionicons name={mix.isPlaying ? 'pause' : 'play'} size={22} color={colors.text} />
         </Springy>
         {/* how far into the song you are */}
         <View style={styles.track}>
-          <View testID="mini-progress" style={{ height: 3, backgroundColor: playing.mine ? colors.me : colors.her, width: `${Math.min(100, (position / length) * 100)}%` }} />
+          <View testID="mini-progress" style={{ height: 3, backgroundColor: playing.mine ? colors.me : colors.her, width: `${length ? Math.min(100, (mix.seconds / length) * 100) : 0}%` }} />
         </View>
       </Pressable>
       </View>
       )}
 
-      <Modal visible={playerOpen} animationType="slide" transparent onRequestClose={() => setPlayerOpen(false)}>
+      <Modal visible={playerOpen && !!mix.drive} animationType="slide" transparent onRequestClose={() => setPlayerOpen(false)}>
         <Player
           playing={playing}
-          paused={paused}
+          paused={!mix.isPlaying}
           queue={queue}
-          setQueue={setQueue}
+          onMove={moveInQueue}
+          onRemove={removeFromQueue}
           covers={covers}
-          ringSongs={songs}
-          myName={myName}
-          herName={herName}
+          ringSongs={songs.map((song) => ({ id: song.trackId }))}
+          myName={orangeName}
+          herName={blueName}
           colors={colors}
-          position={position}
+          position={length ? Math.min(mix.seconds, length) : mix.seconds}
           lengths={lengths}
-          onSeek={setPosition}
           startView={startView}
-          onPause={() => setPaused(!paused)}
-          onNext={playNext}
-          onPrevious={playPrevious}
+          onPause={mix.togglePause}
+          onNext={mix.next}
           onClose={() => setPlayerOpen(false)}
         />
+      </Modal>
+
+      <Modal visible={searching} animationType="slide" onRequestClose={() => setSearching(false)}>
+        {mix.home && <Search server={server} mixId={mix.home.mixId} driving={!!mix.drive} colors={colors} onClose={() => setSearching(false)} onAdded={mix.reload} />}
       </Modal>
 
       {/* floating button that stays put while the list scrolls; does nothing yet */}
       <Springy style={styles.aux} onPress={tapAux}>
         <BlurView style={StyleSheet.absoluteFill} intensity={40} tint={isLight ? 'dark' : 'light'} />
-        {aux !== 'none' && <View style={[styles.auxDot, { backgroundColor: aux === 'me' ? colors.me : colors.her }]} />}
-        <Text style={styles.auxText}>{starting ? 'Starting…' : aux === 'none' ? "I'm on aux" : aux === 'me' ? "You're on aux" : `${herName} is on aux`}</Text>
+        {mix.drive && <View style={[styles.auxDot, { backgroundColor: orange(mix.drive.startedBy) ? colors.me : colors.her }]} />}
+        <Text style={styles.auxText}>{auxLabel}</Text>
       </Springy>
       {asking && <View style={styles.askVeil} />}
       <Pop show={asking} style={styles.askPlace}>
           <View style={styles.ask} accessibilityViewIsModal>
-            <Text style={styles.askTitle}>{question === 'end' ? 'End the session?' : 'Take over?'}</Text>
-            <Text style={styles.soft}>{question === 'end' ? 'Nobody can add to your queue after this.' : `${herName} is on aux. The music moves to your Spotify.`}</Text>
-            <Springy style={styles.askYes} onPress={() => { setAsking(false); if (question === 'end') endSession(); else startDrive(); }}>
-              <Text style={styles.auxText}>{question === 'end' ? 'End session' : 'Take over'}</Text>
+            <Text style={styles.askTitle}>{question === 'end' ? 'End the session?' : 'Start a session?'}</Text>
+            <Text style={styles.soft}>{question === 'end' ? 'Nobody can add to your queue after this.' : 'The music plays on your Spotify.'}</Text>
+            <Springy style={styles.askYes} onPress={() => { setAsking(false); if (question === 'end') mix.end(); else mix.start(asked.current); }}>
+              <Text style={styles.auxText}>{question === 'end' ? 'End session' : 'Start'}</Text>
             </Springy>
             <Springy style={styles.askNo} onPress={() => setAsking(false)}>
               <Text style={styles.songTitle}>{question === 'end' ? 'Keep going' : 'Not now'}</Text>
@@ -452,6 +425,8 @@ export default function App({ onSignOut, auxAtStart = 'none', canHost = true, dr
         onSignOut={onSignOut}
         veil={{ colour: veilColour, opacity: veil }}
         visible={menuOpen}
+        startPage={menuPage}
+        importing={{ server, mixId: mix.home?.mixId, isTomi, orangeName, blueName, run: importing }}
         onClose={() => setMenuOpen(false)}
         myName={myName}
         herName={herName}
@@ -475,7 +450,6 @@ const makeStyles = (colors: typeof dark) =>
     content: { paddingTop: 64, paddingHorizontal: 20, paddingBottom: 208 }, // room for the clock and the button
     header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
     title: { color: colors.text, fontSize: 40, fontWeight: '800', letterSpacing: -1 },
-    lit: { position: 'absolute', width: 44, height: 44, borderRadius: 22 },
     toggle: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
     avatar: { overflow: 'hidden', width: 44, height: 44, borderRadius: 22, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
     avatarLetter: { color: colors.text, fontSize: 18, fontWeight: '600' },
@@ -492,7 +466,6 @@ const makeStyles = (colors: typeof dark) =>
     faceLetter: { color: colors.text, fontSize: 13, fontWeight: '600' },
     add: { height: 44, borderRadius: 22, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.card },
     addText: { color: colors.text, fontSize: 15, fontWeight: '600' },
-    playSide: { flexDirection: 'row', alignItems: 'center', gap: 16 },
     description: { color: colors.soft, fontSize: 15, marginTop: 8, padding: 0, minHeight: 24 },
     playRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 16, marginTop: 8, marginBottom: 16 },
     nudge: { marginLeft: 3 },

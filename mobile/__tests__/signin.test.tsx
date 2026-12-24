@@ -21,6 +21,7 @@ const mockAuth = {
   exchangeCodeForSession: jest.fn(async () => ({ error: null })),
   signOut: jest.fn(async () => changed('SIGNED_OUT', null)),
 };
+jest.mock('../server', () => ({ ...jest.requireActual('../server'), supabaseServer: () => require('../standIn').standInServer() }));
 jest.mock('../supabase', () => ({ supabase: { get auth() { return mockAuth; } } }));
 
 beforeEach(async () => {

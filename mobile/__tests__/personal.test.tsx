@@ -1,8 +1,8 @@
 // The queue page, names, the photo and the theme.
 import { screen, fireEvent } from '@testing-library/react-native';
 import * as ImagePicker from 'expo-image-picker';
-import { ActionSheetIOS, Alert, StyleSheet } from 'react-native';
-import { choose, miniTitle, openApp, openPlayer, openQueue, press, reopenApp, wait } from '../test-utils/helpers';
+import { Alert, StyleSheet } from 'react-native';
+import { looked, openApp, openPlayer, openQueue, press, reopenApp } from '../test-utils/helpers';
 
 beforeEach(openApp);
 afterEach(() => jest.useRealTimers());
@@ -39,6 +39,7 @@ test('new names show on the page and on the player, with just the name', async (
   expect(headline.props.children).toBe('Bo');
   expect(StyleSheet.flatten(headline.props.style).color).toBe('#f5943a');
   await press(screen.getByLabelText('Next')); // a song she added
+  await looked();
   expect(screen.getByTestId('player-picker').props.children).toBe('Alexandria');
   expect(StyleSheet.flatten(screen.getByTestId('player-picker').props.style).color).toBe('#8ad4f5');
 });
@@ -74,17 +75,4 @@ test('the photo is still there after closing and opening the app', async () => {
   await reopenApp();
   // the app's own copy, not the picker's temporary file
   expect(screen.getByTestId('cover-photo').props.source.uri).toMatch(/^file:\/\/app\/mix-cover-/);
-});
-
-test('a song can be added to a new Mix from the hold menu', async () => {
-  jest.spyOn(Alert, 'prompt').mockImplementation((_t, _m, done) => (done as (name: string) => void)('Road Trip'));
-  await fireEvent(screen.getAllByText('Peru')[0], 'longPress');
-  await choose('Add to another Mix');
-  await choose('New Mix…');
-  await wait(10);
-  expect(Alert.alert).toHaveBeenCalledWith('Added to Road Trip');
-  expect(miniTitle()).toBe('Great Guy');
-  await fireEvent(screen.getAllByText('Peru')[0], 'longPress');
-  await choose('Add to another Mix');
-  expect(jest.mocked(ActionSheetIOS.showActionSheetWithOptions).mock.calls.at(-1)![0].options).toContain('Road Trip');
 });

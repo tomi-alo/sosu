@@ -16,7 +16,8 @@ type Props = {
   playing: Song;
   paused: boolean;
   queue: QueueSong[];
-  setQueue: (next: QueueSong[]) => void;
+  onMove: (key: string, order: QueueSong[]) => void;
+  onRemove: (key: string) => void;
   covers: Record<string, string>;
   ringSongs: { id: string }[];
   myName: string;
@@ -24,10 +25,8 @@ type Props = {
   colors: Colors;
   position: number;
   lengths: Record<string, number>;
-  onSeek: (seconds: number) => void;
   onPause: () => void;
   onNext: () => void;
-  onPrevious: () => void;
   onClose: () => void;
   startView?: 'player' | 'queue';
 };
@@ -99,9 +98,9 @@ export function Player(props: Props) {
     },
   });
 
-  // a slide finishes later, so it must call the newest next/previous, not the ones from when it started
-  const latest = useRef({ next: props.onNext, previous: props.onPrevious });
-  latest.current = { next: props.onNext, previous: props.onPrevious };
+  // a slide finishes later, so it must call the newest next, not the one from when it started
+  const latest = useRef(props.onNext);
+  latest.current = props.onNext;
 
   // changing song: the old cover slides away, then the new one slides in from the other side
   const side = useRef(new Animated.Value(0)).current;
@@ -164,16 +163,14 @@ export function Player(props: Props) {
 
               </Animated.View>
 
-              <TimeBar position={props.position} length={props.lengths[playing.id] ?? 200} colour={accent} track={colors.line} text={colors.soft} onSeek={props.onSeek} />
+              <TimeBar position={props.position} length={props.lengths[playing.id] ?? 200} colour={accent} track={colors.line} text={colors.soft} />
 
             <View style={styles.controls}>
-              <Springy style={styles.skip} onPress={() => change(-1, () => latest.current.previous())} accessibilityLabel="Previous">
-                <Ionicons name="play-skip-back" size={32} color={colors.text} />
-              </Springy>
+              <View style={styles.skip} />
               <Springy style={[styles.pause, { backgroundColor: accent }]} onPress={props.onPause} accessibilityLabel={paused ? 'Play' : 'Pause'}>
                 <Ionicons name={paused ? 'play' : 'pause'} size={34} color={INK} />
               </Springy>
-              <Springy style={styles.skip} onPress={() => change(1, () => latest.current.next())} accessibilityLabel="Next">
+              <Springy style={styles.skip} onPress={() => change(1, () => latest.current())} accessibilityLabel="Next">
                 <Ionicons name="play-skip-forward" size={32} color={colors.text} />
               </Springy>
             </View>
@@ -217,7 +214,8 @@ export function Player(props: Props) {
           </GestureDetector>
           <CircleQueue
             queue={queue}
-            setQueue={props.setQueue}
+            onMove={props.onMove}
+            onRemove={props.onRemove}
             covers={covers}
             ringSongs={props.ringSongs}
             myName={myName}

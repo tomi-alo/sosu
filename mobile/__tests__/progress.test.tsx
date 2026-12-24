@@ -1,7 +1,7 @@
 // The small player above "I'm on aux" shows how far into the song you are.
 import { screen } from '@testing-library/react-native';
 import { StyleSheet } from 'react-native';
-import { openApp, openQueue, press, wait } from '../test-utils/helpers';
+import { looked, openApp, openQueue, press, wait } from '../test-utils/helpers';
 
 beforeEach(openApp);
 afterEach(() => jest.useRealTimers());
@@ -22,6 +22,7 @@ test('the line moves along as the song plays, and stops when you pause', async (
 test('a new song starts the line again', async () => {
   await wait(100000);
   await press(screen.getByText('Calm Down'));
+  await looked();
   expect(filled()).toBeLessThan(10);
 });
 

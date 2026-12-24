@@ -4,13 +4,14 @@ import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Animated, Image, PanResponder, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, ScrollView, usePanGesture } from 'react-native-gesture-handler';
 
-export type QueueSong = { key: string; id: string; title: string; artist: string; mine: boolean; queuedByMe: boolean };
+export type QueueSong = { key: string; id: string; title: string; artist: string; mine: boolean; queuedByMe: boolean; locked?: boolean; unconfirmed?: boolean };
 
 type Colors = { background: string; card: string; text: string; soft: string; me: string; her: string };
 
 type Props = {
   queue: QueueSong[];
-  setQueue: (next: QueueSong[]) => void;
+  onMove: (key: string, order: QueueSong[]) => void;
+  onRemove: (key: string) => void;
   covers: Record<string, string>;
   ringSongs: { id: string }[];
   myName: string;
@@ -27,7 +28,7 @@ export function clock(seconds: number) {
   return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 }
 
-export function CircleQueue({ queue, setQueue, covers, ringSongs, myName, herName, colors, lengths, playing }: Props) {
+export function CircleQueue({ queue, onMove, onRemove, covers, ringSongs, myName, herName, colors, lengths, playing }: Props) {
   const screen = useWindowDimensions();
   const size = Math.min(screen.width - 96, screen.height * 0.32); // smaller, to leave room for the list
   const dot = size * 0.16;
@@ -94,8 +95,11 @@ export function CircleQueue({ queue, setQueue, covers, ringSongs, myName, herNam
   const [drag, setDrag] = useState<{ key: string; to: number } | null>(null);
   // the order as it would be if you let go now
   function preview(key: string, to: number) {
+    const held = queue.find((item) => item.key === key);
+    if (!held) return queue; // it started playing while you held it
     const others = queue.filter((item) => item.key !== key);
-    others.splice(to, 0, queue.find((item) => item.key === key)!);
+    const locked = others.filter((item) => item.locked).length; // what Spotify already has stays on top
+    others.splice(Math.max(to, locked), 0, held);
     return others;
   }
   const shown = drag ? preview(drag.key, drag.to) : queue;
@@ -116,7 +120,7 @@ export function CircleQueue({ queue, setQueue, covers, ringSongs, myName, herNam
             {/* only this layer turns, like a record */}
             <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ rotate: degrees }] }]}>
               {Array.from({ length: RING }, (_, i) => {
-                const uri = covers[ringSongs[i % ringSongs.length].id];
+                const uri = ringSongs.length ? covers[ringSongs[i % ringSongs.length].id] : undefined;
                 const place = {
                   position: 'absolute' as const,
                   width: dot,
@@ -163,10 +167,10 @@ export function CircleQueue({ queue, setQueue, covers, ringSongs, myName, herNam
               colors={colors}
               onMove={(y) => setDrag({ key: item.key, to: slotAt(y) })}
               onDrop={(y) => {
-                setQueue(preview(item.key, slotAt(y)));
+                if (queue.some((other) => other.key === item.key)) onMove(item.key, preview(item.key, slotAt(y)));
                 setDrag(null);
               }}
-              onRemove={() => setQueue(queue.filter((other) => other.key !== item.key))}
+              onRemove={() => onRemove(item.key)}
             />
           ))}
         </View>
@@ -223,15 +227,20 @@ function Row(props: RowProps) {
       <View style={{ flex: 1 }}>
         <Text style={[styles.songTitle, { color: colors.text }]} numberOfLines={1}>{song.title}</Text>
         <Text style={[styles.small, { color: colors.soft }]} numberOfLines={1}>{song.artist}{length ? ` · ${clock(length)}` : ''}</Text>
-        <Text style={[styles.tiny, { color: colors.soft }]} numberOfLines={1}>queued by {queuedBy}</Text>
+        <Text style={[styles.tiny, { color: colors.soft }]} numberOfLines={1}>{song.unconfirmed ? 'may not have queued' : `queued by ${queuedBy}`}</Text>
       </View>
       <Text accessibilityLabel={`${owner}'s song`}>{song.mine ? '🧡' : '🩵'}</Text>
-      <Pressable style={styles.tap} onPress={onRemove} accessibilityLabel="Remove">
-        <Ionicons name="close" size={18} color={colors.soft} />
-      </Pressable>
-      <View {...finger.panHandlers} style={styles.tap} accessibilityLabel="Drag to reorder">
-        <Ionicons name="reorder-three" size={26} color={colors.soft} />
-      </View>
+      {/* Spotify already has a locked song, so it cannot be taken back */}
+      {(!song.locked || song.unconfirmed) && (
+        <Pressable style={styles.tap} onPress={onRemove} accessibilityLabel="Remove">
+          <Ionicons name="close" size={18} color={colors.soft} />
+        </Pressable>
+      )}
+      {!song.locked && (
+        <View {...finger.panHandlers} style={styles.tap} accessibilityLabel="Drag to reorder">
+          <Ionicons name="reorder-three" size={26} color={colors.soft} />
+        </View>
+      )}
     </Animated.View>
   );
 }

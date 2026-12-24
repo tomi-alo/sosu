@@ -1,8 +1,8 @@
 // Swipes and drags.
-import { act, screen, fireEvent } from '@testing-library/react-native';
+import { act, screen } from '@testing-library/react-native';
 import { State } from 'react-native-gesture-handler';
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
-import { drag, miniTitle, openApp, openPlayer, openQueue, playerTitle, swipe, wait } from '../test-utils/helpers';
+import { drag, looked, miniTitle, openApp, openPlayer, openQueue, server, swipe, wait } from '../test-utils/helpers';
 
 beforeEach(openApp);
 afterEach(() => jest.useRealTimers());
@@ -13,18 +13,21 @@ const queueOpen = () => screen.queryByLabelText('Spin to browse the queue') !== 
 
 test('swiping the mini player left plays the next song', async () => {
   await drag(miniWords(), [-150, 0]);
+  await looked();
   expect(miniTitle()).toBe('Dance For You');
   expect(playerOpen()).toBe(false);
 });
 
-test('swiping the mini player right goes back a song', async () => {
-  await drag(miniWords(), [-150, 0]);
+test('swiping the mini player right does nothing: there is no previous', async () => {
   await drag(miniWords(), [150, 0]);
+  await looked();
   expect(miniTitle()).toBe('Great Guy');
+  expect(server.state.calls).toEqual([]);
 });
 
 test('a small swipe on the mini player changes nothing', async () => {
   await drag(miniWords(), [-30, 0]);
+  await looked();
   expect(miniTitle()).toBe('Great Guy');
 });
 
@@ -65,26 +68,12 @@ test('pulling the top of the queue down goes back to the player, not out', async
   expect(playerOpen()).toBe(true);
 });
 
-test('dragging the time bar jumps there', async () => {
-  await openPlayer();
-  await fireEvent(screen.getByTestId('time-bar'), 'layout', { nativeEvent: { layout: { width: 300 } } });
-  await act(async () => {
-    fireGestureHandler(getByGestureTestId('time-bar-drag'), [
-      { state: State.BEGAN, x: 0 },
-      { state: State.ACTIVE, translationX: 0 },
-      { translationX: 60 },
-      { state: State.END, translationX: 60 },
-    ]);
-  });
-  expect(screen.getByText(/^0:4\d$/)).toBeTruthy(); // a fifth of 3:20
-  expect(playerOpen()).toBe(true);
-});
-
 test('dragging a queued song to the top makes it play next', async () => {
   await openQueue();
   const handles = screen.getAllByLabelText('Drag to reorder');
   await drag(handles[2], [0, -144]); // third row, up two rows of 72
   expect(screen.getByTestId('circle-caption').props.children).toBe('Essence');
+  expect(server.state.calls).toEqual([expect.stringMatching(/^queueMove q\d+ 1$/)]);
   expect(queueOpen()).toBe(true);
 });
 

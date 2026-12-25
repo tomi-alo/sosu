@@ -1,4 +1,5 @@
 // The app is a remote control: this keeps what the server says, and what you just tapped.
+import * as Haptics from 'expo-haptics';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, AppState, Linking } from 'react-native';
 import type { ApplePlayer } from './modules/apple-player';
@@ -29,7 +30,10 @@ const within = <T,>(work: Promise<T>, ms = GIVE_UP_MS) =>
     work.then(resolve, reject).finally(() => clearTimeout(timer));
   });
 
-const say = (error: unknown) => Alert.alert((error as Error).message);
+const say = (error: unknown) => {
+  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+  Alert.alert((error as Error).message);
+};
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 export function useMix(server: Server, player: ApplePlayer | null = null) {
@@ -232,6 +236,7 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
         }
       }
       if (songId) await server.player(mixNow(), 'play', { song_id: songId });
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       lookSoon();
     } catch (error) {
       say(error);
@@ -252,6 +257,7 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
     if (!at) return;
     version.current++;
     want(next);
+    if (action !== 'play') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     const here = playsHere();
     if (here && action !== 'play') {
       await here[action === 'resume' ? 'play' : action]().catch(say);

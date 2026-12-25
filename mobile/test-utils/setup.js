@@ -32,7 +32,7 @@ jest.mock('expo-file-system', () => ({
     delete() {}
   },
 }));
-jest.mock('expo-haptics', () => ({ selectionAsync: jest.fn(), impactAsync: jest.fn(), ImpactFeedbackStyle: { Light: 'light' } }));
+jest.mock('expo-haptics', () => ({ selectionAsync: jest.fn(), impactAsync: jest.fn(), notificationAsync: jest.fn(), ImpactFeedbackStyle: { Light: 'light' }, NotificationFeedbackType: { Success: 'success', Error: 'error' } }));
 jest.mock('expo-image-picker', () => ({ launchImageLibraryAsync: jest.fn() }));
 jest.mock('expo-blur', () => ({ BlurView: () => null }));
 jest.mock('expo-status-bar', () => ({ StatusBar: () => null }));

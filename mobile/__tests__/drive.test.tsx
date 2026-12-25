@@ -355,3 +355,24 @@ test('shuffle chosen before a session starts it shuffled', async () => {
   expect(fake.state.drive!.shuffle).toBe(true);
 });
 
+
+test('two quick shuffle taps end where the second one left it, even on a slow first send', async () => {
+  await openApp();
+  const real = server.player.bind(server);
+  let slow = true;
+  server.player = async (...args) => {
+    if (slow) {
+      slow = false;
+      await new Promise((done) => setTimeout(done, 3000));
+    }
+    return real(...args);
+  };
+  await fireEvent.press(screen.getByLabelText('Turn shuffle on'));
+  await wait(100);
+  await fireEvent.press(screen.getByLabelText('Turn shuffle off'));
+  await wait(100);
+  expect(screen.queryByTestId('shuffle-lit')).toBeNull();
+  await wait(8000);
+  expect(server.state.drive!.shuffle).toBe(false);
+  expect(screen.queryByTestId('shuffle-lit')).toBeNull();
+});

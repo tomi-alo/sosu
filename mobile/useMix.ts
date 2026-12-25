@@ -287,6 +287,8 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
   const until = () => Date.now() + INTENT_MS;
   const shuffle = shuffleChoice ?? (drive ? drive.shuffle : shuffleNext.current);
 
+  const shuffleTaps = useRef(0);
+  const shuffleSent = useRef(Promise.resolve());
   async function toggleShuffle() {
     const at = homeRef.current;
     const on = !shuffle;
@@ -294,13 +296,18 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
     setShuffleChoice(on);
     if (!driveRef.current || !at) return;
     version.current++;
-    try {
-      await server.player(mixNow(), 'shuffle', { on });
-    } catch (error) {
-      say(error);
-    }
-    await refresh();
-    setShuffleChoice(null);
+    // one at a time and only the newest, so a slow earlier tap cannot undo a later one
+    const tap = ++shuffleTaps.current;
+    shuffleSent.current = shuffleSent.current.then(async () => {
+      if (tap !== shuffleTaps.current) return;
+      try {
+        await server.player(mixNow(), 'shuffle', { on });
+      } catch (error) {
+        say(error);
+      }
+      await refresh();
+      if (tap === shuffleTaps.current) setShuffleChoice(null);
+    });
   }
 
   return {

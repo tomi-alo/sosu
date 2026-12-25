@@ -93,7 +93,22 @@ export default function App({ server, player = null, onSignOut }: Props) {
   // accents and apostrophes are not worth missing a song over, and the words may come in any order
   const plain = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f'’]/g, '').toLowerCase();
   const words = plain(filter).split(/\s+/).filter(Boolean);
-  const listed = words.length ? songs.filter((song) => words.every((word) => plain(`${song.title} ${song.artist}`).includes(word))) : songs;
+  // before you type: what you played or picked from a search lately, newest first
+  const [recent, setRecent] = useState<string[] | null>(null); // track ids; null while the phone is still reading them
+  useEffect(() => {
+    AsyncStorage.getItem('recent').then((saved) => setRecent(saved ? JSON.parse(saved) : []));
+  }, []);
+  const remember = (trackId: string) => setRecent((old) => [trackId, ...(old ?? []).filter((id) => id !== trackId)].slice(0, 20));
+  useEffect(() => {
+    if (recent) AsyncStorage.setItem('recent', JSON.stringify(recent));
+  }, [recent]);
+  const read = recent !== null;
+  useEffect(() => {
+    if (read && mix.drive && mix.trackId) remember(mix.trackId);
+  }, [read, mix.trackId]);
+  const listed = words.length
+    ? songs.filter((song) => words.every((word) => plain(`${song.title} ${song.artist}`).includes(word)))
+    : (recent ?? []).flatMap((id) => songs.find((song) => song.trackId === id) ?? []);
   const byTrack = new Map([...mix.driveSongs, ...songs].map((song) => [song.trackId, song]));
   const mixName = mix.mixes.find((m) => m.id === mix.mixId)?.name ?? 'Car Mix';
   const playingMix = mix.mixes.find((m) => m.id === mix.drive?.mixId)?.name ?? mixName;
@@ -162,6 +177,7 @@ export default function App({ server, player = null, onSignOut }: Props) {
   }
 
   function tapSong(song: MixSong) {
+    if (finding) remember(song.trackId);
     if (mix.drive) mix.play(song);
     else askToStart(song.id);
   }
@@ -448,10 +464,11 @@ export default function App({ server, player = null, onSignOut }: Props) {
 
       {finding && (
         <FindPage amount={opened} words={filter} onWords={setFilter} onClose={closeSearch} colors={colors}>
+          {!words.length && listed.length > 0 && <Text style={styles.soft}>Recent</Text>}
           {listed.map((song) => (
             <View key={song.id}>{songRow(song, 'found-')}</View>
           ))}
-          {!listed.length && <Text style={styles.end}>No songs match</Text>}
+          {!listed.length && <Text style={styles.end}>{words.length ? 'No songs match' : 'Find a song in this Mix'}</Text>}
         </FindPage>
       )}
 

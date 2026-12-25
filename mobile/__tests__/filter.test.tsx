@@ -2,7 +2,7 @@
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import { Keyboard } from 'react-native';
 import { standInServer } from '../standIn';
-import { choose, openApp, openAppFresh, press, server, startApp, wait } from '../test-utils/helpers';
+import { choose, openApp, openAppFresh, press, reopenApp, server, startApp, wait } from '../test-utils/helpers';
 
 beforeEach(openAppFresh);
 afterEach(() => jest.useRealTimers());
@@ -17,11 +17,26 @@ const type = async (words: string) => {
 };
 const found = (title: string) => !!screen.queryByTestId(`found-${title}`);
 
-test('there is only an icon until you tap it, and then a page of every song', async () => {
+test('there is only an icon until you tap it, and then a field with no songs yet', async () => {
   expect(screen.queryByLabelText('Search this Mix')).toBeNull();
   await open();
   expect(screen.getByLabelText('Search this Mix')).toBeTruthy();
-  expect(found('Great Guy')).toBe(true);
+  expect(found('Calm Down')).toBe(false);
+  expect(screen.getByText('Find a song in this Mix')).toBeTruthy();
+});
+
+test('before you type, it shows what you played or picked lately, newest first, and keeps it', async () => {
+  await act(async () => screen.unmount());
+  await openApp(); // Great Guy is playing
+  await type('calm');
+  await press(screen.getByTestId('found-Calm Down'));
+  await wait(2000);
+  await press(screen.getByLabelText('Clear search'));
+  const titles = () => screen.getAllByTestId(/^found-(?!list)/).map((row) => row.props.testID);
+  expect(titles()).toEqual(['found-Calm Down', 'found-Great Guy']);
+  expect(screen.getByText('Recent')).toBeTruthy();
+  await reopenApp();
+  await open();
   expect(found('Calm Down')).toBe(true);
 });
 
@@ -41,7 +56,7 @@ test('nothing matching says so, and the little cross empties the field without l
   await type('zzzz');
   expect(screen.getByText('No songs match')).toBeTruthy();
   await press(screen.getByLabelText('Clear search'));
-  expect(found('Great Guy')).toBe(true);
+  expect(screen.queryByText('No songs match')).toBeNull();
   expect(screen.getByLabelText('Search this Mix')).toBeTruthy();
 });
 
@@ -50,7 +65,7 @@ test('closing goes back to the Mix, and the next search starts empty', async () 
   await press(screen.getByLabelText('Close search'));
   expect(screen.queryByLabelText('Search this Mix')).toBeNull();
   await open();
-  expect(found('Great Guy')).toBe(true);
+  expect(found('Calm Down')).toBe(false);
 });
 
 test('scrolling the results puts the keyboard away', async () => {

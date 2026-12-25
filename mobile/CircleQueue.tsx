@@ -6,7 +6,7 @@ import { GestureDetector, ScrollView, usePanGesture } from 'react-native-gesture
 
 export type QueueSong = { key: string; id: string; title: string; artist: string; mine: boolean; queuedByMe: boolean; locked?: boolean; unconfirmed?: boolean };
 
-type Colors = { background: string; card: string; text: string; soft: string; me: string; her: string };
+type Colors = { background: string; card: string; text: string; soft: string; me: string; her: string; meText: string; herText: string };
 
 type Props = {
   queue: QueueSong[];
@@ -152,7 +152,7 @@ export function CircleQueue({ queue, onMove, onRemove, covers, ringSongs, myName
       </GestureDetector>
 
       {}
-      {song && <Text testID="circle-place" style={[styles.place, { color: song.mine ? colors.me : colors.her }]}>{index === 0 ? 'Next' : `#${index + 1}`}</Text>}
+      {song && <Text testID="circle-place" style={[styles.place, { color: song.mine ? colors.meText : colors.herText }]}>{index === 0 ? 'Next' : `#${index + 1}`}</Text>}
       <Text testID="circle-caption" style={[styles.caption, { color: colors.text }]} numberOfLines={1}>
         {song ? song.title : `${playing.title} is playing, nothing queued`}
       </Text>

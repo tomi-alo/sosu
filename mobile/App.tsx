@@ -424,7 +424,7 @@ export default function App({ server, player = null, onSignOut }: Props) {
             <Text style={styles.addText}>Add</Text>
           </Springy>
           <View style={styles.playSide}>
-          <ShuffleButton on={mix.shuffle} colours={[colors.meText, colors.herText]} off={colors.soft} style={styles.toggle} onPress={mix.toggleShuffle} />
+          <ShuffleButton on={mix.shuffle} colours={[colors.me, colors.her]} off={colors.soft} style={styles.toggle} onPress={mix.toggleShuffle} />
           <Springy style={styles.playButton} onPress={playMix} accessibilityLabel={mix.isPlaying ? `Pause ${mixName}` : `Play ${mixName}`}>
             <Ionicons name={mix.isPlaying ? 'pause' : 'play'} size={22} color={colors.onAux} style={!mix.isPlaying && styles.nudge} />
           </Springy>

@@ -5,7 +5,7 @@ import { Appear, Loading, Springy } from './Motion';
 import type { Playlist, Server } from './server';
 import type { useImport } from './useImport';
 
-type Colors = { background: string; card: string; text: string; soft: string; line: string; me: string; her: string };
+type Colors = { background: string; card: string; text: string; soft: string; line: string; me: string; her: string; meText: string; herText: string };
 
 export type Importing = {
   server: Server;
@@ -41,7 +41,7 @@ export function Playlists({ server, mixId, isTomi, orangeName, blueName, run, co
 
   return (
     <View>
-      <Text style={[styles.label, { color: colors.her }]}>{blueName}, from Apple Music</Text>
+      <Text style={[styles.label, { color: colors.herText }]}>{blueName}, from Apple Music</Text>
       <View style={styles.entry}>
         <TextInput style={styles.input} value={link} onChangeText={setLink} placeholder="Paste a playlist link" placeholderTextColor={colors.soft} autoCapitalize="none" autoCorrect={false} />
         <Springy style={styles.add} onPress={addLink} accessibilityLabel="Add link">
@@ -51,7 +51,7 @@ export function Playlists({ server, mixId, isTomi, orangeName, blueName, run, co
 
       {isTomi && (
         <>
-          <Text style={[styles.label, { color: colors.me }]}>{orangeName}, from Spotify</Text>
+          <Text style={[styles.label, { color: colors.meText }]}>{orangeName}, from Spotify</Text>
           <Springy style={styles.pick} onPress={choose} accessibilityLabel="Choose from your Spotify">
             <Text style={styles.strong}>{loading ? 'Loading…' : 'Choose from your Spotify'}</Text>
           </Springy>

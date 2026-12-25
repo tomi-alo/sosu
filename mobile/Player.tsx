@@ -10,7 +10,7 @@ import { Springy } from './Motion';
 
 export type Song = { id: string; title: string; artist: string; mine: boolean };
 
-type Colors = { background: string; card: string; text: string; soft: string; line: string; me: string; her: string };
+type Colors = { background: string; card: string; text: string; soft: string; line: string; me: string; her: string; meText: string; herText: string };
 
 type Props = {
   playing: Song;

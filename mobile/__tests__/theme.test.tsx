@@ -61,3 +61,16 @@ test('switching fades over the menu too: the colours swap only once the screen i
 test('the app is allowed to see the phone setting', () => {
   expect(require('../app.json').expo.userInterfaceStyle).toBe('automatic'); // "light" would pin every phone to light
 });
+
+// bright on dark, deeper on cream, where the bright ones wash out
+test('on a light phone your two colours are deeper, for bars and for words', async () => {
+  phone.mockImplementation(() => 'light');
+  await openApp();
+  const bar = StyleSheet.flatten(screen.getByTestId('mini-progress').props.style).backgroundColor;
+  expect(['#d96f0e', '#1586b8']).toContain(bar);
+  await press(screen.getByLabelText('Open menu'));
+  await press(screen.getByLabelText('Our playlists'));
+  const colourOf = (words: RegExp) => StyleSheet.flatten(screen.getByText(words).props.style).color;
+  expect(colourOf(/from Apple Music/)).toBe('#0b668e');
+  expect(colourOf(/from Spotify/)).toBe('#a4570b');
+});

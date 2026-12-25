@@ -9,7 +9,7 @@ import { Playlists, type Importing } from './Playlists';
 
 export type Mode = 'Auto' | 'Light' | 'Dark';
 
-type Colors = { background: string; panel: string; card: string; text: string; soft: string; line: string; me: string; her: string };
+type Colors = { background: string; panel: string; card: string; text: string; soft: string; line: string; me: string; her: string; meText: string; herText: string };
 
 type Props = {
   visible: boolean;

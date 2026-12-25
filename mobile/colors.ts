@@ -21,8 +21,8 @@ export const light = {
   line: '#e2dbce',
   aux: '#2b2621', // dark brown-grey, so it shows on cream
   onAux: '#f7f4ee',
-  me: '#f5943a', // same true heart colours as dark: only the bar uses them
-  her: '#8ad4f5',
-  meText: '#a4570b', // darker, or the words vanish into the cream
+  me: '#d96f0e', // deeper than on dark, or icons and bars wash out on the cream
+  her: '#1586b8',
+  meText: '#a4570b', // deeper again for small words
   herText: '#0b668e',
 };

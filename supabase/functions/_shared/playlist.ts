@@ -27,6 +27,7 @@ export async function ensurePlaylist(mixId: string): Promise<string> {
 // Sends the Mix's matched songs that are not in the Spotify copy yet. It reads the playlist first, so a song
 // whose "added" reply got lost last time is not added again.
 export async function syncPlaylist(mixId: string) {
+  await takeOffRemoved(mixId); // first, so a song that was just added back is not seen as already there
   let unsent = await unsentSongs(mixId);
   if (!unsent.length) return;
   const playlist = await ensurePlaylist(mixId);
@@ -73,13 +74,36 @@ async function addTo(playlist: string, uris: string[]) {
 
 async function unsentSongs(mixId: string) {
   return ok(await db.from("mix_songs").select("id, spotify_track_id").eq("mix_id", mixId)
-    .eq("match_status", "matched").neq("sync_status", "sent").order("position"))!;
+    .eq("match_status", "matched").neq("sync_status", "sent").is("removed_at", null).order("position"))!;
+}
+
+async function toTakeOff(mixId: string) {
+  return ok(await db.from("mix_songs").select("id, spotify_track_id").eq("mix_id", mixId)
+    .not("removed_at", "is", null).is("taken_off_at", null).not("spotify_track_id", "is", null).limit(100))!;
+}
+
+// Removed songs leave the Spotify copy. One that will not go now is left for the next sync, and never
+// holds up the songs waiting to be added.
+async function takeOffRemoved(mixId: string) {
+  try {
+    for (let rows = await toTakeOff(mixId); rows.length; rows = await toTakeOff(mixId)) {
+      const playlist = ok(await db.from("mixes").select("spotify_playlist_id").eq("id", mixId).single())!.spotify_playlist_id;
+      if (playlist) {
+        const items = rows.map((r) => ({ uri: `spotify:track:${r.spotify_track_id}` }));
+        await spotifyOk("DELETE", `/playlists/${playlist}/items`, { items });
+      }
+      ok(await db.from("mix_songs").update({ taken_off_at: new Date().toISOString(), sync_status: "pending" })
+        .in("id", rows.map((r) => r.id)).not("removed_at", "is", null));
+    }
+  } catch (error) {
+    if (!(error instanceof SosuError)) throw error;
+  }
 }
 
 // syncPlaylist for callers that are not an import: waits its turn, so two senders never double a song.
 // false = still busy; the songs stay unsent and the next sync takes them.
 export async function syncPlaylistInTurn(mixId: string, attempts = 20): Promise<boolean> {
-  if (!(await unsentSongs(mixId)).length) return true;
+  if (!(await unsentSongs(mixId)).length && !(await toTakeOff(mixId)).length) return true;
   for (let tries = 0; tries < attempts; tries++) {
     if (ok(await db.rpc("claim_import", { p_mix: mixId }))) {
       try {

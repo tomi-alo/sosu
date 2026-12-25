@@ -42,6 +42,7 @@ export interface Server {
   mixes(): Promise<Mix[]>;
   createMix(name: string): Promise<string>;
   addToMix(songId: string, mixId: string): Promise<boolean>; // false = it was already there
+  removeSong(songId: string): Promise<void>; // from its Mix, and from the Mix's Spotify copy
   hostReport(sessionId: string, epoch: number, state: HostState): Promise<{ host: boolean; commands: HostCommand[] }>;
   queue(sessionId: string): Promise<QueueRow[]>; // every status: a song that is playing is already "played"
   onAux(mixId: string, shuffle: boolean, takeOver?: boolean): Promise<{ warning?: string } | void>;
@@ -105,7 +106,8 @@ export function supabaseServer(client: SupabaseClient): Server {
         if (page.length < PAGE) break;
       }
       rows.sort((a, b) => (a.position ?? 0) - (b.position ?? 0)); // stable, so without positions the order above stays
-      return rows.map((r) => ({
+      // filtered here, so this also works on a database that cannot mark songs as removed yet
+      return rows.filter((r) => !r.removed_at).map((r) => ({
         id: r.id,
         trackId: r.spotify_track_id,
         isrc: r.isrc ?? null,
@@ -162,6 +164,9 @@ export function supabaseServer(client: SupabaseClient): Server {
     },
     async addToMix(songId, mixId) {
       return read(await client.rpc('mix_add_song', { p_song: songId, p_mix: mixId })) as boolean;
+    },
+    async removeSong(songId) {
+      await invoke('remove-song', { song_id: songId });
     },
     async hostReport(sessionId, epoch, state) {
       return read(await client.rpc('host_report', {

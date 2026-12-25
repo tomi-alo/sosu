@@ -224,3 +224,14 @@ test('Queue in search goes to the Mix that is playing, not the one on screen', a
   await press(screen.getByLabelText('Queue essence song'));
   expect(fake.state.calls).toContain('addSong queue found mix');
 });
+
+test('removing the song her phone is playing does not send the Mix back to its start', async () => {
+  const { fake, at } = await herPhone();
+  await onAux();
+  at.index = 2; // she is on the third song
+  await seconds(3);
+  const [third, fourth] = [at.entries[2].trackId, at.entries[3].title];
+  fake.state.songs = fake.state.songs.filter((song) => song.trackId !== third);
+  await seconds(60); // long enough for her phone to read the Mix again
+  expect(at.entries[at.index + 1].title).toBe(fourth);
+});

@@ -97,9 +97,12 @@ export default function App({ server, player = null, onSignOut }: Props) {
   const byTrack = new Map([...mix.driveSongs, ...songs].map((song) => [song.trackId, song]));
   const mixName = mix.mixes.find((m) => m.id === mix.mixId)?.name ?? 'Car Mix';
   const playingMix = mix.mixes.find((m) => m.id === mix.drive?.mixId)?.name ?? mixName;
+  // a song removed while it plays is still the song playing
+  const seen = useRef(new Map<string, MixSong>());
+  for (const song of byTrack.values()) seen.current.set(song.trackId, song);
   // a playing song may be in the Mix, or only in the queue (from search). Anything else was started in Spotify.
   const nowRow = mix.queue.find((item) => item.trackId === mix.trackId);
-  const known = (mix.trackId ? byTrack.get(mix.trackId) : undefined) ?? nowRow;
+  const known = (mix.trackId ? byTrack.get(mix.trackId) : undefined) ?? nowRow ?? (mix.trackId ? seen.current.get(mix.trackId) : undefined);
   const playing: Song = known
     ? { id: known.trackId, title: known.title, artist: known.artist, mine: orange(known.ownerId) }
     : { id: mix.trackId ?? '', title: mix.trackId ? 'Playing from Spotify' : 'Starting…', artist: '', mine: true };
@@ -256,8 +259,14 @@ export default function App({ server, player = null, onSignOut }: Props) {
   function songMenu(song: MixSong) {
     Haptics.impactAsync();
     ActionSheetIOS.showActionSheetWithOptions(
-      { title: `${song.title} · ${song.artist}`, options: ['Add to queue', 'Add to another Mix', 'Cancel'], cancelButtonIndex: 2 },
+      { title: `${song.title} · ${song.artist}`, options: ['Add to queue', 'Add to another Mix', 'Remove from this Mix', 'Cancel'], destructiveButtonIndex: 2, cancelButtonIndex: 3 },
       (choice) => {
+        if (choice === 2) {
+          return Alert.alert(`Remove ${song.title}?`, 'It leaves this Mix for both of you, and its Spotify copy.', [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Remove', style: 'destructive', onPress: () => mix.removeSong(song) },
+          ]);
+        }
         if (choice === 1) return chooseMix('Add to which Mix?', mix.mixId, (id, name) => mix.addToMix(song, id, name));
         if (choice === 0) addToQueue(song);
       },

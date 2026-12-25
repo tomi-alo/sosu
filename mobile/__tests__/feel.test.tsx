@@ -6,7 +6,8 @@ import { State } from 'react-native-gesture-handler';
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 import { dark } from '../colors';
 import { standInServer } from '../standIn';
-import { openApp, openAppFresh, press, server, startApp, wait } from '../test-utils/helpers';
+import { ServerError } from '../server';
+import { choose, openApp, openAppFresh, press, server, startApp, wait } from '../test-utils/helpers';
 
 afterEach(() => jest.useRealTimers());
 
@@ -116,4 +117,41 @@ test('touching a song or the cover to scroll does not make it bounce', async () 
     expect(Object.assign({}, ...[target.props.style].flat()).transform).toBeUndefined();
     expect(target.props.onPress ?? target.props.onClick).toBeDefined();
   }
+});
+
+// hold a song and choose Remove, then answer the question
+async function removeSong(title: string, answer: 'Remove' | 'Cancel') {
+  await fireEvent(screen.getByTestId(`row-${title}`), 'longPress');
+  await choose('Remove from this Mix');
+  const buttons = jest.mocked(Alert.alert).mock.calls.at(-1)![2]!;
+  await act(async () => buttons.find((b) => b.text === answer)!.onPress?.());
+  await wait(900);
+}
+
+test('removing a song asks first, then takes it out of the Mix', async () => {
+  await openAppFresh();
+  await removeSong('Calm Down', 'Cancel');
+  expect(screen.getByTestId('row-Calm Down')).toBeTruthy();
+  await removeSong('Calm Down', 'Remove');
+  expect(screen.queryByTestId('row-Calm Down')).toBeNull();
+  expect((await server.songs('mix')).map((s) => s.title)).not.toContain('Calm Down');
+});
+
+test('removing the song that is playing keeps its name on the player and leaves the music alone', async () => {
+  await openApp();
+  const title = screen.getByTestId('mini-title').props.children;
+  await removeSong(title, 'Remove');
+  expect(screen.queryByTestId(`row-${title}`)).toBeNull();
+  expect(screen.getByTestId('mini-title').props.children).toBe(title);
+  expect(server.state.calls.filter((c) => /^(pause|next|play)/.test(c))).toEqual([]);
+});
+
+test('a removal that fails says so and keeps the song', async () => {
+  await openAppFresh();
+  server.removeSong = async () => {
+    throw new ServerError('offline', "Couldn't reach sosu. Try again.");
+  };
+  await removeSong('Calm Down', 'Remove');
+  expect(screen.getByTestId('row-Calm Down')).toBeTruthy();
+  expect(Alert.alert).toHaveBeenLastCalledWith("Couldn't reach sosu. Try again.");
 });

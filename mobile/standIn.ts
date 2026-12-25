@@ -56,6 +56,10 @@ export function standInServer(options: Options = {}) {
     async home() {
       return { me, spotifyId: 'tomi', mixId: 'mix' };
     },
+    async removeSong(songId) {
+      log(`remove ${songId}`);
+      state.songs = state.songs.filter((song) => song.id !== songId);
+    },
     async songs(mixId) {
       return [...(mixId === 'mix' ? state.songs : (state.added[mixId] ?? []))];
     },

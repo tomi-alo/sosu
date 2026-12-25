@@ -97,7 +97,7 @@ export async function accessToken(renewEvenIfFresh = false): Promise<string> {
 }
 
 // One call to the Web API. Adding to the queue is never repeated: a lost reply could put a song in twice.
-export async function spotify(method: "GET" | "POST" | "PUT", path: string, body?: unknown): Promise<Reply> {
+export async function spotify(method: "GET" | "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<Reply> {
   const tries = method === "POST" ? 1 : TRIES;
   const call = async (token: string) =>
     send(API + path, {
@@ -120,7 +120,7 @@ export async function spotify(method: "GET" | "POST" | "PUT", path: string, body
 }
 
 // For calls where anything but success is a failure.
-export async function spotifyOk(method: "GET" | "POST" | "PUT", path: string, body?: unknown): Promise<any> {
+export async function spotifyOk(method: "GET" | "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<any> {
   const reply = await spotify(method, path, body);
   if (reply.status >= 300) throw refused();
   return reply.body;

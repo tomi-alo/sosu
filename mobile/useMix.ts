@@ -327,6 +327,15 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
         say(error);
       }
     },
+    async removeSong(song: MixSong) {
+      try {
+        await server.removeSong(song.id);
+        await refresh();
+        await load();
+      } catch (error) {
+        say(error);
+      }
+    },
     async addToMix(song: MixSong, mixId: string, mixName: string) {
       try {
         const added = await server.addToMix(song.id, mixId);

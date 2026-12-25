@@ -56,6 +56,11 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
       mixId = drive.mixId;
       mixedUp = drive.shuffle;
       loadedAt = Date.now();
+      // the song the Mix was up to has been removed: carry on from the one before it, not from the start
+      if (!reorder && anchor && !songs.some((s) => s.trackId === anchor)) {
+        const before = order.slice(0, order.findIndex((s) => s.trackId === anchor)).reverse();
+        anchor = before.find((old) => songs.some((s) => s.id === old.id))?.trackId ?? null;
+      }
       const added = songs.filter((song) => !order.some((old) => old.id === song.id));
       order = reorder ? (mixedUp ? shuffled(songs) : songs) : [...order.filter((old) => songs.some((s) => s.id === old.id)), ...added];
     }

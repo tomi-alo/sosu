@@ -126,6 +126,12 @@ export function musicWorld(fake: Fake) {
         world.made[id].push(...call.body.uris);
         return { status: 201, body: { snapshot_id: "s" } };
       }
+      if (call.method === "DELETE") {
+        if (!world.made[id]) return { status: 404 };
+        const gone = new Set(call.body.items.map((item: { uri: string }) => item.uri));
+        world.made[id] = world.made[id].filter((uri) => !gone.has(uri));
+        return { body: { snapshot_id: "s" } };
+      }
       const tracks = world.mine[id]?.tracks ?? world.made[id]?.map((uri) => ({ uri, id: uri.split(":")[2], type: "track" }));
       if (!tracks) return { status: 404 };
       const offset = Number(call.query.get("offset") ?? 0);

@@ -37,7 +37,7 @@ serve(async (request, body) => {
     return answer(running, true);
   }
 
-  const playable = ok(await db.from("mix_songs").select("id").eq("mix_id", mixId).eq("match_status", "matched").limit(1))!;
+  const playable = ok(await db.from("mix_songs").select("id").eq("mix_id", mixId).eq("match_status", "matched").is("removed_at", null).limit(1))!;
   if (!playable.length) throw new SosuError("empty_mix", "This Mix has no songs to play yet. Import some first.", 409);
 
   // her phone plays the music itself, so there is nothing to start from here
@@ -49,7 +49,7 @@ serve(async (request, body) => {
 
   try {
     // With songs already in the Spotify copy there is something to play, so an import is not waited for.
-    const sent = ok(await db.from("mix_songs").select("id").eq("mix_id", mixId).eq("sync_status", "sent").limit(1))!;
+    const sent = ok(await db.from("mix_songs").select("id").eq("mix_id", mixId).eq("sync_status", "sent").is("removed_at", null).limit(1))!;
     try {
       if (!(await syncPlaylistInTurn(mixId, sent.length ? 1 : 20)) && !sent.length) {
         throw new SosuError("import_running", "An import is still running. Wait a moment.", 409);
@@ -109,7 +109,7 @@ async function takeOver(person: Person, mixId: string, drive: any): Promise<bool
 
 async function playSaved(mixId: string, drive: any, device: { id: string; name: string }) {
   await syncPlaylistInTurn(mixId);
-  const sent = ok(await db.from("mix_songs").select("spotify_track_id").eq("mix_id", mixId).eq("sync_status", "sent").order("position"))!
+  const sent = ok(await db.from("mix_songs").select("spotify_track_id").eq("mix_id", mixId).eq("sync_status", "sent").is("removed_at", null).order("position"))!
     .map((s) => s.spotify_track_id as string);
   const track = drive.current_track_id as string | null;
   const context_uri = `spotify:playlist:${await ensurePlaylist(mixId)}`;
@@ -122,7 +122,7 @@ async function playSaved(mixId: string, drive: any, device: { id: string; name: 
 
 // A shuffled drive starts anywhere in the Mix, not always at its first song.
 async function anySong(mixId: string) {
-  const sent = ok(await db.from("mix_songs").select("spotify_track_id").eq("mix_id", mixId).eq("sync_status", "sent"))!;
+  const sent = ok(await db.from("mix_songs").select("spotify_track_id").eq("mix_id", mixId).eq("sync_status", "sent").is("removed_at", null))!;
   if (!sent.length) return {};
   return { offset: { uri: `spotify:track:${sent[Math.floor(Math.random() * sent.length)].spotify_track_id}` } };
 }

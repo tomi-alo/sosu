@@ -106,7 +106,7 @@ async function run(person: Person, mixId: string, body: any) {
   // Matching is the slow part, so each call does a batch and says how many are left.
   const limit = Math.min(Math.max(Number(body.limit) || 50, 1), 200);
   const waiting = ok(await db.from("mix_songs").select("id, title, artist, duration_ms").eq("mix_id", mixId)
-    .eq("match_status", "pending").order("position").limit(limit))!;
+    .eq("match_status", "pending").is("removed_at", null).order("position").limit(limit))!;
   for (const song of waiting) {
     // Spotify refuses very long searches, and one bad song must not stop the rest.
     const query = encodeURIComponent(`${cleanTitle(song.title)} ${song.artist}`.slice(0, 200));
@@ -123,7 +123,7 @@ async function run(person: Person, mixId: string, body: any) {
 
   // Counted by the database: a plain list stops at 1000 rows.
   const count = async (status: string) => {
-    const reply = await db.from("mix_songs").select("id", { count: "exact", head: true }).eq("mix_id", mixId).eq("match_status", status);
+    const reply = await db.from("mix_songs").select("id", { count: "exact", head: true }).eq("mix_id", mixId).eq("match_status", status).is("removed_at", null);
     ok(reply);
     return reply.count!;
   };
@@ -132,6 +132,6 @@ async function run(person: Person, mixId: string, body: any) {
     added,
     matched: await count("matched"),
     remaining: await count("pending"),
-    unmatched: ok(await db.from("mix_songs").select("title, artist").eq("mix_id", mixId).eq("match_status", "unmatched").order("title"))!,
+    unmatched: ok(await db.from("mix_songs").select("title, artist").eq("mix_id", mixId).eq("match_status", "unmatched").is("removed_at", null).order("title"))!,
   };
 }

@@ -117,7 +117,7 @@ async function forHerPhone(drive: Drive, body: any) {
       if (!item) throw new SosuError("bad_request", "That song is not in the queue.");
       [trackId, itemId] = [item.spotify_track_id, item.id];
     } else if (body.song_id) {
-      const song = ok(await db.from("mix_songs").select("spotify_track_id").eq("id", body.song_id).eq("mix_id", drive.mixId).maybeSingle());
+      const song = ok(await db.from("mix_songs").select("spotify_track_id").eq("id", body.song_id).eq("mix_id", drive.mixId).is("removed_at", null).maybeSingle());
       if (!song) throw new SosuError("bad_request", "That song cannot be played from this Mix.");
       trackId = song.spotify_track_id;
     } else trackId = readTrack(body.track).spotify_track_id;
@@ -216,7 +216,7 @@ async function playNow(drive: Drive, body: any) {
     trackId = found.spotify_track_id;
   } else if (body.song_id) {
     const song = isId(body.song_id) && ok(await db.from("mix_songs").select("spotify_track_id").eq("id", body.song_id)
-      .eq("mix_id", drive.mixId).eq("match_status", "matched").maybeSingle());
+      .eq("mix_id", drive.mixId).eq("match_status", "matched").is("removed_at", null).maybeSingle());
     if (!song) throw new SosuError("bad_request", "That song cannot be played from this Mix.");
     trackId = song.spotify_track_id;
     await syncPlaylistInTurn(drive.mixId); // it has to be in the Spotify copy to start the Mix from it
@@ -257,7 +257,7 @@ async function playNow(drive: Drive, body: any) {
 // A song of the Mix starts the Mix from there. Any other song is followed by the rest of the Mix.
 async function playRequest(drive: Drive, trackId: string) {
   const mix = ok(await db.from("mix_songs").select("spotify_track_id").eq("mix_id", drive.mixId)
-    .eq("match_status", "matched").eq("sync_status", "sent").order("position"))!.map((s) => s.spotify_track_id as string);
+    .eq("match_status", "matched").eq("sync_status", "sent").is("removed_at", null).order("position"))!.map((s) => s.spotify_track_id as string);
   const uri = (id: string) => `spotify:track:${id}`;
   if (mix.includes(trackId)) {
     return { context_uri: `spotify:playlist:${await ensurePlaylist(drive.mixId)}`, offset: { uri: uri(trackId) } };

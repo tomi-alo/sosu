@@ -4,7 +4,7 @@ An iPhone app for two people on different music services (Spotify and Apple Musi
 
 ## Status
 
-In development. The app is connected to its server, and has not been tried on a real drive yet.
+In development. Playing from the Apple Music phone has not been tried on a real iPhone yet.
 
 **Built**
 - Mixes with your real songs: tap one to play it, start a session with "I'm on aux", pause, skip, previous, shuffle, and a queue you can spin, reorder and remove from.
@@ -13,9 +13,6 @@ In development. The app is connected to its server, and has not been tried on a 
 - Importing Spotify playlists and an Apple Music playlist link, and searching to add a song or play it next.
 - A sidebar with Connect Spotify, your photo, names and light, dark or automatic theme.
 - Sign-in with email and password.
-
-**Not built:** jumping within a song, and syncing photos and the description. Playing from the Apple Music phone has only been run against a pretend player.
-
 - Spikes: Spotify login and API calls, reading an Apple Music playlist link, matching songs across the two.
 
 ## Run it
@@ -36,6 +33,8 @@ To install it on an iPhone without your computer, build with EAS and TestFlight 
 cd mobile
 npx eas-cli@latest build --platform ios --profile production --auto-submit
 ```
+
+For your own copy, put your app's App Store Connect ID in `mobile/eas.json`.
 
 To turn on sign-in, copy `mobile/env.example` to `mobile/.env` and fill in your project's publishable key. [Backend guide](docs/BACKEND.md) covers setting up the project and accounts.
 

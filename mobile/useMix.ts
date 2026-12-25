@@ -363,15 +363,20 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
     },
     async queueAdd(song: MixSong) {
       const at = homeRef.current;
-      if (!at) return;
+      if (!at) return false;
       version.current++;
+      let added = false;
       try {
-        await server.queueAdd(mixNow(), song.id);
-        await server.tick().catch(() => {}); // hand it to Spotify now; the timer would otherwise
+        await within(server.queueAdd(mixNow(), song.id));
+        added = true;
       } catch (error) {
-        say(error); // never sent twice: the list is read again below
+        // with no answer it may be there already, so don't invite a second try
+        say((error as ServerError).code === 'offline' ? new Error('It may have been added. Check the queue') : error);
       }
-      await refresh();
+      // hand it to Spotify now rather than waiting for the timer, without making you wait for it too
+      if (added) server.tick().catch(() => {}).then(refresh);
+      else refresh();
+      return added;
     },
     // shown at once, then the server's order replaces it
     async queueChange(next: QueueRow[], change: () => Promise<void>) {

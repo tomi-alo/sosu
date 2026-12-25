@@ -5,8 +5,10 @@ import { File, Paths } from 'expo-file-system';
 import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
 import { StatusBar } from 'expo-status-bar';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { NowPlaying, Pop, Springy } from './Motion';
 import { Sidebar, type Mode } from './Sidebar';
+import { SwipeToQueue } from './SwipeToQueue';
 import { useEffect, useRef, useState } from 'react';
 import { ActionSheetIOS, Alert, Animated, Easing, Image, Modal, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View } from 'react-native';
 import { clock, type QueueSong } from './CircleQueue';
@@ -213,15 +215,26 @@ export default function App({ server, player = null, onSignOut }: Props) {
     Alert.prompt('Name', undefined, (name) => name?.trim() && rename(who, name.trim().slice(0, 16)), 'plain-text', who === 'myName' ? myName : herName);
   }
 
+  const [queuedNote, setQueuedNote] = useState(false);
+  const noteTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(noteTimer.current), []);
+
+  async function addToQueue(song: MixSong) {
+    if (!mix.drive) return Alert.alert('Nobody is on aux yet.');
+    if (!(await mix.queueAdd(song))) return;
+    Haptics.impactAsync();
+    setQueuedNote(true);
+    clearTimeout(noteTimer.current);
+    noteTimer.current = setTimeout(() => setQueuedNote(false), 1800);
+  }
+
   function songMenu(song: MixSong) {
     Haptics.impactAsync();
     ActionSheetIOS.showActionSheetWithOptions(
       { title: `${song.title} · ${song.artist}`, options: ['Add to queue', 'Add to another Mix', 'Cancel'], cancelButtonIndex: 2 },
       (choice) => {
         if (choice === 1) return chooseMix('Add to which Mix?', mix.mixId, (id, name) => mix.addToMix(song, id, name));
-        if (choice !== 0) return;
-        if (mix.drive) mix.queueAdd(song);
-        else Alert.alert('Nobody is on aux yet.');
+        if (choice === 0) addToQueue(song);
       },
     );
   }
@@ -268,6 +281,7 @@ export default function App({ server, player = null, onSignOut }: Props) {
   }
 
   return (
+    <GestureHandlerRootView style={styles.screen}>
     <View testID="screen" style={styles.screen}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         {}
@@ -366,7 +380,8 @@ export default function App({ server, player = null, onSignOut }: Props) {
             const now = !!mix.drive && mix.trackId === song.trackId;
             const warm = orange(song.ownerId);
             return (
-              <Springy key={song.id} testID={`row-${song.title}`} style={styles.row} onPress={() => tapSong(song)} onLongPress={() => songMenu(song)}>
+              <SwipeToQueue key={song.id} id={song.id} colour={isTomi ? colors.me : colors.her} onQueue={() => addToQueue(song)}>
+              <Springy testID={`row-${song.title}`} style={styles.row} onPress={() => tapSong(song)} onLongPress={() => songMenu(song)}>
                 <View style={styles.art}>
                   {covers[song.trackId] && <Image source={{ uri: covers[song.trackId] }} style={styles.coverImage} />}
                   {now && (
@@ -381,6 +396,7 @@ export default function App({ server, player = null, onSignOut }: Props) {
                 </View>
                 <Text accessibilityLabel={`added by ${warm ? orangeName : blueName}`}>{warm ? '🧡' : '🩵'}</Text>
               </Springy>
+              </SwipeToQueue>
             );
           })}
         </View>
@@ -447,6 +463,15 @@ export default function App({ server, player = null, onSignOut }: Props) {
         {mix.drive && <View style={[styles.auxDot, { backgroundColor: orange(mix.drive.hostId) ? colors.me : colors.her }]} />}
         <Text style={styles.auxText}>{auxLabel}</Text>
       </Springy>
+      {/* the note spans the screen's width, so it must not take the touches meant for the songs under it */}
+      <View testID="queued-note" pointerEvents="none" style={styles.notePlace}>
+        <Pop show={queuedNote}>
+          <View style={styles.note} accessibilityLiveRegion="polite">
+            <Ionicons name="checkmark-circle" size={18} color={isTomi ? colors.me : colors.her} />
+            <Text style={styles.body}>Added to the queue</Text>
+          </View>
+        </Pop>
+      </View>
       {asking && <View style={styles.askVeil} />}
       <Pop show={asking} style={styles.askPlace}>
           <View style={styles.ask} accessibilityViewIsModal>
@@ -484,6 +509,7 @@ export default function App({ server, player = null, onSignOut }: Props) {
       />
       <StatusBar style={isLight ? 'dark' : 'light'} />
     </View>
+    </GestureHandlerRootView>
   );
 }
 
@@ -526,6 +552,8 @@ const makeStyles = (colors: typeof dark) =>
     songTitle: { color: colors.text, fontSize: 16 },
     aux: { position: 'absolute', left: 20, right: 20, bottom: 40, height: 56, borderRadius: 16, overflow: 'hidden', backgroundColor: colors.aux, flexDirection: 'row', gap: 10, alignItems: 'center', justifyContent: 'center' },
     auxDot: { width: 10, height: 10, borderRadius: 5 },
+    notePlace: { position: 'absolute', left: 0, right: 0, bottom: 184, alignItems: 'center' },
+    note: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 40, paddingHorizontal: 16, borderRadius: 20, backgroundColor: colors.card },
     askVeil: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: '#00000099' },
     askPlace: { position: 'absolute', left: 12, right: 12, bottom: 24 },
     ask: { padding: 24, borderRadius: 24, backgroundColor: colors.card, gap: 12 },

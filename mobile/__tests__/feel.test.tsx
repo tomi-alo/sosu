@@ -1,0 +1,79 @@
+// Swiping a song right queues it.
+import { screen } from '@testing-library/react-native';
+import { Alert } from 'react-native';
+import { act } from '@testing-library/react-native';
+import { State } from 'react-native-gesture-handler';
+import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
+import { dark } from '../colors';
+import { standInServer } from '../standIn';
+import { openApp, openAppFresh, press, server, startApp, wait } from '../test-utils/helpers';
+
+afterEach(() => jest.useRealTimers());
+
+// a finger dragged this far across "Calm Down" and let go
+async function swipeSong(x: number) {
+  await act(async () => {
+    fireGestureHandler(getByGestureTestId('swipe-s6'), [{ state: State.BEGAN }, { state: State.ACTIVE, translationX: 0 }, { translationX: x }, { state: State.END, translationX: x }]);
+  });
+  await wait(900);
+}
+const strip = () => Object.assign({}, ...[screen.getByTestId('swipe-colour-s6').props.style].flat());
+
+test('swiping a song right queues it, says so, and does not play it', async () => {
+  await openApp();
+  const before = server.state.queue.length;
+  await swipeSong(120);
+  expect(server.state.queue.length).toBe(before + 1);
+  expect(server.state.queue.at(-1)!.title).toBe('Calm Down');
+  expect(screen.getByText('Added to the queue')).toBeTruthy();
+  expect(server.state.calls.filter((c) => c.startsWith('play'))).toEqual([]);
+  await wait(3000);
+  await wait(500);
+  expect(screen.queryByText('Added to the queue')).toBeNull();
+});
+
+test('a small or leftward swipe queues nothing', async () => {
+  await openApp();
+  const before = server.state.queue.length;
+  await swipeSong(40);
+  await swipeSong(-120);
+  expect(server.state.queue.length).toBe(before);
+});
+
+test('swiping with nobody on aux queues nothing and says why', async () => {
+  await openAppFresh();
+  await swipeSong(120);
+  expect(Alert.alert).toHaveBeenCalledWith('Nobody is on aux yet.');
+  expect(server.state.queue).toEqual([]);
+});
+
+test('the swipe is coloured for whoever is queueing', async () => {
+  await openApp();
+  expect(strip().backgroundColor).toBe(dark.me);
+});
+
+test('on her phone the swipe is blue', async () => {
+  await startApp(standInServer({ service: 'apple' }));
+  expect(strip().backgroundColor).toBe(dark.her);
+});
+
+test('it says "added" without waiting for Spotify to be told', async () => {
+  await openApp();
+  jest.spyOn(server, 'tick').mockImplementation(() => new Promise(() => {}));
+  await swipeSong(120);
+  expect(screen.getByText('Added to the queue')).toBeTruthy();
+});
+
+test('no answer to a queue says it may be there, so you do not queue it twice', async () => {
+  await openApp();
+  jest.spyOn(server, 'queueAdd').mockImplementation(() => new Promise(() => {}));
+  await swipeSong(120);
+  await wait(10000);
+  expect(Alert.alert).toHaveBeenCalledWith('It may have been added. Check the queue');
+});
+
+test('the "added" note lets touches through to the songs under it', async () => {
+  await openApp();
+  await swipeSong(120);
+  expect(screen.getByTestId('queued-note', { includeHiddenElements: true }).props.pointerEvents).toBe('none');
+});

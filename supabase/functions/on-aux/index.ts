@@ -1,5 +1,5 @@
 // "I'm on aux": pick Tomi's device, start a drive, play the Mix.
-import { chooseDevice, play, setShuffle } from "../_shared/device.ts";
+import { chooseDevice, forgottenBySpotify, play, setShuffle } from "../_shared/device.ts";
 import { db, ok, type Person, requireMember, requirePerson, serve, SosuError } from "../_shared/http.ts";
 import { ensurePlaylist, songsFrom, syncPlaylistInTurn } from "../_shared/playlist.ts";
 import { forPerson, spotify } from "../_shared/spotify.ts";
@@ -68,6 +68,7 @@ serve(async (request, body) => {
     try {
       const shuffled = body.shuffle === true;
       await play(device.id, { context_uri: `spotify:playlist:${playlist}`, ...(shuffled ? await anySong(mixId) : {}) });
+      await forgottenBySpotify(drive.id); // something queued while it was starting
     } catch (error) {
       ok(await db.from("sessions").update({ ended_at: new Date().toISOString() }).eq("id", drive.id));
       throw error;
@@ -117,6 +118,7 @@ async function playSaved(mixId: string, drive: any, device: { id: string; name: 
   await play(device.id, !track ? { context_uri }
     : sent.includes(track) ? { context_uri, offset: { uri: `spotify:track:${track}` }, ...from }
     : { uris: [track, ...(await songsFrom(mixId, track)).slice(0, 49)].map((id) => `spotify:track:${id}`), ...from });
+  await forgottenBySpotify(drive.id);
   ok(await db.from("sessions").update({ device_id: device.id, device_name: device.name }).eq("id", drive.id));
 }
 
@@ -143,6 +145,5 @@ async function startAgainIfSilent(mixId: string, session: string) {
   const device = await chooseDevice();
   const paused = now.status === 200 && now.body?.item;
   await play(device.id, paused ? undefined : { context_uri: `spotify:playlist:${await ensurePlaylist(mixId)}` });
-  // a new start empties Spotify's own queue, so the song handed to it has to go again
-  if (!paused) ok(await db.from("queue_items").update({ status: "waiting" }).eq("session_id", session).eq("status", "sent"));
+  if (!paused) await forgottenBySpotify(session);
 }

@@ -194,4 +194,4 @@ Change any of them.
 | Two "next" taps within 2 seconds skip once | Both of you may tap |
 | Spotify looks are ignored for 3 seconds after a play | A late, old look must not look like a skip |
 | Two lost replies in a row stop the handoff until a new song starts | An outage must not empty the queue |
-| A song Spotify holds still plays after the song you jumped to | It cannot be taken out of Spotify's queue |
+| Starting another song hands Spotify the queued song again | A new start empties Spotify's queue (seen on a phone, 2026-12-24) |

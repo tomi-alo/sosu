@@ -266,6 +266,25 @@ test("going back from a queued song keeps it, as the next one", async () => {
   assert.equal((await items())[0].status, "waiting");
 });
 
+test("going back keeps the queue in its order", async () => {
+  for (const title of ["Four", "Three", "Two"]) await queued(title);
+  await tick();
+  await skip();
+  assert.equal(now(), uri("Four"));
+  await tick();
+  await does(world.tomi, "previous");
+  const waiting = (await items()).filter((i) => i.status !== "played");
+  assert.deepEqual(waiting.map((i) => i.title), ["Four", "Three", "Two"]);
+});
+
+test("a late start of the session does not leave the held song stuck", async () => {
+  await queued("Three");
+  await tick();
+  await admin.update("sessions", "ended_at=is.null", { device_id: null }); // claimed, never started
+  assert.equal((await invoke("on-aux", world.tomi, { mix_id: world.carMix })).status, 200);
+  assert.equal((await items())[0].status, "waiting");
+});
+
 test("shuffle reaches Spotify and is remembered for both phones", async () => {
   await does(world.her, "shuffle", { on: true });
   assert.equal(music.shuffle, true);

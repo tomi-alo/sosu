@@ -1,6 +1,6 @@
 // Pause, resume, next, previous, shuffle, "play this now" and ending the drive, for either of us.
 // These act wherever the music already is, so a tap never moves it to another device.
-import { chooseDevice, noDevice, play, setShuffle } from "../_shared/device.ts";
+import { forgottenBySpotify, chooseDevice, noDevice, play, setShuffle } from "../_shared/device.ts";
 import { db, ok, type Person, requireMember, requirePerson, serve, SosuError } from "../_shared/http.ts";
 import { ensurePlaylist, syncPlaylistInTurn, songsFrom } from "../_shared/playlist.ts";
 import { forPerson, spotify } from "../_shared/spotify.ts";
@@ -194,6 +194,7 @@ async function previous(drive: Drive) {
     return;
   }
   await play(now.device.id, await playRequest(drive, before.spotify_track_id));
+  await forgottenBySpotify(drive.id); // before the places are worked out below
 
   // The song we are leaving goes back to the front of the queue if it came from there, so it is not lost.
   const left = plays.find((p) => p.id > before.id && p.spotify_track_id === now.item.id)?.queue_item_id;
@@ -205,11 +206,6 @@ async function previous(drive: Drive) {
   }
   ok(await db.from("session_plays").delete().eq("session_id", drive.id).gt("id", before.id));
   await jumpedTo(drive, before.spotify_track_id);
-}
-
-// Starting something new empties Spotify's own queue, so the song handed to it has to go again.
-async function forgottenBySpotify(session: string) {
-  ok(await db.from("queue_items").update({ status: "waiting" }).eq("session_id", session).eq("status", "sent"));
 }
 
 // Written down as already seen, so the timer does not count our own jump as "another song started".
@@ -277,7 +273,13 @@ async function playNow(drive: Drive, body: any) {
   } catch (error) {
     // No answer to "play" may still mean it played. Such a song is never sent again, only shown as unconfirmed.
     const lost = asked && error instanceof SosuError && error.code === "spotify_unreachable";
-    if (item) ok(await db.from("queue_items").update({ status: lost ? "unconfirmed" : item.status }).eq("id", item.id));
+    // It may have played and emptied Spotify's queue, so the held song is in doubt too.
+    if (lost) ok(await db.from("queue_items").update({ status: "unconfirmed" }).eq("session_id", drive.id).eq("status", "sent"));
+    if (item) {
+      const back = await db.from("queue_items").update({ status: lost ? "unconfirmed" : item.status }).eq("id", item.id);
+      // only one song can be held: if the timer has handed over another since, this one waits
+      if (back.error) ok(await db.from("queue_items").update({ status: "waiting" }).eq("id", item.id));
+    }
     throw error;
   }
   await jumpedTo(drive, trackId);

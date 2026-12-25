@@ -1,5 +1,5 @@
 // Which of Tomi's devices plays, and starting it.
-import { SosuError } from "./http.ts";
+import { db, ok, SosuError } from "./http.ts";
 import { spotify, spotifyOk } from "./spotify.ts";
 
 export const noDevice = () =>
@@ -14,6 +14,12 @@ export async function chooseDevice(): Promise<{ id: string; name: string }> {
     devices.find((d: any) => d.is_active); // a computer only if it is the one in use and there is no phone
   if (!device) throw noDevice();
   return device;
+}
+
+// Starting something new empties Spotify's own queue, so after any new start the song handed to it has to
+// go again.
+export async function forgottenBySpotify(session: string) {
+  ok(await db.from("queue_items").update({ status: "waiting" }).eq("session_id", session).eq("status", "sent"));
 }
 
 export const setShuffle = (on: boolean) => spotify("PUT", `/me/player/shuffle?state=${on}`);

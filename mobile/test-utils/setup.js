@@ -7,7 +7,8 @@ jest.mock('react-native-reanimated', () => {
   return {
     __esModule: true,
     default: { View, createAnimatedComponent: (component) => component },
-    useSharedValue: (value) => ({ value }),
+    useSharedValue: (value) => require('react').useRef({ value }).current, // kept between redraws, as on a phone
+    cancelAnimation: () => {},
     isSharedValue: () => false,
     useAnimatedReaction: () => {},
     useEvent: () => () => {},

@@ -3,6 +3,8 @@ import * as Haptics from 'expo-haptics';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Animated, Image, PanResponder, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, ScrollView, usePanGesture } from 'react-native-gesture-handler';
+import Reanimated, { cancelAnimation, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 
 export type QueueSong = { key: string; id: string; title: string; artist: string; mine: boolean; queuedByMe: boolean; locked?: boolean; unconfirmed?: boolean };
 
@@ -42,54 +44,66 @@ export function CircleQueue({ queue, onMove, onRemove, covers, ringSongs, myName
   const song = queue[index];
   const centre = song ?? playing; // never leave the middle blank
 
-  const felt = useRef(0);
-  const turn = useRef(new Animated.Value(0)).current;
   const wheel = useRef<ComponentRef<typeof View>>(null); // used to find where the middle of the circle is on the screen
-  const spin = useRef({ cx: 0, cy: 0, angle: 0, last: 0, time: 0, speed: 0 });
+  // the turning lives on the phone's animation thread, so a busy app cannot make the wheel stutter
+  const angle = useSharedValue(0);
+  const cx = useSharedValue(0);
+  const cy = useSharedValue(0);
+  const last = useSharedValue(0);
+  const time = useSharedValue(0);
+  const speed = useSharedValue(0);
+  const felt = useSharedValue(0);
 
-  const angleAt = (x: number, y: number) => Math.atan2(x - spin.current.cx, spin.current.cy - y);
+  // the app only hears about it when another song reaches the middle
+  const reach = (at: number) => {
+    Haptics.selectionAsync();
+    setNotch(at);
+  };
 
   // the phone decides this one, so it takes the finger before the page can start scrolling
   const circle = usePanGesture({
     testID: 'circle-spin',
-    runOnJS: true,
     minDistance: 0,
     onBegin: (e) => {
-      turn.stopAnimation((value) => (spin.current.angle = value));
-      spin.current.last = angleAt(e.absoluteX, e.absoluteY);
-      spin.current.time = Date.now();
-      spin.current.speed = 0;
+      'worklet';
+      cancelAnimation(angle); // a finger stops the wheel where it is
+      last.value = Math.atan2(e.absoluteX - cx.value, cy.value - e.absoluteY);
+      time.value = Date.now();
+      speed.value = 0;
     },
     onUpdate: (e) => {
-      const now = angleAt(e.absoluteX, e.absoluteY);
-      let change = now - spin.current.last;
+      'worklet';
+      const now = Math.atan2(e.absoluteX - cx.value, cy.value - e.absoluteY);
+      let change = now - last.value;
       if (change > Math.PI) change -= 2 * Math.PI; // crossing the bottom shouldn't count as a full turn back
       if (change < -Math.PI) change += 2 * Math.PI;
-      const time = Date.now();
-      spin.current.speed = change / Math.max(time - spin.current.time, 1);
-      spin.current.angle += change;
-      spin.current.last = now;
-      spin.current.time = time;
-      turn.setValue(spin.current.angle);
-      const reached = Math.round(spin.current.angle / step);
-      if (reached !== felt.current) Haptics.selectionAsync();
-      felt.current = reached;
-      setNotch(reached);
+      speed.value = change / Math.max(Date.now() - time.value, 1);
+      angle.value += change;
+      last.value = now;
+      time.value = Date.now();
+      const reached = Math.round(angle.value / step);
+      if (reached !== felt.value) {
+        felt.value = reached;
+        scheduleOnRN(reach, reached);
+      }
     },
     onFinalize: () => {
-      const throwOn = Date.now() - spin.current.time < 80 ? spin.current.speed * 160 : 0;
-      const target = Math.round((spin.current.angle + throwOn) / step);
-      spin.current.angle = target * step;
-      felt.current = target;
-      setNotch(target);
-      Animated.spring(turn, { toValue: target * step, useNativeDriver: true, speed: 6, bounciness: 3 }).start();
+      'worklet';
+      const throwOn = Date.now() - time.value < 80 ? speed.value * 160 : 0;
+      const target = Math.round((angle.value + throwOn) / step);
+      angle.value = withSpring(target * step, { damping: 18, stiffness: 90 });
+      if (target !== felt.value) {
+        felt.value = target;
+        scheduleOnRN(setNotch, target);
+      }
     },
   });
+  const turned = useAnimatedStyle(() => ({ transform: [{ rotate: `${angle.value}rad` }] }));
 
   // find the middle once the circle is on screen
   const measure = () => wheel.current?.measureInWindow((x, y, width, height) => {
-    spin.current.cx = x + width / 2;
-    spin.current.cy = y + height / 2;
+    cx.value = x + width / 2;
+    cy.value = y + height / 2;
   });
 
   const [drag, setDrag] = useState<{ key: string; to: number } | null>(null);
@@ -110,8 +124,6 @@ export function CircleQueue({ queue, onMove, onRemove, covers, ringSongs, myName
   }, [queue, drag]);
   const slotAt = (y: number) => Math.max(0, Math.min(queue.length - 1, Math.round(y / ROW)));
 
-  const degrees = turn.interpolate({ inputRange: [-Math.PI, Math.PI], outputRange: ['-180deg', '180deg'] });
-
   return (
     <ScrollView testID="queue-scroll" scrollEnabled={!drag} alwaysBounceVertical showsVerticalScrollIndicator={false}>
       <GestureDetector gesture={circle}>
@@ -123,7 +135,7 @@ export function CircleQueue({ queue, onMove, onRemove, covers, ringSongs, myName
         accessibilityLabel="Spin to browse the queue"
         style={{ width: size, height: size, alignSelf: 'center' }}>
             {/* only this layer turns, like a record */}
-            <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ rotate: degrees }] }]}>
+            <Reanimated.View style={[StyleSheet.absoluteFill, turned]}>
               {Array.from({ length: RING }, (_, i) => {
                 const uri = ringSongs.length ? covers[ringSongs[i % ringSongs.length].id] : undefined;
                 const place = {
@@ -139,7 +151,7 @@ export function CircleQueue({ queue, onMove, onRemove, covers, ringSongs, myName
                 };
                 return <View key={i} style={[place, styles.clip]}>{uri && <Image source={{ uri }} style={styles.fill} />}</View>;
               })}
-            </Animated.View>
+            </Reanimated.View>
             <View style={[styles.floating, { width: big, height: big, borderRadius: big / 2, left: (size - big) / 2, top: (size - big) / 2, backgroundColor: colors.card }]}>
               <View style={[styles.clip, styles.fill, { borderRadius: big / 2 }]}>
                 {covers[centre.id] && <Image testID="circle-centre-art" source={{ uri: covers[centre.id] }} style={styles.fill} />}

@@ -11,9 +11,10 @@ import { SwipeToQueue } from './SwipeToQueue';
 import { ShuffleButton } from './ShuffleButton';
 import { Sidebar, type Mode } from './Sidebar';
 import { useEffect, useRef, useState } from 'react';
-import { ActionSheetIOS, Alert, Animated, Easing, Image, Modal, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View } from 'react-native';
+import { ActionSheetIOS, Alert, Animated, Easing, Image, Keyboard, Modal, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View } from 'react-native';
 import { clock, type QueueSong } from './CircleQueue';
 import { Search } from './Search';
+import { FindPage } from './FindPage';
 import type { ApplePlayer } from './modules/apple-player';
 import type { MixSong, Server } from './server';
 import { useAppleHost } from './useAppleHost';
@@ -73,6 +74,22 @@ export default function App({ server, player = null, onSignOut }: Props) {
 
   const songs = mix.songs ?? [];
   const [filter, setFilter] = useState('');
+  const [finding, setFinding] = useState(false);
+  const opened = useRef(new Animated.Value(0)).current;
+  // a timed ease, not a spring: opening the search should feel calm, with no bounce
+  const slide = (to: number, done?: () => void) =>
+    Animated.timing(opened, { toValue: to, duration: 320, easing: Easing.inOut(Easing.cubic), useNativeDriver: true }).start(({ finished }) => finished && done?.());
+  const openSearch = () => {
+    setFinding(true);
+    slide(1);
+  };
+  const closeSearch = () => {
+    Keyboard.dismiss();
+    slide(0, () => {
+      setFinding(false);
+      setFilter('');
+    });
+  };
   const words = filter.trim().toLowerCase();
   const listed = words ? songs.filter((song) => `${song.title}\n${song.artist}`.toLowerCase().includes(words)) : songs;
   const byTrack = new Map([...mix.driveSongs, ...songs].map((song) => [song.trackId, song]));
@@ -134,6 +151,7 @@ export default function App({ server, player = null, onSignOut }: Props) {
   function askToStart(songId?: string) {
     if (!mix.home || mix.starting || !canPlayHere()) return;
     asked.current = songId;
+    Keyboard.dismiss(); // the question sits where the keyboard would be
     setQuestion('start');
     setAsking(true);
   }
@@ -264,6 +282,31 @@ export default function App({ server, player = null, onSignOut }: Props) {
   const colors = isLight ? light : dark;
   const styles = makeStyles(colors);
 
+  // `where` keeps the search page's rows apart from the Mix's own
+  function songRow(song: MixSong, where: '' | 'found-') {
+    const now = !!mix.drive && mix.trackId === song.trackId;
+    const warm = orange(song.ownerId);
+    return (
+      <SwipeToQueue id={where + song.id} colour={isTomi ? colors.me : colors.her} onQueue={() => addToQueue(song)}>
+        <Springy testID={`${where || 'row-'}${song.title}`} style={styles.row} onPress={() => tapSong(song)} onLongPress={() => songMenu(song)}>
+          <View style={styles.art}>
+            {covers[song.trackId] && <Image source={{ uri: covers[song.trackId] }} style={styles.coverImage} />}
+            {now && (
+              <View style={styles.playingVeil}>
+                <NowPlaying paused={!mix.isPlaying} colour={warm ? colors.me : colors.her} />
+              </View>
+            )}
+          </View>
+          <View style={styles.rowWords}>
+            <Text style={[styles.songTitle, now && { color: warm ? colors.meText : colors.herText, fontWeight: '700' }]}>{song.title}</Text>
+            <Text style={styles.soft}>{song.artist}{song.seconds ? ` · ${clock(song.seconds)}` : ''}</Text>
+          </View>
+          <Text accessibilityLabel={`added by ${warm ? orangeName : blueName}`}>{warm ? '🧡' : '🩵'}</Text>
+        </Springy>
+      </SwipeToQueue>
+    );
+  }
+
   async function pickPhoto(key: 'cover' | 'myPhoto', show: (uri: string) => void) {
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
@@ -290,7 +333,12 @@ export default function App({ server, player = null, onSignOut }: Props) {
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         {}
         <View style={styles.header}>
-          <Text style={styles.title}>sosu</Text>
+          <Text style={[styles.title, styles.headerSide]}>sosu</Text>
+          {songs.length > 0 && (
+            <Springy style={styles.toggle} onPress={openSearch} accessibilityLabel="Open search">
+              <Ionicons name="search" size={22} color={colors.text} />
+            </Springy>
+          )}
           <Springy style={styles.avatar} onPress={() => openMenu('menu')} accessibilityLabel="Open menu">
             {myPhoto ? (
               <Image testID="top-photo" source={{ uri: myPhoto }} style={styles.coverImage} />
@@ -375,48 +423,25 @@ export default function App({ server, player = null, onSignOut }: Props) {
           </View>
         )}
 
-        {songs.length > 0 && (
-          <View style={styles.filter}>
-            <Ionicons name="search" size={16} color={colors.soft} />
-            <TextInput style={styles.filterText} value={filter} onChangeText={setFilter} placeholder="Search this Mix" placeholderTextColor={colors.soft} accessibilityLabel="Search this Mix" autoCorrect={false} returnKeyType="search" />
-            {filter !== '' && (
-              <Springy style={styles.toggle} onPress={() => setFilter('')} accessibilityLabel="Clear search">
-                <Ionicons name="close-circle" size={18} color={colors.soft} />
-              </Springy>
-            )}
-          </View>
-        )}
-
         {/* song list; the heart on the right says whose song it is */}
         <View>
-          {listed.map((song, place) => {
-            const now = !!mix.drive && mix.trackId === song.trackId;
-            const warm = orange(song.ownerId);
-            return (
-              <Appear key={song.id} delay={Math.min(place, 8) * 40}>
-              <SwipeToQueue id={song.id} colour={isTomi ? colors.me : colors.her} onQueue={() => addToQueue(song)}>
-              <Springy testID={`row-${song.title}`} style={styles.row} onPress={() => tapSong(song)} onLongPress={() => songMenu(song)}>
-                <View style={styles.art}>
-                  {covers[song.trackId] && <Image source={{ uri: covers[song.trackId] }} style={styles.coverImage} />}
-                  {now && (
-                    <View style={styles.playingVeil}>
-                      <NowPlaying paused={!mix.isPlaying} colour={warm ? colors.me : colors.her} />
-                    </View>
-                  )}
-                </View>
-                <View style={styles.rowWords}>
-                  <Text style={[styles.songTitle, now && { color: warm ? colors.meText : colors.herText, fontWeight: '700' }]}>{song.title}</Text>
-                  <Text style={styles.soft}>{song.artist}{song.seconds ? ` · ${clock(song.seconds)}` : ''}</Text>
-                </View>
-                <Text accessibilityLabel={`added by ${warm ? orangeName : blueName}`}>{warm ? '🧡' : '🩵'}</Text>
-              </Springy>
-              </SwipeToQueue>
-              </Appear>
-            );
-          })}
+          {songs.map((song, place) => (
+            <Appear key={song.id} delay={Math.min(place, 8) * 40}>
+              {songRow(song, '')}
+            </Appear>
+          ))}
         </View>
-        {songs.length > 0 && <Text style={styles.end}>{listed.length ? 'End of playlist' : 'No songs match'}</Text>}
+        {songs.length > 0 && <Text style={styles.end}>End of playlist</Text>}
       </ScrollView>
+
+      {finding && (
+        <FindPage amount={opened} words={filter} onWords={setFilter} onClose={closeSearch} colors={colors}>
+          {listed.map((song) => (
+            <View key={song.id}>{songRow(song, 'found-')}</View>
+          ))}
+          {!listed.length && <Text style={styles.end}>No songs match</Text>}
+        </FindPage>
+      )}
 
       {}
       {mix.drive && (
@@ -534,7 +559,8 @@ const makeStyles = (colors: typeof dark) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: colors.background },
     content: { paddingTop: 64, paddingHorizontal: 20, paddingBottom: 208 }, // room for the clock and the button
-    header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+    header: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    headerSide: { flex: 1 },
     title: { color: colors.text, fontSize: 40, fontWeight: '800', letterSpacing: -1 },
     toggle: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
     avatar: { overflow: 'hidden', width: 44, height: 44, borderRadius: 22, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
@@ -566,8 +592,6 @@ const makeStyles = (colors: typeof dark) =>
     songTitle: { color: colors.text, fontSize: 16 },
     aux: { position: 'absolute', left: 20, right: 20, bottom: 40, height: 56, borderRadius: 16, overflow: 'hidden', backgroundColor: colors.aux, flexDirection: 'row', gap: 10, alignItems: 'center', justifyContent: 'center' },
     auxDot: { width: 10, height: 10, borderRadius: 5 },
-    filter: { height: 44, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 12, backgroundColor: colors.card, paddingLeft: 12, marginBottom: 8 },
-    filterText: { flex: 1, color: colors.text, fontSize: 16, padding: 0 },
     notePlace: { position: 'absolute', left: 0, right: 0, bottom: 184, alignItems: 'center' },
     note: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 40, paddingHorizontal: 16, borderRadius: 20, backgroundColor: colors.card },
     askVeil: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: '#00000099' },

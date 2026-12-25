@@ -71,6 +71,9 @@ export default function App({ server, player = null, onSignOut }: Props) {
   const orange = (id: string | null) => id === mix.home?.spotifyId;
 
   const songs = mix.songs ?? [];
+  const [filter, setFilter] = useState('');
+  const words = filter.trim().toLowerCase();
+  const listed = words ? songs.filter((song) => `${song.title}\n${song.artist}`.toLowerCase().includes(words)) : songs;
   const byTrack = new Map([...mix.driveSongs, ...songs].map((song) => [song.trackId, song]));
   const mixName = mix.mixes.find((m) => m.id === mix.mixId)?.name ?? 'Car Mix';
   const playingMix = mix.mixes.find((m) => m.id === mix.drive?.mixId)?.name ?? mixName;
@@ -374,9 +377,21 @@ export default function App({ server, player = null, onSignOut }: Props) {
           </View>
         )}
 
+        {songs.length > 0 && (
+          <View style={styles.filter}>
+            <Ionicons name="search" size={16} color={colors.soft} />
+            <TextInput style={styles.filterText} value={filter} onChangeText={setFilter} placeholder="Search this Mix" placeholderTextColor={colors.soft} accessibilityLabel="Search this Mix" autoCorrect={false} returnKeyType="search" />
+            {filter !== '' && (
+              <Springy style={styles.toggle} onPress={() => setFilter('')} accessibilityLabel="Clear search">
+                <Ionicons name="close-circle" size={18} color={colors.soft} />
+              </Springy>
+            )}
+          </View>
+        )}
+
         {/* song list; the heart on the right says whose song it is */}
         <View>
-          {songs.map((song, place) => {
+          {listed.map((song, place) => {
             const now = !!mix.drive && mix.trackId === song.trackId;
             const warm = orange(song.ownerId);
             return (
@@ -402,7 +417,7 @@ export default function App({ server, player = null, onSignOut }: Props) {
             );
           })}
         </View>
-        {songs.length > 0 && <Text style={styles.end}>End of playlist</Text>}
+        {songs.length > 0 && <Text style={styles.end}>{listed.length ? 'End of playlist' : 'No songs match'}</Text>}
       </ScrollView>
 
       {}
@@ -554,6 +569,8 @@ const makeStyles = (colors: typeof dark) =>
     songTitle: { color: colors.text, fontSize: 16 },
     aux: { position: 'absolute', left: 20, right: 20, bottom: 40, height: 56, borderRadius: 16, overflow: 'hidden', backgroundColor: colors.aux, flexDirection: 'row', gap: 10, alignItems: 'center', justifyContent: 'center' },
     auxDot: { width: 10, height: 10, borderRadius: 5 },
+    filter: { height: 44, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 12, backgroundColor: colors.card, paddingLeft: 12, marginBottom: 8 },
+    filterText: { flex: 1, color: colors.text, fontSize: 16, padding: 0 },
     notePlace: { position: 'absolute', left: 0, right: 0, bottom: 184, alignItems: 'center' },
     note: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 40, paddingHorizontal: 16, borderRadius: 20, backgroundColor: colors.card },
     askVeil: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: '#00000099' },

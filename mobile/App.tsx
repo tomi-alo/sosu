@@ -8,6 +8,7 @@ import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { Appear, Loading, NowPlaying, Pop, Springy } from './Motion';
 import { SwipeToQueue } from './SwipeToQueue';
+import { ShuffleButton } from './ShuffleButton';
 import { Sidebar, type Mode } from './Sidebar';
 import { useEffect, useRef, useState } from 'react';
 import { ActionSheetIOS, Alert, Animated, Easing, Image, Modal, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View } from 'react-native';
@@ -347,10 +348,7 @@ export default function App({ server, player = null, onSignOut }: Props) {
             <Text style={styles.addText}>Add</Text>
           </Springy>
           <View style={styles.playSide}>
-          <Springy style={styles.toggle} onPress={() => { Haptics.selectionAsync(); mix.toggleShuffle(); }} accessibilityLabel={mix.shuffle ? 'Turn shuffle off' : 'Turn shuffle on'}>
-            <Ionicons name="shuffle" size={26} color={mix.shuffle ? colors.text : colors.soft} />
-            {mix.shuffle && <View testID="shuffle-dot" style={[styles.lit, { backgroundColor: isTomi ? colors.me : colors.her }]} />}
-          </Springy>
+          <ShuffleButton on={mix.shuffle} colours={[colors.meText, colors.herText]} off={colors.soft} style={styles.toggle} onPress={mix.toggleShuffle} />
           <Springy style={styles.playButton} onPress={playMix} accessibilityLabel={mix.isPlaying ? `Pause ${mixName}` : `Play ${mixName}`}>
             <Ionicons name={mix.isPlaying ? 'pause' : 'play'} size={22} color={colors.onAux} style={!mix.isPlaying && styles.nudge} />
           </Springy>
@@ -559,7 +557,6 @@ const makeStyles = (colors: typeof dark) =>
     playRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 16, marginTop: 8, marginBottom: 16 },
     nudge: { marginLeft: 3 },
     playSide: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-    lit: { position: 'absolute', bottom: 4, width: 4, height: 4, borderRadius: 2 },
     playButton: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.aux, alignItems: 'center', justifyContent: 'center' },
     end: { color: colors.soft, fontSize: 13, textAlign: 'center', paddingVertical: 16 },
     row: { flexDirection: 'row', alignItems: 'center', gap: 12, height: 64 },

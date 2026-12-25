@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Animated, Image, PanResponder, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, ScrollView, usePanGesture } from 'react-native-gesture-handler';
 import Reanimated, { cancelAnimation, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
@@ -44,11 +44,8 @@ export function CircleQueue({ queue, onMove, onRemove, covers, ringSongs, myName
   const song = queue[index];
   const centre = song ?? playing; // never leave the middle blank
 
-  const wheel = useRef<ComponentRef<typeof View>>(null); // used to find where the middle of the circle is on the screen
   // the turning lives on the phone's animation thread, so a busy app cannot make the wheel stutter
   const angle = useSharedValue(0);
-  const cx = useSharedValue(0);
-  const cy = useSharedValue(0);
   const last = useSharedValue(0);
   const time = useSharedValue(0);
   const speed = useSharedValue(0);
@@ -67,17 +64,17 @@ export function CircleQueue({ queue, onMove, onRemove, covers, ringSongs, myName
     onBegin: (e) => {
       'worklet';
       cancelAnimation(angle); // a finger stops the wheel where it is
-      last.value = Math.atan2(e.absoluteX - cx.value, cy.value - e.absoluteY);
+      last.value = Math.atan2(e.x - size / 2, size / 2 - e.y); // measured inside the wheel, wherever the page has moved it
       time.value = Date.now();
       speed.value = 0;
     },
     onUpdate: (e) => {
       'worklet';
-      const now = Math.atan2(e.absoluteX - cx.value, cy.value - e.absoluteY);
+      const now = Math.atan2(e.x - size / 2, size / 2 - e.y);
       let change = now - last.value;
       if (change > Math.PI) change -= 2 * Math.PI; // crossing the bottom shouldn't count as a full turn back
       if (change < -Math.PI) change += 2 * Math.PI;
-      speed.value = change / Math.max(Date.now() - time.value, 1);
+      speed.value = change / Math.max(Date.now() - time.value, 8); // two reports in the same instant are not a throw
       angle.value += change;
       last.value = now;
       time.value = Date.now();
@@ -100,12 +97,6 @@ export function CircleQueue({ queue, onMove, onRemove, covers, ringSongs, myName
   });
   const turned = useAnimatedStyle(() => ({ transform: [{ rotate: `${angle.value}rad` }] }));
 
-  // find the middle once the circle is on screen
-  const measure = () => wheel.current?.measureInWindow((x, y, width, height) => {
-    cx.value = x + width / 2;
-    cy.value = y + height / 2;
-  });
-
   const [drag, setDrag] = useState<{ key: string; to: number } | null>(null);
   // the order as it would be if you let go now
   function preview(key: string, to: number) {
@@ -127,11 +118,7 @@ export function CircleQueue({ queue, onMove, onRemove, covers, ringSongs, myName
   return (
     <ScrollView testID="queue-scroll" scrollEnabled={!drag} alwaysBounceVertical showsVerticalScrollIndicator={false}>
       <GestureDetector gesture={circle}>
-      <View>
       <View
-        ref={wheel}
-        onLayout={measure}
-        onTouchStart={measure}
         accessibilityLabel="Spin to browse the queue"
         style={{ width: size, height: size, alignSelf: 'center' }}>
             {/* only this layer turns, like a record */}
@@ -160,7 +147,6 @@ export function CircleQueue({ queue, onMove, onRemove, covers, ringSongs, myName
               {song && <View pointerEvents="none" style={[styles.marker, { borderRadius: big / 2 + 7, borderColor: song.mine ? colors.me : colors.her }]} />}
             </View>
           </View>
-      </View>
       </GestureDetector>
 
       {}

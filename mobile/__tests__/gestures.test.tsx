@@ -84,8 +84,10 @@ test('spinning the circle shows later songs and does not close anything', async 
   expect(screen.getByTestId('circle-place').props.children).toBe('Next');
   // one notch clockwise: from the top of the circle to the next cover
   const step = (2 * Math.PI) / 20;
-  const top = { absoluteX: 0, absoluteY: -100 };
-  const next = { absoluteX: 100 * Math.sin(step), absoluteY: -100 * Math.cos(step) };
+  // where the finger is inside the wheel; the test screen is 750 by 1334
+  const middle = Math.min(750 - 96, 1334 * 0.32) / 2;
+  const top = { x: middle, y: middle - 100 };
+  const next = { x: middle + 100 * Math.sin(step), y: middle - 100 * Math.cos(step) };
   await act(async () => {
     fireGestureHandler(getByGestureTestId('circle-spin'), [
       { state: State.BEGAN, ...top },

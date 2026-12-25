@@ -1,6 +1,6 @@
-// Pause, resume, next, "play this now" and ending the drive, for either of us while a drive is on.
+// Pause, resume, next, previous, shuffle, "play this now" and ending the drive, for either of us.
 // These act wherever the music already is, so a tap never moves it to another device.
-import { chooseDevice, noDevice, play } from "../_shared/device.ts";
+import { chooseDevice, noDevice, play, setShuffle } from "../_shared/device.ts";
 import { db, ok, requireMember, requirePerson, serve, SosuError } from "../_shared/http.ts";
 import { ensurePlaylist, syncPlaylistInTurn } from "../_shared/playlist.ts";
 import { forPerson, spotify } from "../_shared/spotify.ts";
@@ -10,12 +10,14 @@ import { readTrack } from "../_shared/track.ts";
 // Spotify can take a moment to report a change. Looks started before this has passed are ignored.
 const SETTLE_MS = 3000;
 
+const RESTART_AFTER_MS = 3000; // further in than this, "previous" starts the song again
+
 type Drive = { id: string; mixId: string; currentTrack: string | null };
 
 serve(async (request, body) => {
   const person = await requirePerson(request);
   const mixId = await requireMember(person, body.mix_id);
-  if (!["pause", "resume", "next", "play", "end"].includes(body.action)) throw new SosuError("bad_request", "Do what?");
+  if (!["pause", "resume", "next", "previous", "shuffle", "play", "end"].includes(body.action)) throw new SosuError("bad_request", "Do what?");
 
   // "End" looks before stale drives are closed: one the timer never closed may still be playing.
   if (body.action !== "end") ok(await db.rpc("end_idle_sessions"));
@@ -35,9 +37,11 @@ serve(async (request, body) => {
     if (body.action === "pause") await pause();
     else if (body.action === "resume") await resume(mixId);
     else if (body.action === "next") await next(drive);
+    else if (body.action === "previous") await previous(drive);
+    else if (body.action === "shuffle") await shuffle(drive, body.on);
     else await playNow(drive, body);
     // "End" may have been tapped while this was on its way to Spotify.
-    if (body.action !== "pause" && ok(await db.from("sessions").select("ended_at").eq("id", drive.id).single())!.ended_at) {
+    if (!["pause", "shuffle"].includes(body.action) && ok(await db.from("sessions").select("ended_at").eq("id", drive.id).single())!.ended_at) {
       await pause();
       throw new SosuError("drive_ended", "The session was ended.", 409);
     }
@@ -97,6 +101,50 @@ async function next(drive: Drive) {
   throw reply.status === 404 ? noDevice() : refused();
 }
 
+async function shuffle(drive: Drive, on: unknown) {
+  if (typeof on !== "boolean") throw new SosuError("bad_request", "Shuffle on or off?");
+  const reply = await setShuffle(on);
+  if (reply.status >= 300) throw reply.status === 404 ? noDevice() : refused();
+  ok(await db.from("sessions").update({ shuffle: on }).eq("id", drive.id));
+}
+
+// sosu's own history, not Spotify's "previous", which knows nothing about the queue.
+async function previous(drive: Drive) {
+  const now = await nowPlaying();
+  if (!now?.item) throw noDevice();
+  const plays = ok(await db.from("session_plays").select("id, spotify_track_id, queue_item_id").eq("session_id", drive.id)
+    .order("id", { ascending: false }).limit(50))!;
+  const before = plays.find((p) => p.spotify_track_id !== now.item.id);
+  if (!before || now.progress_ms > RESTART_AFTER_MS) {
+    const reply = await spotify("PUT", "/me/player/seek?position_ms=0");
+    if (reply.status >= 300) throw reply.status === 404 ? noDevice() : refused();
+    ok(await db.from("sessions").update({ progress_ms: 0 }).eq("id", drive.id));
+    return;
+  }
+  await play(now.device.id, await playRequest(drive, before.spotify_track_id));
+
+  // The song we are leaving goes back to the front of the queue if it came from there, so it is not lost.
+  const left = plays.find((p) => p.id > before.id && p.spotify_track_id === now.item.id)?.queue_item_id;
+  if (left) {
+    const first = ok(await db.from("queue_items").select("position").eq("session_id", drive.id).eq("status", "waiting")
+      .order("position").limit(1))![0]?.position;
+    ok(await db.from("queue_items").update({ status: "waiting", ...(first === undefined ? {} : { position: first - 1 }) })
+      .eq("id", left).eq("status", "played"));
+  }
+  ok(await db.from("session_plays").delete().eq("session_id", drive.id).gt("id", before.id));
+  await jumpedTo(drive, before.spotify_track_id);
+}
+
+// Written down as already seen, so the timer does not count our own jump as "another song started".
+async function jumpedTo(drive: Drive, trackId: string) {
+  ok(await db.from("sessions").update({
+    current_track_id: trackId,
+    progress_ms: 0,
+    is_playing: true,
+    looked_at: new Date(Date.now() + SETTLE_MS).toISOString(),
+  }).eq("id", drive.id));
+}
+
 async function playNow(drive: Drive, body: any) {
   if ([body.item_id, body.song_id, body.track].filter(Boolean).length !== 1) {
     throw new SosuError("bad_request", "Play which song?");
@@ -150,13 +198,7 @@ async function playNow(drive: Drive, body: any) {
     if (item) ok(await db.from("queue_items").update({ status: lost ? "unconfirmed" : "waiting" }).eq("id", item.id));
     throw error;
   }
-  // Written down as already seen, so the timer does not count our own jump as "another song started".
-  ok(await db.from("sessions").update({
-    current_track_id: trackId,
-    progress_ms: 0,
-    is_playing: true,
-    looked_at: new Date(Date.now() + SETTLE_MS).toISOString(),
-  }).eq("id", drive.id));
+  await jumpedTo(drive, trackId);
 }
 
 // A song of the Mix starts the Mix from there. Any other song is followed by the rest of the Mix.

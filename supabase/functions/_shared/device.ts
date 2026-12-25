@@ -16,6 +16,8 @@ export async function chooseDevice(): Promise<{ id: string; name: string }> {
   return device;
 }
 
+export const setShuffle = (on: boolean) => spotify("PUT", `/me/player/shuffle?state=${on}`);
+
 // No body means "carry on from where you paused".
 export async function play(deviceId: string, what?: object) {
   const start = () => spotify("PUT", `/me/player/play?device_id=${encodeURIComponent(deviceId)}`, what);

@@ -28,6 +28,7 @@ export function musicWorld(fake: Fake) {
     player: null as null | Player, // null: Spotify is closed or idle
     queue: [] as string[], // Spotify's own queue, which nobody can edit
     context: [] as string[], // what plays after that: the rest of the playlist
+    shuffle: false,
     // The current song ends (or is skipped): Spotify's queue goes first.
     nextSong(uri = world.queue.shift()) {
       world.player!.item = { id: uri!.split(":")[2], uri: uri!, type: "track" };
@@ -42,6 +43,7 @@ export function musicWorld(fake: Fake) {
       world.player = null;
       world.queue = [];
       world.context = [];
+      world.shuffle = false;
     },
   };
 
@@ -70,7 +72,7 @@ export function musicWorld(fake: Fake) {
     if (path === "/me/player/devices") return { body: { devices: world.devices } };
     if (path === "/me/player" && call.method === "PUT") return { status: 204 }; // hand the player to a device
     if (path === "/me/player" && call.method === "GET") {
-      return world.player ? { body: world.player } : { status: 204 };
+      return world.player ? { body: { ...world.player, shuffle_state: world.shuffle } } : { status: 204 };
     }
     if (path === "/me/player/play") {
       const named = call.query.get("device_id");
@@ -87,6 +89,16 @@ export function musicWorld(fake: Fake) {
       world.context = list.slice(at + 1);
       const uri = list[at] ?? "spotify:track:none";
       world.player = { is_playing: true, device, progress_ms: 0, item: { id: uri.split(":")[2], uri, type: "track" } };
+      return { status: 204 };
+    }
+    if (path === "/me/player/shuffle") {
+      if (!world.player) return { status: 404 };
+      world.shuffle = call.query.get("state") === "true";
+      return { status: 204 };
+    }
+    if (path === "/me/player/seek") {
+      if (!world.player) return { status: 404 };
+      world.player.progress_ms = Number(call.query.get("position_ms"));
       return { status: 204 };
     }
     if (path === "/me/player/pause") {

@@ -1,5 +1,5 @@
 // "I'm on aux": pick Tomi's device, start a drive, play the Mix.
-import { chooseDevice, play } from "../_shared/device.ts";
+import { chooseDevice, play, setShuffle } from "../_shared/device.ts";
 import { db, ok, requireMember, requirePerson, serve, SosuError } from "../_shared/http.ts";
 import { ensurePlaylist, syncPlaylistInTurn } from "../_shared/playlist.ts";
 import { forPerson, spotify } from "../_shared/spotify.ts";
@@ -47,11 +47,13 @@ serve(async (request, body) => {
     }));
     if (!drive.created) return answer(drive, true);
     try {
-      await play(device.id, { context_uri: `spotify:playlist:${playlist}` });
+      const shuffled = body.shuffle === true;
+      await play(device.id, { context_uri: `spotify:playlist:${playlist}`, ...(shuffled ? await anySong(mixId) : {}) });
     } catch (error) {
       ok(await db.from("sessions").update({ ended_at: new Date().toISOString() }).eq("id", drive.id));
       throw error;
     }
+    await startShuffle(drive.id, body.shuffle === true);
     // "End" may have been tapped while Spotify was still starting.
     if (ok(await db.from("sessions").select("ended_at").eq("id", drive.id).single())!.ended_at) {
       await spotify("PUT", "/me/player/pause");
@@ -62,6 +64,22 @@ serve(async (request, body) => {
     throw forPerson(error, person);
   }
 });
+
+// A shuffled drive starts anywhere in the Mix, not always at its first song.
+async function anySong(mixId: string) {
+  const sent = ok(await db.from("mix_songs").select("spotify_track_id").eq("mix_id", mixId).eq("sync_status", "sent"))!;
+  if (!sent.length) return {};
+  return { offset: { uri: `spotify:track:${sent[Math.floor(Math.random() * sent.length)].spotify_track_id}` } };
+}
+
+// Always sent, on or off, so Spotify's own leftover setting never decides the order. Never worth stopping the music.
+async function startShuffle(session: string, on: boolean) {
+  try {
+    if ((await setShuffle(on)).status < 300) ok(await db.from("sessions").update({ shuffle: on }).eq("id", session));
+  } catch {
+    // the next look at Spotify reports what it really is
+  }
+}
 
 // Tapping "I'm on aux" during a drive: if the music stopped, bring it back.
 async function startAgainIfSilent(mixId: string) {

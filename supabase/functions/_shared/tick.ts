@@ -19,6 +19,10 @@ export async function tick() {
         p_device_name: playback?.device?.name ?? null,
         p_looked_at: lookedAt,
       }));
+      // someone may have flipped it inside Spotify
+      if (typeof playback?.shuffle_state === "boolean") {
+        ok(await db.from("sessions").update({ shuffle: playback.shuffle_state }).eq("id", drive.id));
+      }
       if (playback) await handOff(drive.id, playback.device?.id);
     }
   } catch (error) {

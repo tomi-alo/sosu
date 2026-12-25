@@ -201,3 +201,58 @@ test("a stranger cannot end a drive or stop the music", async () => {
   assert.equal(music.player!.is_playing, true);
   assert.equal((await ongoing()).length, 1);
 });
+
+const SEEK = "PUT /spotify/me/player/seek";
+// Skip, and let the timer see where that landed.
+const skip = async () => {
+  await admin.update("sessions", "ended_at=is.null", { skipped_at: null });
+  await does(world.tomi, "next");
+  await tick();
+};
+
+test("previous goes back a song, and again goes back further", async () => {
+  await skip();
+  await skip();
+  assert.equal(now(), uri("Three"));
+  await does(world.her, "previous");
+  assert.equal(now(), uri("Two"));
+  await settle();
+  await tick();
+  await does(world.her, "previous");
+  assert.equal(now(), uri("One"), "it does not bounce back to Three");
+});
+
+test("previous well into a song starts it again", async () => {
+  await skip();
+  music.player!.progress_ms = 30_000;
+  await does(world.tomi, "previous");
+  assert.equal(now(), uri("Two"));
+  assert.equal(music.player!.progress_ms, 0);
+  assert.equal(fake.to(SEEK).length, 1);
+});
+
+test("previous with nothing before it starts the song again", async () => {
+  await does(world.tomi, "previous");
+  assert.equal(now(), uri("One"));
+  assert.equal(fake.to(SEEK).length, 1);
+});
+
+test("going back from a queued song keeps it, as the next one", async () => {
+  await queued("Four");
+  await tick();
+  await skip();
+  assert.equal(now(), uri("Four"));
+  assert.equal((await items())[0].status, "played");
+  await does(world.tomi, "previous");
+  assert.equal(now(), uri("One"));
+  assert.equal((await items())[0].status, "waiting");
+});
+
+test("shuffle reaches Spotify and is remembered for both phones", async () => {
+  await does(world.her, "shuffle", { on: true });
+  assert.equal(music.shuffle, true);
+  assert.equal((await admin.select("sessions", "ended_at=is.null"))[0].shuffle, true);
+  music.shuffle = false; // turned off inside Spotify
+  await tick();
+  assert.equal((await admin.select("sessions", "ended_at=is.null"))[0].shuffle, false);
+});

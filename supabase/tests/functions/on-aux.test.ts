@@ -243,3 +243,23 @@ for (const [name, devices, chosen] of [
     assert.equal(fake.to(PLAY)[0].query.get("device_id"), chosen);
   });
 }
+
+const SHUFFLE = "PUT /spotify/me/player/shuffle";
+test("a drive starts in order even if Spotify was left on shuffle", async () => {
+  music.shuffle = true;
+  assert.equal((await onAux()).status, 200);
+  assert.equal(music.shuffle, false);
+});
+
+test("asked to shuffle, the drive starts shuffled", async () => {
+  assert.equal((await invoke("on-aux", world.tomi, { mix_id: world.carMix, shuffle: true })).status, 200);
+  assert.equal(music.shuffle, true);
+  assert.equal((await active())[0].shuffle, true);
+  assert.ok(fake.to(PLAY)[0].body.offset.uri, "from a song picked at random");
+});
+
+test("Spotify refusing shuffle does not stop the music", async () => {
+  fake.on(SHUFFLE, { status: 500 });
+  assert.equal((await onAux()).status, 200);
+  assert.equal((await active()).length, 1);
+});

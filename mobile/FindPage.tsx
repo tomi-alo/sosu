@@ -1,6 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
 import type { ReactNode } from 'react';
-import { Animated, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Animated, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
+import Reanimated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import type { dark } from './colors';
 import { Springy } from './Motion';
 
@@ -9,8 +12,29 @@ type Props = { amount: Animated.Value; words: string; onWords: (words: string) =
 // Searching the Mix gets a page of its own: a field, and nothing under it but songs.
 export function FindPage({ amount, words, onWords, onClose, colors, children }: Props) {
   const rise = amount.interpolate({ inputRange: [0, 1], outputRange: [32, 0] });
+  // drag the top of the page down to leave, as on the queue. Lower down belongs to scrolling
+  const height = useWindowDimensions().height;
+  const pull = useSharedValue(0);
+  const swipe = usePanGesture({
+    testID: 'search-swipe',
+    activeOffsetY: 12,
+    onUpdate: (e) => {
+      'worklet';
+      pull.value = Math.max(e.translationY, 0);
+    },
+    onDeactivate: (e) => {
+      'worklet';
+      const out = !e.canceled && (e.translationY > 120 || e.velocityY > 800);
+      const land = { damping: 32, stiffness: 260, overshootClamping: true, velocity: e.velocityY };
+      if (out) pull.value = withSpring(height, land, () => scheduleOnRN(onClose));
+      else pull.value = withSpring(0, land);
+    },
+  });
+  const pulled = useAnimatedStyle(() => ({ transform: [{ translateY: pull.value }] }));
   return (
-    <Animated.View style={[styles.page, { backgroundColor: colors.background, opacity: amount, transform: [{ translateY: rise }] }]}>
+    <Reanimated.View style={[styles.page, pulled]}>
+    <Animated.View style={[styles.fill, { backgroundColor: colors.background, opacity: amount, transform: [{ translateY: rise }] }]}>
+      <GestureDetector gesture={swipe}>
       <View style={styles.top}>
         <View style={[styles.field, { backgroundColor: colors.card }]}>
           <Ionicons name="search" size={16} color={colors.soft} />
@@ -25,16 +49,19 @@ export function FindPage({ amount, words, onWords, onClose, colors, children }: 
           <Ionicons name="close" size={24} color={colors.text} />
         </Springy>
       </View>
+      </GestureDetector>
       {/* the keyboard goes as soon as you scroll, and tapping the field brings it back */}
       <ScrollView testID="found-list" contentContainerStyle={styles.list} keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
         {children}
       </ScrollView>
     </Animated.View>
+    </Reanimated.View>
   );
 }
 
 const styles = StyleSheet.create({
   page: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
+  fill: { flex: 1 },
   top: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingTop: 64, paddingLeft: 20, paddingRight: 12, paddingBottom: 8 },
   field: { flex: 1, height: 44, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 22, paddingLeft: 16 },
   text: { flex: 1, fontSize: 16, padding: 0 },

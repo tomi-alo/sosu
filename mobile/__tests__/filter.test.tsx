@@ -1,6 +1,8 @@
 // The search icon at the top opens a page of just the songs, which narrows to what you type, by title or artist.
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import { Keyboard } from 'react-native';
+import { State } from 'react-native-gesture-handler';
+import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 import { standInServer } from '../standIn';
 import { choose, openApp, openAppFresh, press, reopenApp, server, startApp, wait } from '../test-utils/helpers';
 
@@ -109,4 +111,20 @@ test('queueing from the results puts the keyboard away, so you see that it worke
   await choose('Add to queue');
   await wait(900);
   expect(dismiss).toHaveBeenCalled();
+});
+
+// a finger dragging the top of the search page down and letting go
+async function pullDown(y: number) {
+  await act(async () => {
+    fireGestureHandler(getByGestureTestId('search-swipe'), [{ state: State.BEGAN }, { state: State.ACTIVE, translationY: 0 }, { translationY: y }, { state: State.END, translationY: y, velocityY: 0 }]);
+  });
+  await wait(900);
+}
+
+test('pulling the top of the page down closes search, and a small pull does not', async () => {
+  await open();
+  await pullDown(40);
+  expect(screen.getByLabelText('Search this Mix')).toBeTruthy();
+  await pullDown(200);
+  expect(screen.queryByLabelText('Search this Mix')).toBeNull();
 });

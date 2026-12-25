@@ -214,6 +214,7 @@ function Row(props: RowProps) {
       onStartShouldSetPanResponder: () => true, // the ≡ handle takes the touch
       onPanResponderTerminationRequest: () => false, // and keeps it, so the list doesn't scroll instead
       onPanResponderGrant: () => {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
         start.current = latest.current.index * ROW;
         latest.current.onMove(start.current);
       },
@@ -221,7 +222,10 @@ function Row(props: RowProps) {
         y.setValue(start.current + g.dy);
         latest.current.onMove(start.current + g.dy);
       },
-      onPanResponderRelease: (_, g) => latest.current.onDrop(start.current + g.dy),
+      onPanResponderRelease: (_, g) => {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        latest.current.onDrop(start.current + g.dy);
+      },
       onPanResponderTerminate: (_, g) => latest.current.onDrop(start.current + g.dy),
     }),
   ).current;

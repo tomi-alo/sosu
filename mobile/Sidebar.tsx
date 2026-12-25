@@ -1,6 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Animated, Easing, Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler';
+import { scheduleOnRN } from 'react-native-worklets';
 import { SpotifyCard } from './ConnectSpotify';
 import { Appear, Springy } from './Motion';
 import { Playlists, type Importing } from './Playlists';
@@ -27,12 +29,28 @@ type Props = {
 };
 
 const WIDTH = 312;
+const AWAY = 80; // how far right counts as "take me back"
+
+// a rightward swipe, and nothing else: up and down still scrolls
+function useSwipeBack(testID: string, back: () => void) {
+  return usePanGesture({
+    testID,
+    activeOffsetX: 20,
+    failOffsetY: [-12, 12],
+    onDeactivate: (e) => {
+      'worklet';
+      if (!e.canceled && e.translationX >= AWAY) scheduleOnRN(back);
+    },
+  });
+}
 
 export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, onPhoto, mode, onMode, colors, veil, onSignOut, startPage, importing }: Props) {
   const [page, setPage] = useState<'menu' | 'lists'>('menu');
   const slide = useRef(new Animated.Value(WIDTH)).current;
   const [explaining, setExplaining] = useState(false); // why the service can't be switched
   const styles = makeStyles(colors);
+  const shut = useSwipeBack('menu-swipe', onClose);
+  const toMenu = useSwipeBack('lists-swipe', () => setPage('menu'));
 
   useEffect(() => {
     if (!visible) return;
@@ -46,7 +64,10 @@ export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, 
 
   return (
     <Modal visible={visible} animationType="fade" transparent onRequestClose={onClose}>
+      {/* a Modal is its own window, so gestures need their own root inside it */}
+      <GestureHandlerRootView style={styles.fill}>
       {page === 'menu' ? (
+        <GestureDetector gesture={shut}>
         <View style={styles.fill}>
           <Pressable style={styles.dim} onPress={onClose} accessibilityLabel="Close menu" />
           <Animated.View style={[styles.panel, { transform: [{ translateX: slide }] }]}>
@@ -100,7 +121,10 @@ export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, 
             </View>
           </Animated.View>
         </View>
+        </GestureDetector>
       ) : (
+        <GestureDetector gesture={toMenu}>
+        <View style={styles.fill}>
         <Appear from="right" style={styles.page}>
         <ScrollView contentContainerStyle={styles.pageContent} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
           <Springy style={styles.back} onPress={() => setPage('menu')} accessibilityLabel="Back">
@@ -112,7 +136,10 @@ export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, 
           <Playlists {...importing} colors={colors} />
         </ScrollView>
         </Appear>
+        </View>
+        </GestureDetector>
       )}
+      </GestureHandlerRootView>
       {/* the menu is its own window, above the page, so it needs its own copy of the fade */}
       <Animated.View testID="theme-veil" pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: veil.colour, opacity: veil.opacity }]} />
     </Modal>

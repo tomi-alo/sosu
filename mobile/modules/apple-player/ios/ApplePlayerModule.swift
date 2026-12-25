@@ -10,9 +10,14 @@ struct Wanted: Record {
   @Field var artist: String = ""
 }
 
+struct PlayerState: Record {
+  @Field var trackId: String?
+  @Field var playing: Bool = false
+  @Field var progressMs: Int = 0
+}
+
 public class ApplePlayerModule: Module {
-  private var found: [String: Song] = [:]        // trackId -> Apple song
-  private var names: [MusicItemID: String] = [:] // Apple song ID -> trackId
+  private let catalog = Catalog()
 
   public func definition() -> ModuleDefinition {
     Name("ApplePlayer")
@@ -25,25 +30,25 @@ public class ApplePlayerModule: Module {
 
     // Replaces everything and starts at the first song. Returns the trackIds Apple Music does not have.
     AsyncFunction("start") { (wanted: [Wanted], positionMs: Int) async throws -> [String] in
-      let songs = try await self.resolve(wanted)
+      let (songs, missing) = try await self.catalog.resolve(wanted)
+      guard let first = songs.first else { return missing }
       let player = ApplicationMusicPlayer.shared
-      guard !songs.isEmpty else { return wanted.map { $0.trackId } }
-      player.queue = ApplicationMusicPlayer.Queue(for: songs)
+      player.queue = ApplicationMusicPlayer.Queue(for: songs, startingAt: first)
       try await player.prepareToPlay()
       player.playbackTime = TimeInterval(positionMs) / 1000
       try await player.play()
-      return wanted.map { $0.trackId }.filter { self.found[$0] == nil }
+      return missing
     }
 
     // Changes what comes after the current song without interrupting it.
     AsyncFunction("setUpcoming") { (wanted: [Wanted]) async throws in
-      let songs = try await self.resolve(wanted)
+      let (songs, _) = try await self.catalog.resolve(wanted)
       let queue = ApplicationMusicPlayer.shared.queue
       guard let current = queue.currentEntry,
             let at = queue.entries.firstIndex(where: { $0.id == current.id }) else { return }
       let after = queue.entries.index(after: at)
       queue.entries.removeSubrange(after..<queue.entries.endIndex)
-      queue.entries.append(contentsOf: songs.map { ApplicationMusicPlayer.Queue.Entry($0) })
+      queue.entries.append(contentsOf: songs.map { ApplicationMusicPlayer.Queue.Entry($0, startTime: nil, endTime: nil) })
     }
 
     AsyncFunction("play") { () async throws in try await ApplicationMusicPlayer.shared.play() }
@@ -56,30 +61,39 @@ public class ApplePlayerModule: Module {
       if player.playbackTime > 3 { player.restartCurrentEntry() } else { try await player.skipToPreviousEntry() }
     }
 
-    AsyncFunction("state") { () -> [String: Any?] in
+    AsyncFunction("state") { () async -> PlayerState in
       let player = ApplicationMusicPlayer.shared
-      var trackId: String?
-      if case .song(let song) = player.queue.currentEntry?.item { trackId = self.names[song.id] }
-      return [
-        "trackId": trackId,
-        "playing": player.state.playbackStatus == .playing,
-        "progressMs": Int(player.playbackTime * 1000),
-      ]
+      let state = PlayerState()
+      if case .song(let song)? = player.queue.currentEntry?.item {
+        state.trackId = await self.catalog.name(of: song.id)
+      }
+      state.playing = player.state.playbackStatus == .playing
+      let time = player.playbackTime
+      state.progressMs = time.isFinite ? Int(time * 1000) : 0
+      return state
     }
   }
+}
+
+// What has been looked up. An actor, because calls from the app can overlap.
+private actor Catalog {
+  private var found: [String: Song] = [:]        // trackId -> Apple song
+  private var names: [MusicItemID: String] = [:] // Apple song ID -> trackId
+
+  func name(of id: MusicItemID) -> String? { names[id] }
 
   // By ISRC (the same recording), falling back to a search by name. Keeps the order asked for.
-  private func resolve(_ wanted: [Wanted]) async throws -> [Song] {
-    let missing = wanted.filter { found[$0.trackId] == nil }
-    let codes = missing.compactMap { $0.isrc }
+  func resolve(_ wanted: [Wanted]) async throws -> (songs: [Song], missing: [String]) {
+    let unknown = wanted.filter { found[$0.trackId] == nil }
+    let codes = unknown.compactMap { $0.isrc }
     for start in stride(from: 0, to: codes.count, by: 25) {
       let batch = Array(codes[start..<min(start + 25, codes.count)])
       let reply = try await MusicCatalogResourceRequest<Song>(matching: \.isrc, memberOf: batch).response()
       for song in reply.items {
-        for one in missing where one.isrc != nil && one.isrc == song.isrc { remember(one.trackId, song) }
+        for one in unknown where one.isrc != nil && one.isrc == song.isrc { remember(one.trackId, song) }
       }
     }
-    for one in missing where found[one.trackId] == nil {
+    for one in unknown where found[one.trackId] == nil {
       var request = MusicCatalogSearchRequest(term: "\(one.artist) \(one.title)", types: [Song.self])
       request.limit = 1
       if let song = try await request.response().songs.first,
@@ -87,7 +101,7 @@ public class ApplePlayerModule: Module {
         remember(one.trackId, song)
       }
     }
-    return wanted.compactMap { found[$0.trackId] }
+    return (wanted.compactMap { found[$0.trackId] }, wanted.map { $0.trackId }.filter { found[$0] == nil })
   }
 
   private func remember(_ trackId: String, _ song: Song) {

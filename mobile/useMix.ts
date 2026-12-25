@@ -55,6 +55,7 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
   const [, setSecond] = useState(0);
 
   const version = useRef(0); // anything read before your latest tap is out of date
+  const mixesVersion = useRef(0);
   const songsVersion = useRef(0);
   const homeRef = useRef(home);
   homeRef.current = home;
@@ -72,6 +73,7 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
   async function refresh() {
     const at = homeRef.current;
     if (!at) return;
+    readMixes().catch(() => {});
     const mine = ++version.current;
     try {
       const nextDrive = await within(server.drive(viewingRef.current ?? at.mixId));
@@ -88,6 +90,13 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
     }
   }
 
+  // names, descriptions and photos: asked for again and again, so the other phone's changes turn up
+  async function readMixes() {
+    const mine = ++mixesVersion.current;
+    const all = await within(server.mixes());
+    if (mine === mixesVersion.current && alive.current) setMixes(all);
+  }
+
   async function load() {
     const mine = ++songsVersion.current;
     try {
@@ -97,7 +106,6 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
         setHome(at);
       }
       const check = refresh(); // the drive matters most, so it does not wait for the songs
-      within(server.mixes()).then((all) => alive.current && setMixes(all), () => {});
       const list = await within(server.songs(viewingRef.current ?? at.mixId), SONGS_GIVE_UP_MS);
       if (mine === songsVersion.current && alive.current) {
         setSongs(list);
@@ -324,6 +332,31 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
     mixes,
     mixId: viewed,
     openMix,
+    shown: mixes.find((m) => m.id === viewed),
+    async describe(mixId: string, text: string) {
+      mixesVersion.current++; // a read already on its way has the old words
+      setMixes((all) => all.map((m) => (m.id === mixId ? { ...m, description: text } : m)));
+      try {
+        await server.describeMix(mixId, text);
+        return true;
+      } catch (error) {
+        say(error);
+        return false;
+      } finally {
+        await readMixes().catch(() => {});
+      }
+    },
+    async setPhoto(mixId: string, file: string) {
+      try {
+        const path = await server.setMixPhoto(mixId, file);
+        await readMixes().catch(() => {});
+        return path;
+      } catch (error) {
+        say(error);
+        return null;
+      }
+    },
+    photoLink: (path: string) => server.photoLink(path),
     async createMix(name: string, then?: (mixId: string) => void) {
       try {
         const id = await server.createMix(name);

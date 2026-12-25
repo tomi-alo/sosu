@@ -7,10 +7,10 @@ import { scheduleOnRN } from 'react-native-worklets';
 import type { dark } from './colors';
 import { Springy } from './Motion';
 
-type Props = { amount: Animated.Value; words: string; onWords: (words: string) => void; onClose: () => void; colors: typeof dark; children: ReactNode };
+type Props = { amount: Animated.Value; words: string; onWords: (words: string) => void; onClose: () => void; onGone: () => void; colors: typeof dark; children: ReactNode };
 
 // Searching the Mix gets a page of its own: a field, and nothing under it but songs.
-export function FindPage({ amount, words, onWords, onClose, colors, children }: Props) {
+export function FindPage({ amount, words, onWords, onClose, onGone, colors, children }: Props) {
   const rise = amount.interpolate({ inputRange: [0, 1], outputRange: [32, 0] });
   // drag the top of the page down to leave, as on the queue. Lower down belongs to scrolling
   const height = useWindowDimensions().height;
@@ -26,7 +26,10 @@ export function FindPage({ amount, words, onWords, onClose, colors, children }: 
       'worklet';
       const out = !e.canceled && (e.translationY > 120 || e.velocityY > 800);
       const land = { damping: 32, stiffness: 260, overshootClamping: true, velocity: e.velocityY };
-      if (out) pull.value = withSpring(height, land, () => scheduleOnRN(onClose));
+      // already out of sight, so it goes at once. A spring you caught again does not count
+      if (out) pull.value = withSpring(height, land, (finished) => {
+        if (finished !== false) scheduleOnRN(onGone);
+      });
       else pull.value = withSpring(0, land);
     },
   });

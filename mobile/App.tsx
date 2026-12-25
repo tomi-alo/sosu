@@ -44,7 +44,9 @@ export default function App({ server, player = null, onSignOut }: Props) {
   const [savedMine, setMyName] = useState<string | null>(null);
   const [savedHers, setHerName] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [description, setDescription] = useState('');
+  const [description, setDescription] = useState(''); // written before it was shared
+  const [editing, setEditing] = useState<string | null>(null); // the words in the edit box; null = closed
+  const [shared, setShared] = useState<{ path: string; uri: string } | null>(null); // the shared photo this phone has
 
   // names, description, theme and photos stay on this phone. Saved where you change them, so the starting values never overwrite them.
   useEffect(() => {
@@ -89,6 +91,12 @@ export default function App({ server, player = null, onSignOut }: Props) {
       setFinding(false);
       setFilter('');
     });
+  };
+  const dropSearch = () => {
+    Keyboard.dismiss();
+    opened.setValue(0);
+    setFinding(false);
+    setFilter('');
   };
   // accents and apostrophes are not worth missing a song over, and the words may come in any order
   const plain = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f'’]/g, '').toLowerCase();
@@ -160,6 +168,70 @@ export default function App({ server, player = null, onSignOut }: Props) {
   for (const song of songs) if (song.image) covers[song.trackId] = song.image;
 
   const importing = useImport(server, mix.mixId, mix.reload);
+
+  // the description and photo of the Mix on screen. Until one is shared, the car Mix shows what this phone had before
+  const isCarMix = mix.mixId === mix.home?.mixId;
+  const about = mix.shown?.description || (isCarMix ? description : '');
+  const photoPath = mix.shown?.photoPath ?? null;
+  const [picked, setPicked] = useState<{ mixId: string; uri: string } | null>(null); // on its way up
+  const coverUri = picked && picked.mixId === mix.mixId ? picked.uri
+    : photoPath ? (shared?.path === photoPath ? shared.uri : null)
+    : isCarMix ? cover : null;
+
+  // one copy of the shared photo per Mix
+  async function keepPhoto(mixId: string, path: string, name: string) {
+    const old = JSON.parse((await AsyncStorage.getItem(`photo:${mixId}`)) ?? 'null');
+    await AsyncStorage.setItem(`photo:${mixId}`, JSON.stringify({ path, name }));
+    setShared({ path, uri: new File(Paths.document, name).uri });
+    if (old && old.name !== name) {
+      const previous = new File(Paths.document, old.name);
+      if (previous.exists) previous.delete();
+    }
+  }
+
+  useEffect(() => {
+    const mixId = mix.mixId;
+    if (!photoPath || !mixId || shared?.path === photoPath) return;
+    let current = true;
+    (async () => {
+      const kept = JSON.parse((await AsyncStorage.getItem(`photo:${mixId}`)) ?? 'null');
+      if (kept?.path === photoPath) return current && setShared({ path: photoPath, uri: new File(Paths.document, kept.name).uri });
+      const link = await mix.photoLink(photoPath);
+      if (!current) return;
+      setShared({ path: photoPath, uri: link });
+      const name = `shared-${photoPath.split('/').pop()}`;
+      await File.downloadFileAsync(link, new File(Paths.document, name), { idempotent: true });
+      if (current) await keepPhoto(mixId, photoPath, name);
+    })().catch(() => {}); // no signal: tried again the next time the app opens
+    return () => {
+      current = false;
+    };
+  }, [mix.mixId, photoPath]);
+
+  async function pickCover() {
+    const mixId = mix.mixId;
+    if (!mixId) return;
+    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, aspect: [4, 3], quality: 0.7 }); // under 1 quality makes it a JPEG
+    if (result.canceled) return;
+    const name = `mix-cover-${Date.now()}.jpg`;
+    const kept = new File(Paths.document, name);
+    new File(result.assets[0].uri).copy(kept);
+    setPicked({ mixId, uri: kept.uri });
+    const path = await mix.setPhoto(mixId, kept.uri);
+    if (path) await keepPhoto(mixId, path, name);
+    setPicked(null);
+  }
+
+  async function saveDescription() {
+    const text = (editing ?? '').trim();
+    setEditing(null);
+    if (!mix.mixId) return;
+    if (!(await mix.describe(mix.mixId, text))) return setEditing(text); // not saved: give the words back
+    if (isCarMix) {
+      setDescription('');
+      AsyncStorage.removeItem('description');
+    }
+  }
 
   // the Apple Music phone needs the native player, which only a newer build has
   function canPlayHere() {
@@ -335,15 +407,15 @@ export default function App({ server, player = null, onSignOut }: Props) {
     );
   }
 
-  async function pickPhoto(key: 'cover' | 'myPhoto', show: (uri: string) => void) {
+  async function pickPhoto(key: 'myPhoto', show: (uri: string) => void) {
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
       allowsEditing: true,
-      aspect: key === 'cover' ? [4, 3] : [1, 1],
+      aspect: [1, 1],
     });
     if (result.canceled) return;
     // the picker's file is temporary, so keep our own copy. Only its name is saved: the app's folder can move on an update.
-    const name = `${key === 'cover' ? 'mix-cover' : key}-${Date.now()}.jpg`;
+    const name = `${key}-${Date.now()}.jpg`;
     const kept = new File(Paths.document, name);
     new File(result.assets[0].uri).copy(kept);
     const old = await AsyncStorage.getItem(key);
@@ -378,9 +450,9 @@ export default function App({ server, player = null, onSignOut }: Props) {
 
         {}
         <View style={styles.coverShadow}>
-          <Still testID="cover" style={styles.cover} onPress={() => pickPhoto('cover', setCover)}>
-            {cover ? (
-              <Image testID="cover-photo" source={{ uri: cover }} style={styles.coverImage} />
+          <Still testID="cover" style={styles.cover} onPress={pickCover}>
+            {coverUri ? (
+              <Image testID="cover-photo" source={{ uri: coverUri }} style={styles.coverImage} />
             ) : (
               <Text style={styles.soft}>Add a photo of you two</Text>
             )}
@@ -406,18 +478,9 @@ export default function App({ server, player = null, onSignOut }: Props) {
             ))}
           </View>
         </View>
-        <TextInput
-          style={styles.description}
-          value={description}
-          onChangeText={(text) => {
-            setDescription(text);
-            AsyncStorage.setItem('description', text);
-          }}
-          placeholder="Add a description"
-          placeholderTextColor={colors.soft}
-          maxLength={120}
-          multiline
-        />
+        <Still onPress={() => mix.mixId && setEditing(about)} accessibilityLabel="Edit description">
+          <Text style={styles.description}>{about || 'Add a description'}</Text>
+        </Still>
         <View style={styles.playRow}>
           <Springy style={styles.add} onPress={() => mix.home && setSearching(true)} accessibilityLabel="Add songs">
             <Ionicons name="add" size={20} color={colors.text} />
@@ -463,7 +526,7 @@ export default function App({ server, player = null, onSignOut }: Props) {
       </ScrollView>
 
       {finding && (
-        <FindPage amount={opened} words={filter} onWords={setFilter} onClose={closeSearch} colors={colors}>
+        <FindPage amount={opened} words={filter} onWords={setFilter} onClose={closeSearch} onGone={dropSearch} colors={colors}>
           {!words.length && listed.length > 0 && <Text style={styles.soft}>Recent</Text>}
           {listed.map((song) => (
             <View key={song.id}>{songRow(song, 'found-')}</View>
@@ -542,6 +605,15 @@ export default function App({ server, player = null, onSignOut }: Props) {
           </View>
         </Pop>
       </View>
+      <Modal visible={editing !== null} animationType="fade" transparent onRequestClose={() => setEditing(null)}>
+        <Pressable style={styles.editVeil} onPress={() => setEditing(null)} accessibilityLabel="Stop editing" />
+        <View style={styles.editBox}>
+          <TextInput style={styles.editText} value={editing ?? ''} onChangeText={setEditing} placeholder="Add a description" placeholderTextColor={colors.soft} accessibilityLabel="Description" maxLength={120} multiline autoFocus />
+          <Springy style={styles.editSave} onPress={saveDescription} accessibilityLabel="Save description">
+            <Ionicons name="checkmark" size={24} color={colors.text} />
+          </Springy>
+        </View>
+      </Modal>
       {asking && <View style={styles.askVeil} />}
       <Pop show={asking} style={styles.askPlace}>
           <View style={styles.ask} accessibilityViewIsModal>
@@ -627,6 +699,10 @@ const makeStyles = (colors: typeof dark) =>
     askVeil: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: '#00000099' },
     askPlace: { position: 'absolute', left: 12, right: 12, bottom: 24 },
     ask: { padding: 24, borderRadius: 24, backgroundColor: colors.card, gap: 12 },
+    editVeil: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(0,0,0,0.55)' },
+    editBox: { marginTop: 140, marginHorizontal: 24, flexDirection: 'row', alignItems: 'flex-end', gap: 8, padding: 16, borderRadius: 20, backgroundColor: colors.card }, // high up, clear of the keyboard
+    editText: { flex: 1, color: colors.text, fontSize: 17, minHeight: 66, padding: 0 },
+    editSave: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
     askTitle: { color: colors.text, fontSize: 20, fontWeight: '600' },
     askNo: { height: 48, alignItems: 'center', justifyContent: 'center' },
     askYes: { height: 56, borderRadius: 16, backgroundColor: colors.aux, alignItems: 'center', justifyContent: 'center' },

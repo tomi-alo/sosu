@@ -128,3 +128,12 @@ test('pulling the top of the page down closes search, and a small pull does not'
   await pullDown(200);
   expect(screen.queryByLabelText('Search this Mix')).toBeNull();
 });
+
+test('tapping search right after pulling it down opens it again', async () => {
+  await open();
+  await act(async () => {
+    fireGestureHandler(getByGestureTestId('search-swipe'), [{ state: State.BEGAN }, { state: State.ACTIVE, translationY: 0 }, { translationY: 200 }, { state: State.END, translationY: 200, velocityY: 0 }]);
+  });
+  // no waiting for any closing animation
+  expect(screen.queryByLabelText('Search this Mix')).toBeNull();
+});

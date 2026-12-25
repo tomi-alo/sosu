@@ -1,9 +1,10 @@
 // Everything the app asks the server. The screens only know this shape, so tests can swap in a pretend one.
+import { File } from 'expo-file-system';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 export type Service = 'spotify' | 'apple';
 export type Home = { me: { id: string; service: Service }; spotifyId: string; mixId: string };
-export type Mix = { id: string; name: string };
+export type Mix = { id: string; name: string; description?: string; photoPath?: string | null };
 export type MixSong = { id: string; trackId: string; isrc: string | null; title: string; artist: string; seconds: number; ownerId: string | null; image: string | null };
 export type Drive = {
   sessionId: string;
@@ -40,6 +41,9 @@ export interface Server {
   songs(mixId: string): Promise<MixSong[]>;
   drive(mixId: string): Promise<Drive | null>; // the one that is on, whichever Mix it plays
   mixes(): Promise<Mix[]>;
+  describeMix(mixId: string, text: string): Promise<void>;
+  setMixPhoto(mixId: string, file: string): Promise<string>; // the phone's file; gives back where it went
+  photoLink(path: string): Promise<string>;
   createMix(name: string): Promise<string>;
   addToMix(songId: string, mixId: string): Promise<boolean>; // false = it was already there
   removeSong(songId: string): Promise<void>; // from its Mix, and from the Mix's Spotify copy
@@ -157,7 +161,24 @@ export function supabaseServer(client: SupabaseClient): Server {
     },
 
     async mixes() {
-      return read(await client.from('mixes').select('id, name').order('created_at')) as Mix[];
+      const rows = read(await client.from('mixes').select('id, name, description, photo_path').order('created_at')) as any[];
+      return rows.map((r) => ({ id: r.id, name: r.name, description: r.description, photoPath: r.photo_path }));
+    },
+    async describeMix(mixId, text) {
+      read(await client.rpc('set_mix_description', { p_mix: mixId, p_text: text }));
+    },
+    async setMixPhoto(mixId, file) {
+      const path = `${mixId}/${Date.now()}.jpg`; // a new name each time: the bucket has no overwrite
+      const bytes = await new File(file).bytes();
+      const sent = await client.storage.from('mix-photos').upload(path, bytes, { contentType: 'image/jpeg' });
+      if (sent.error) throw NO_ANSWER();
+      read(await client.rpc('set_mix_photo', { p_mix: mixId, p_path: path }));
+      return path;
+    },
+    async photoLink(path) {
+      const signed = await client.storage.from('mix-photos').createSignedUrl(path, 600);
+      if (signed.error) throw NO_ANSWER();
+      return signed.data.signedUrl;
     },
     async createMix(name) {
       return read(await client.rpc('create_mix', { p_name: name })) as string;

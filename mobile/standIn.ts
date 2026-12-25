@@ -64,7 +64,19 @@ export function standInServer(options: Options = {}) {
       return [...(mixId === 'mix' ? state.songs : (state.added[mixId] ?? []))];
     },
     async mixes() {
-      return [...state.mixes];
+      return state.mixes.map((m) => ({ ...m }));
+    },
+    async describeMix(mixId, text) {
+      log(`describe ${text}`);
+      state.mixes = state.mixes.map((m) => (m.id === mixId ? { ...m, description: text } : m));
+    },
+    async setMixPhoto(mixId, file) {
+      const path = `${mixId}/${++made}.jpg`;
+      state.mixes = state.mixes.map((m) => (m.id === mixId ? { ...m, photoPath: path } : m));
+      return path;
+    },
+    async photoLink(path) {
+      return `https://photos.test/${path}`;
     },
     async createMix(name) {
       log(`createMix ${name}`);

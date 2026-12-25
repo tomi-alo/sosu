@@ -338,17 +338,17 @@ test('shuffle during a drive is sent, and shows what the server says', async () 
   await openApp();
   await press(screen.getByLabelText('Turn shuffle on'));
   expect(server.state.calls).toContain('shuffle true');
-  expect(screen.getByTestId('shuffle-dot')).toBeTruthy();
+  expect(screen.getByTestId('shuffle-lit')).toBeTruthy();
   server.state.drive!.shuffle = false; // turned off in Spotify
   await wait(4000);
-  expect(screen.queryByTestId('shuffle-dot')).toBeNull();
+  expect(screen.queryByTestId('shuffle-lit')).toBeNull();
 });
 
 test('shuffle chosen before a session starts it shuffled', async () => {
   const fake = standInServer();
   await open(fake);
   await press(screen.getByLabelText('Turn shuffle on'));
-  expect(screen.getByTestId('shuffle-dot')).toBeTruthy();
+  expect(screen.getByTestId('shuffle-lit')).toBeTruthy();
   await press(screen.getByText("I'm on aux"));
   await press(screen.getByText('Start'));
   await looked();

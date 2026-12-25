@@ -1,6 +1,8 @@
 // The search icon at the top opens a page of just the songs, which narrows to what you type, by title or artist.
 import { act, fireEvent, screen } from '@testing-library/react-native';
-import { openApp, openAppFresh, press, server, wait } from '../test-utils/helpers';
+import { Keyboard } from 'react-native';
+import { standInServer } from '../standIn';
+import { choose, openApp, openAppFresh, press, server, startApp, wait } from '../test-utils/helpers';
 
 beforeEach(openAppFresh);
 afterEach(() => jest.useRealTimers());
@@ -68,4 +70,28 @@ test('a result can be played', async () => {
   await press(screen.getByTestId('found-Calm Down'));
   await wait(2000);
   expect(screen.getByTestId('mini-title').props.children).toBe('Calm Down');
+});
+
+test('accents, apostrophes and word order do not hide a song', async () => {
+  await act(async () => screen.unmount());
+  const pretend = standInServer();
+  Object.assign(pretend.state.songs[0], { title: 'Don’t Stop', artist: 'Beyoncé' });
+  await startApp(pretend);
+  await type("dont beyonce");
+  expect(found('Don’t Stop')).toBe(true);
+  await type("don't");
+  expect(found('Don’t Stop')).toBe(true);
+});
+
+test('queueing from the results puts the keyboard away, so you see that it worked', async () => {
+  await act(async () => screen.unmount());
+  await openApp();
+  const dismiss = jest.spyOn(Keyboard, 'dismiss');
+  await type('calm');
+  await press(screen.getByTestId('found-Calm Down'));
+  dismiss.mockClear();
+  await fireEvent(screen.getByTestId('found-Calm Down'), 'longPress');
+  await choose('Add to queue');
+  await wait(900);
+  expect(dismiss).toHaveBeenCalled();
 });

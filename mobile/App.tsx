@@ -90,8 +90,10 @@ export default function App({ server, player = null, onSignOut }: Props) {
       setFilter('');
     });
   };
-  const words = filter.trim().toLowerCase();
-  const listed = words ? songs.filter((song) => `${song.title}\n${song.artist}`.toLowerCase().includes(words)) : songs;
+  // accents and apostrophes are not worth missing a song over, and the words may come in any order
+  const plain = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f'’]/g, '').toLowerCase();
+  const words = plain(filter).split(/\s+/).filter(Boolean);
+  const listed = words.length ? songs.filter((song) => words.every((word) => plain(`${song.title} ${song.artist}`).includes(word))) : songs;
   const byTrack = new Map([...mix.driveSongs, ...songs].map((song) => [song.trackId, song]));
   const mixName = mix.mixes.find((m) => m.id === mix.mixId)?.name ?? 'Car Mix';
   const playingMix = mix.mixes.find((m) => m.id === mix.drive?.mixId)?.name ?? mixName;
@@ -243,6 +245,7 @@ export default function App({ server, player = null, onSignOut }: Props) {
 
   async function addToQueue(song: MixSong) {
     if (!mix.drive) return Alert.alert('Nobody is on aux yet.');
+    Keyboard.dismiss(); // the "Added" note sits where the keyboard would be
     if (!(await mix.queueAdd(song))) return;
     Haptics.impactAsync();
     setQueuedNote(true);

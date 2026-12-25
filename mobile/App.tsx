@@ -6,9 +6,9 @@ import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { NowPlaying, Pop, Springy } from './Motion';
-import { Sidebar, type Mode } from './Sidebar';
+import { Appear, Loading, NowPlaying, Pop, Springy } from './Motion';
 import { SwipeToQueue } from './SwipeToQueue';
+import { Sidebar, type Mode } from './Sidebar';
 import { useEffect, useRef, useState } from 'react';
 import { ActionSheetIOS, Alert, Animated, Easing, Image, Modal, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View } from 'react-native';
 import { clock, type QueueSong } from './CircleQueue';
@@ -307,10 +307,10 @@ export default function App({ server, player = null, onSignOut }: Props) {
           </Springy>
         </View>
         <View style={styles.titleRow}>
-          <Pressable style={styles.mixButton} onPress={() => chooseMix('Your Mixes', undefined, (id) => mix.openMix(id))} accessibilityLabel="Change Mix">
+          <Springy style={styles.mixButton} onPress={() => chooseMix('Your Mixes', undefined, (id) => mix.openMix(id))} accessibilityLabel="Change Mix">
             <Text testID="mix-name" style={styles.mixName}>{mixName}</Text>
             <Ionicons name="chevron-down" size={16} color={colors.soft} />
-          </Pressable>
+          </Springy>
           <View style={styles.faces}>
             {[
               { name: orangeName, photo: isTomi ? myPhoto : null, ring: colors.me },
@@ -356,7 +356,7 @@ export default function App({ server, player = null, onSignOut }: Props) {
 
         {mix.offline && <Text style={styles.soft}>Reconnecting…</Text>}
         {mix.drive?.device && <Text style={styles.soft}>Playing on {mix.drive.device}</Text>}
-        {mix.songs === null && !mix.failed && <Text style={styles.end}>Loading…</Text>}
+        {mix.songs === null && !mix.failed && <Loading colour={colors.card} rows={5} />}
         {mix.songs === null && mix.failed && (
           <View>
             <Text style={styles.end}>{mix.failed}</Text>
@@ -376,11 +376,12 @@ export default function App({ server, player = null, onSignOut }: Props) {
 
         {/* song list; the heart on the right says whose song it is */}
         <View>
-          {songs.map((song) => {
+          {songs.map((song, place) => {
             const now = !!mix.drive && mix.trackId === song.trackId;
             const warm = orange(song.ownerId);
             return (
-              <SwipeToQueue key={song.id} id={song.id} colour={isTomi ? colors.me : colors.her} onQueue={() => addToQueue(song)}>
+              <Appear key={song.id} delay={Math.min(place, 8) * 40}>
+              <SwipeToQueue id={song.id} colour={isTomi ? colors.me : colors.her} onQueue={() => addToQueue(song)}>
               <Springy testID={`row-${song.title}`} style={styles.row} onPress={() => tapSong(song)} onLongPress={() => songMenu(song)}>
                 <View style={styles.art}>
                   {covers[song.trackId] && <Image source={{ uri: covers[song.trackId] }} style={styles.coverImage} />}
@@ -397,6 +398,7 @@ export default function App({ server, player = null, onSignOut }: Props) {
                 <Text accessibilityLabel={`added by ${warm ? orangeName : blueName}`}>{warm ? '🧡' : '🩵'}</Text>
               </Springy>
               </SwipeToQueue>
+              </Appear>
             );
           })}
         </View>

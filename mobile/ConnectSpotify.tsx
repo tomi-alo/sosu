@@ -1,9 +1,11 @@
 // Connect Spotify. The phone only gets the one-time code; the server trades it for the keys and keeps them.
 import * as Crypto from 'expo-crypto';
 import * as WebBrowser from 'expo-web-browser';
+import { Ionicons } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
 import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { Springy } from './Motion';
+import { Appear, Springy } from './Motion';
 import { supabase } from './supabase';
 
 // must match the Spotify dashboard and docs/BACKEND.md letter for letter
@@ -51,6 +53,7 @@ export function SpotifyCard({ colors }: { colors: Colors }) {
   const [canConnect, setCanConnect] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
+  const [taps, setTaps] = useState(0); // a tap on the card replays the tick
 
   useEffect(() => {
     if (!supabase) return;
@@ -85,9 +88,17 @@ export function SpotifyCard({ colors }: { colors: Colors }) {
     dead: canConnect ? 'Signed out. Connect again' : 'Ask Tomi to reconnect',
   }[status];
 
+  // accessible={false}: the button inside must stay reachable by VoiceOver
   return (
-    <View style={[styles.card, { backgroundColor: colors.card }]}>
-      <Text style={[styles.strong, { color: colors.text }]}>Spotify</Text>
+    <Springy accessible={false} style={[styles.card, { backgroundColor: colors.card }]} onPress={() => { Haptics.selectionAsync(); setTaps(taps + 1); }}>
+      <View style={styles.head}>
+        <Text style={[styles.strong, { color: colors.text }]}>Spotify</Text>
+        {status === 'on' && (
+          <Appear key={taps} from="small">
+            <Ionicons name="checkmark-circle" size={20} color={colors.text} />
+          </Appear>
+        )}
+      </View>
       <Text style={[styles.soft, { color: colors.soft }]}>{words}</Text>
       {!!problem && <Text style={[styles.soft, { color: colors.text }]} accessibilityLiveRegion="polite">{problem}</Text>}
       {canConnect && (status === 'off' || status === 'dead') && (
@@ -95,12 +106,13 @@ export function SpotifyCard({ colors }: { colors: Colors }) {
           <Text style={[styles.strong, { color: colors.background }]}>{busy ? 'Connecting…' : 'Connect Spotify'}</Text>
         </Springy>
       )}
-    </View>
+    </Springy>
   );
 }
 
 const styles = StyleSheet.create({
   card: { padding: 16, borderRadius: 16 },
+  head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   strong: { fontSize: 16, fontWeight: '600' },
   soft: { fontSize: 14, marginTop: 4 },
   button: { height: 44, marginTop: 12, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },

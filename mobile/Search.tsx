@@ -2,7 +2,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRef, useState } from 'react';
 import { Alert, Image, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { Springy } from './Motion';
+import { Appear, Loading, Springy } from './Motion';
 import type { Server, ServerError, Track } from './server';
 
 type Colors = { background: string; card: string; text: string; soft: string; line: string };
@@ -13,6 +13,7 @@ export function Search({ server, mixId, queueMixId, driving, colors, onClose, on
   const [q, setQ] = useState('');
   const [results, setResults] = useState<Track[] | null>(null);
   const [note, setNote] = useState('');
+  const [searching, setSearching] = useState(false);
   const latest = useRef(0); // an older search must not overwrite a newer one
   const adding = useRef(false);
   const styles = makeStyles(colors);
@@ -21,16 +22,19 @@ export function Search({ server, mixId, queueMixId, driving, colors, onClose, on
     const words = q.trim();
     if (!words) return;
     const mine = ++latest.current;
-    setNote('Searching…');
+    setNote('');
+    setSearching(true);
     try {
       const found = await server.search(words);
       if (mine !== latest.current) return;
       setResults(found);
       setNote(found.length ? '' : 'No songs found');
+      setSearching(false);
     } catch (error) {
       if (mine !== latest.current) return;
       setResults(null);
       setNote((error as Error).message);
+      setSearching(false);
     }
   }
 
@@ -57,8 +61,10 @@ export function Search({ server, mixId, queueMixId, driving, colors, onClose, on
       <TextInput style={styles.input} value={q} onChangeText={setQ} onSubmitEditing={() => void find()} returnKeyType="search" placeholder="Song or artist" placeholderTextColor={colors.soft} autoFocus autoCorrect={false} />
       {note !== '' && <Text style={styles.soft}>{note}</Text>}
       <ScrollView keyboardShouldPersistTaps="handled">
-        {results?.map((track) => (
-          <View key={track.spotify_track_id} style={styles.row}>
+        {searching && <Loading colour={colors.card} rows={6} />}
+        {!searching && results?.map((track, place) => (
+          <Appear key={track.spotify_track_id} delay={Math.min(place, 8) * 40}>
+          <View style={styles.row}>
             <View style={styles.art}>{track.image && <Image source={{ uri: track.image }} style={styles.fill} />}</View>
             <View style={{ flex: 1 }}>
               <Text style={styles.body} numberOfLines={1}>{track.title}</Text>
@@ -73,6 +79,7 @@ export function Search({ server, mixId, queueMixId, driving, colors, onClose, on
               <Text style={styles.body}>Add</Text>
             </Springy>
           </View>
+          </Appear>
         ))}
       </ScrollView>
     </View>

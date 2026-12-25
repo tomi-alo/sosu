@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Animated, Pressable, View, type PressableProps, type StyleProp, type ViewStyle } from 'react-native';
 
-// sosu's one way of moving: things give a little under your finger and spring back. Keep new animations to these two.
+// sosu's way of moving: things give a little under your finger, and new things spring into place.
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 export function Springy({ style, ...props }: Omit<PressableProps, 'style'> & { style?: StyleProp<ViewStyle> }) {
@@ -51,5 +51,49 @@ export function NowPlaying({ paused, colour }: { paused: boolean; colour: string
         <Animated.View key={i} style={{ width: 4, height: 18, borderRadius: 2, backgroundColor: colour, transformOrigin: 'bottom', transform: [{ scaleY: bar }] }} />
       ))}
     </View>
+  );
+}
+
+// something new arriving on screen, from the right, from below, or growing where it is
+export function Appear({ from = 'below', delay = 0, style, children }: { from?: 'right' | 'below' | 'small'; delay?: number; style?: StyleProp<ViewStyle>; children: ReactNode }) {
+  const amount = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    Animated.spring(amount, { toValue: 1, delay, useNativeDriver: true, speed: 14, bounciness: from === 'small' ? 14 : 4 }).start();
+  }, []);
+
+  const between = (start: number, end: number) => amount.interpolate({ inputRange: [0, 1], outputRange: [start, end] });
+  const move = from === 'right' ? { translateX: between(48, 0) } : from === 'below' ? { translateY: between(16, 0) } : { scale: between(0.6, 1) };
+  return <Animated.View style={[style, { opacity: amount, transform: [move] }]}>{children}</Animated.View>;
+}
+
+// the shape of the songs that are on their way, breathing while we wait
+export function Loading({ colour, rows = 4 }: { colour: string; rows?: number }) {
+  const glow = useRef(new Animated.Value(0.35)).current;
+
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(glow, { toValue: 1, duration: 600, useNativeDriver: true }),
+        Animated.timing(glow, { toValue: 0.35, duration: 600, useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [glow]);
+
+  const block = { backgroundColor: colour, borderRadius: 4 };
+  return (
+    <Animated.View testID="loading" accessibilityLabel="Loading" style={{ opacity: glow }}>
+      {Array.from({ length: rows }, (_, i) => (
+        <View key={i} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, height: 64 }}>
+          <View style={[block, { width: 48, height: 48 }]} />
+          <View style={{ flex: 1, gap: 8 }}>
+            <View style={[block, { height: 14, width: `${70 - (i % 3) * 12}%` }]} />
+            <View style={[block, { height: 10, width: `${40 - (i % 2) * 10}%` }]} />
+          </View>
+        </View>
+      ))}
+    </Animated.View>
   );
 }

@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Animated, Easing, Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SpotifyCard } from './ConnectSpotify';
-import { Springy } from './Motion';
+import { Appear, Springy } from './Motion';
 import { Playlists, type Importing } from './Playlists';
 
 export type Mode = 'Auto' | 'Light' | 'Dark';
@@ -65,9 +65,9 @@ export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, 
             <Text style={styles.label}>Appearance</Text>
             <View style={styles.segments}>
               {(['Auto', 'Light', 'Dark'] as const).map((each) => (
-                <Pressable key={each} style={[styles.segment, mode === each && styles.chosen]} onPress={() => onMode(each)} accessibilityLabel={each} accessibilityState={{ selected: mode === each }}>
+                <Springy key={each} style={[styles.segment, mode === each && styles.chosen]} onPress={() => onMode(each)} accessibilityLabel={each} accessibilityState={{ selected: mode === each }}>
                   <Text style={styles.body}>{each}</Text>
-                </Pressable>
+                </Springy>
               ))}
             </View>
 
@@ -94,7 +94,8 @@ export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, 
           </Animated.View>
         </View>
       ) : (
-        <ScrollView style={styles.page} contentContainerStyle={styles.pageContent} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+        <Appear from="right" style={styles.page}>
+        <ScrollView contentContainerStyle={styles.pageContent} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
           <Springy style={styles.back} onPress={() => setPage('menu')} accessibilityLabel="Back">
             <Ionicons name="chevron-back" size={24} color={colors.text} />
           </Springy>
@@ -103,6 +104,7 @@ export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, 
 
           <Playlists {...importing} colors={colors} />
         </ScrollView>
+        </Appear>
       )}
       {/* the menu is its own window, above the page, so it needs its own copy of the fade */}
       <Animated.View testID="theme-veil" pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: veil.colour, opacity: veil.opacity }]} />

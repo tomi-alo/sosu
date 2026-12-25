@@ -1,7 +1,7 @@
 // "Our playlists": pick from Spotify, paste an Apple Music link, watch them come in.
 import { useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { Springy } from './Motion';
+import { Alert, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Appear, Loading, Springy } from './Motion';
 import type { Playlist, Server } from './server';
 import type { useImport } from './useImport';
 
@@ -55,11 +55,12 @@ export function Playlists({ server, mixId, isTomi, orangeName, blueName, run, co
           <Springy style={styles.pick} onPress={choose} accessibilityLabel="Choose from your Spotify">
             <Text style={styles.strong}>{loading ? 'Loading…' : 'Choose from your Spotify'}</Text>
           </Springy>
-          {mine?.map((list) => {
+          {loading && <Loading colour={colors.card} rows={3} />}
+          {mine?.map((list, place) => {
             const on = picked.includes(list.id);
             return (
-              <Pressable
-                key={list.id}
+              <Appear key={list.id} delay={Math.min(place, 8) * 40}>
+              <Springy
                 style={styles.row}
                 accessibilityRole="checkbox"
                 accessibilityState={{ checked: on }}
@@ -67,7 +68,8 @@ export function Playlists({ server, mixId, isTomi, orangeName, blueName, run, co
                 onPress={() => setPicked(on ? picked.filter((id) => id !== list.id) : [...picked, list.id])}>
                 <Text style={styles.body}>{list.name}</Text>
                 <Text style={styles.soft}>{list.songs} songs{on ? '  ✓' : ''}</Text>
-              </Pressable>
+              </Springy>
+              </Appear>
             );
           })}
           {picked.length > 0 && !run.running && (

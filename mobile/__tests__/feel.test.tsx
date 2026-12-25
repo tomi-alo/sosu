@@ -1,5 +1,5 @@
-// Swiping a song right queues it, and starting asks first.
-import { screen } from '@testing-library/react-native';
+// Swiping a song right queues it, starting asks first, searching shows it is working.
+import { fireEvent, screen } from '@testing-library/react-native';
 import { Alert } from 'react-native';
 import { act } from '@testing-library/react-native';
 import { State } from 'react-native-gesture-handler';
@@ -95,4 +95,14 @@ test('if she starts while your question is open, saying yes plays nothing on her
   server.state.calls.length = 0;
   await press(screen.getByText('Start'));
   expect(server.state.calls).toEqual([]);
+});
+
+test('a search that has not answered shows that it is loading', async () => {
+  await openAppFresh();
+  jest.spyOn(server, 'search').mockImplementation(() => new Promise(() => {}));
+  await press(screen.getByLabelText('Add songs'));
+  await fireEvent.changeText(screen.getByPlaceholderText('Song or artist'), 'halo');
+  await fireEvent(screen.getByPlaceholderText('Song or artist'), 'submitEditing');
+  await wait(100);
+  expect(screen.getByTestId('loading')).toBeTruthy();
 });

@@ -98,7 +98,7 @@ export default function App({ server, player = null, onSignOut }: Props) {
   useEffect(() => {
     AsyncStorage.getItem('recent').then((saved) => setRecent(saved ? JSON.parse(saved) : []));
   }, []);
-  const remember = (trackId: string) => setRecent((old) => [trackId, ...(old ?? []).filter((id) => id !== trackId)].slice(0, 20));
+  const remember = (trackId: string) => setRecent((old) => [trackId, ...(old ?? []).filter((id) => id !== trackId)].slice(0, 100));
   useEffect(() => {
     if (recent) AsyncStorage.setItem('recent', JSON.stringify(recent));
   }, [recent]);
@@ -108,7 +108,7 @@ export default function App({ server, player = null, onSignOut }: Props) {
   }, [read, mix.trackId]);
   const listed = words.length
     ? songs.filter((song) => words.every((word) => plain(`${song.title} ${song.artist}`).includes(word)))
-    : (recent ?? []).flatMap((id) => songs.find((song) => song.trackId === id) ?? []);
+    : (recent ?? []).flatMap((id) => songs.find((song) => song.trackId === id) ?? []).slice(0, 20); // 20 of this Mix's
   const byTrack = new Map([...mix.driveSongs, ...songs].map((song) => [song.trackId, song]));
   const mixName = mix.mixes.find((m) => m.id === mix.mixId)?.name ?? 'Car Mix';
   const playingMix = mix.mixes.find((m) => m.id === mix.drive?.mixId)?.name ?? mixName;
@@ -321,7 +321,7 @@ export default function App({ server, player = null, onSignOut }: Props) {
             {covers[song.trackId] && <Image source={{ uri: covers[song.trackId] }} style={styles.coverImage} />}
             {now && (
               <View style={styles.playingVeil}>
-                <NowPlaying paused={!mix.isPlaying} colour={warm ? colors.me : colors.her} />
+                <NowPlaying paused={!mix.isPlaying} colour={warm ? dark.me : dark.her} />
               </View>
             )}
           </View>

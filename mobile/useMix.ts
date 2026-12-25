@@ -331,10 +331,10 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
       try {
         await server.removeSong(song.id);
         await refresh();
-        await load();
       } catch (error) {
         say(error);
       }
+      await load(); // either way: a lost answer may still have removed it
     },
     async addToMix(song: MixSong, mixId: string, mixName: string) {
       try {

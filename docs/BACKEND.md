@@ -35,6 +35,7 @@ const { data, error } = await supabase.functions.invoke("on-aux", { body: { mix_
 | `search` | `{q}` | `{results:[{spotify_track_id,isrc,title,artist,duration_ms,image}]}` (10 at most) | |
 | `add-song` | `{mix_id, to:"mix", track:<a search result>}` | `{already}` | |
 | `add-song` | `{mix_id, to:"queue", track:<a search result>}` | `{item_id}` | `no_drive` |
+| `remove-song` | `{song_id}` | `{removed}` | |
 | `tick` | `{}` | `{active}` | |
 
 Any of them can also answer `signed_out`, `not_allowed`, `connect_spotify`, `reconnect_spotify`,
@@ -70,7 +71,7 @@ Plain selects; the database only returns your own Mixes.
 | Table | For |
 | --- | --- |
 | `mixes` | `name`, `description`, `photo_path`, `apple_link` |
-| `mix_songs` | songs. Show `match_status = 'matched'`; "Couldn't match" is `'unmatched'`. Heart: `owner_id` |
+| `mix_songs` | songs. Show `match_status = 'matched'` with no `removed_at`; "Couldn't match" is `'unmatched'`. Heart: `owner_id` |
 | `queue_items` | filter by `session_id`, `status in ('sent','waiting','unconfirmed')` (show `unconfirmed` as "may not have queued", with a remove button; `refused` = Spotify would not take it), order by `position` (`sent` = up next, locked) |
 | `people` | `user_id`, `service`, `photo_path` |
 

@@ -155,3 +155,14 @@ test('a removal that fails says so and keeps the song', async () => {
   expect(screen.getByTestId('row-Calm Down')).toBeTruthy();
   expect(Alert.alert).toHaveBeenLastCalledWith("Couldn't reach sosu. Try again.");
 });
+
+test('if only the answer to a removal is lost, the song still goes', async () => {
+  await openAppFresh();
+  const real = server.removeSong.bind(server);
+  server.removeSong = async (id) => {
+    await real(id);
+    throw new ServerError('offline', "Couldn't reach sosu. Try again.");
+  };
+  await removeSong('Calm Down', 'Remove');
+  expect(screen.queryByTestId('row-Calm Down')).toBeNull();
+});

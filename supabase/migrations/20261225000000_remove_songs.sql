@@ -18,7 +18,7 @@ begin
   loop
     -- Adding by hand is the one way a removed song comes back. An import leaves it removed.
     if p_source = 'search' then
-      update public.mix_songs set removed_at = null, taken_off_at = null, sync_status = 'pending', owner_id = p_owner
+      update public.mix_songs set removed_at = null, taken_off_at = null, sync_status = 'pending', owner_id = p_owner, position = default
       where mix_id = p_mix and removed_at is not null
         and (spotify_track_id = song.spotify_track_id or isrc = song.isrc);
       get diagnostics n = row_count;
@@ -53,7 +53,7 @@ begin
   if song.id is null or not private.is_member(song.mix_id) or not private.is_member(p_mix) then
     raise exception 'That song cannot be copied.';
   end if;
-  update public.mix_songs set removed_at = null, taken_off_at = null, sync_status = 'pending'
+  update public.mix_songs set removed_at = null, taken_off_at = null, sync_status = 'pending', position = default
   where mix_id = p_mix and removed_at is not null
     and (spotify_track_id = song.spotify_track_id or isrc = song.isrc);
   get diagnostics n = row_count;

@@ -65,6 +65,24 @@ export async function syncPlaylist(mixId: string) {
   }
 }
 
+// 200, or 400 = Spotify will not take something in this list. Anything else is thrown.
+async function takeFrom(playlist: string, rows: { spotify_track_id: string }[]) {
+  const items = rows.map((r) => ({ uri: `spotify:track:${r.spotify_track_id}` }));
+  const reply = await spotify("DELETE", `/playlists/${playlist}/items`, { items });
+  if (reply.status >= 300 && reply.status !== 400) throw new SosuError("spotify_refused", "Spotify said no. Try again later.", 502);
+  return reply.status;
+}
+
+// The Mix's songs that are in the Spotify copy, in order, starting after `current`. A removed song still
+// marks its place, so what follows it is what followed it before.
+export async function songsFrom(mixId: string, current: string | null): Promise<string[]> {
+  const rows = ok(await db.from("mix_songs").select("spotify_track_id, sync_status, removed_at").eq("mix_id", mixId)
+    .eq("match_status", "matched").order("position"))!;
+  const at = current ? rows.findIndex((r) => r.spotify_track_id === current) : -1;
+  return [...rows.slice(at + 1), ...rows.slice(0, at + 1)]
+    .filter((r) => r.sync_status === "sent" && !r.removed_at).map((r) => r.spotify_track_id as string);
+}
+
 // 201, or 400 = Spotify will not take something in this list. Anything else is thrown.
 async function addTo(playlist: string, uris: string[]) {
   const reply = await spotify("POST", `/playlists/${playlist}/items`, { uris });
@@ -88,9 +106,10 @@ async function takeOffRemoved(mixId: string) {
   try {
     for (let rows = await toTakeOff(mixId); rows.length; rows = await toTakeOff(mixId)) {
       const playlist = ok(await db.from("mixes").select("spotify_playlist_id").eq("id", mixId).single())!.spotify_playlist_id;
-      if (playlist) {
-        const items = rows.map((r) => ({ uri: `spotify:track:${r.spotify_track_id}` }));
-        await spotifyOk("DELETE", `/playlists/${playlist}/items`, { items });
+      // One bad song refuses its whole batch, so then they go one at a time. A song refused on its own
+      // is one Spotify cannot be holding, so it counts as gone.
+      if (playlist && await takeFrom(playlist, rows) === 400 && rows.length > 1) {
+        for (const row of rows) await takeFrom(playlist, [row]);
       }
       ok(await db.from("mix_songs").update({ taken_off_at: new Date().toISOString(), sync_status: "pending" })
         .in("id", rows.map((r) => r.id)).not("removed_at", "is", null));

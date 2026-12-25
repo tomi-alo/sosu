@@ -1,7 +1,7 @@
 // "I'm on aux": pick Tomi's device, start a drive, play the Mix.
 import { chooseDevice, play, setShuffle } from "../_shared/device.ts";
 import { db, ok, type Person, requireMember, requirePerson, serve, SosuError } from "../_shared/http.ts";
-import { ensurePlaylist, syncPlaylistInTurn } from "../_shared/playlist.ts";
+import { ensurePlaylist, songsFrom, syncPlaylistInTurn } from "../_shared/playlist.ts";
 import { forPerson, spotify } from "../_shared/spotify.ts";
 
 serve(async (request, body) => {
@@ -116,7 +116,7 @@ async function playSaved(mixId: string, drive: any, device: { id: string; name: 
   const from = { position_ms: drive.progress_ms ?? 0 };
   await play(device.id, !track ? { context_uri }
     : sent.includes(track) ? { context_uri, offset: { uri: `spotify:track:${track}` }, ...from }
-    : { uris: [`spotify:track:${track}`, ...sent.slice(0, 49).map((id) => `spotify:track:${id}`)], ...from });
+    : { uris: [track, ...(await songsFrom(mixId, track)).slice(0, 49)].map((id) => `spotify:track:${id}`), ...from });
   ok(await db.from("sessions").update({ device_id: device.id, device_name: device.name }).eq("id", drive.id));
 }
 

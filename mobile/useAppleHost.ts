@@ -58,7 +58,7 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
       loadedAt = Date.now();
       // the song the Mix was up to has been removed: carry on from the one before it, not from the start
       if (!reorder && anchor && !songs.some((s) => s.trackId === anchor)) {
-        const before = order.slice(0, order.findIndex((s) => s.trackId === anchor)).reverse();
+        const before = order.slice(0, Math.max(0, order.findIndex((s) => s.trackId === anchor))).reverse();
         anchor = before.find((old) => songs.some((s) => s.id === old.id))?.trackId ?? null;
       }
       const added = songs.filter((song) => !order.some((old) => old.id === song.id));
@@ -83,7 +83,8 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
       if (item?.status === 'waiting') played.add(item.id);
       else if (order.some((s) => s.trackId === song.trackId)) anchor = song.trackId;
       ahead = upcoming(song.trackId);
-      await player!.start([wanted(song), ...ahead], positionMs);
+      // standing in for a song that is gone, it starts at its beginning
+      await player!.start([wanted(song), ...ahead], song.trackId === trackId ? positionMs : 0);
       if (!running) await player!.pause(); // the session ended while the songs were loading
     }
 

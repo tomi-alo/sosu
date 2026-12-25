@@ -107,3 +107,35 @@ test("a removed song cannot be queued or played", async () => {
   assert.equal((await rpc("queue_add", world.tomi, { p_mix: world.carMix, p_song: id })).status, 400);
   assert.equal((await invoke("player", world.tomi, { mix_id: world.carMix, action: "play", song_id: id })).status, 400);
 });
+
+test("one song Spotify refuses does not keep the others in the copy, or block the next add", async () => {
+  fake.on(DELETE, (call) => (call.body.items.some((i: { uri: string }) => i.uri === one.uri) ? { status: 400 } : undefined));
+  fake.on(DELETE, { status: 503 });
+  await remove(world.tomi, "One");
+  await remove(world.tomi, "Two");
+  fake.reset();
+  fake.on(DELETE, (call) => (call.body.items.some((i: { uri: string }) => i.uri === one.uri) ? { status: 400 } : undefined));
+  await add(world.tomi, track("Three", "Band"));
+  assert.ok(!playlist().includes(two.uri));
+  assert.ok(playlist().includes(track("Three", "Band").uri));
+  assert.ok((await row("One")).taken_off_at);
+});
+
+test("a song added back goes to the end, where Spotify puts it", async () => {
+  const before = (await row("One")).position;
+  await remove(world.tomi, "One");
+  await add(world.tomi, one);
+  assert.ok((await row("One")).position > before);
+});
+
+test("taking over while the removed song plays carries on from that place, not from the start", async () => {
+  await invoke("on-aux", world.her, { mix_id: world.carMix });
+  const songs = await admin.select("mix_songs", `mix_id=eq.${world.carMix}&order=position`);
+  await admin.update("sessions", "ended_at=is.null", { current_track_id: songs[1].spotify_track_id, progress_ms: 5000 });
+  await remove(world.her, songs[1].title);
+  fake.calls.length = 0;
+  const reply = await invoke("on-aux", world.tomi, { mix_id: world.carMix, take_over: true });
+  assert.equal(reply.status, 200, reply.text);
+  const [play] = fake.to("PUT /spotify/me/player/play");
+  assert.deepEqual(play.body.uris.slice(0, 2), [songs[1], songs[2]].map((s) => `spotify:track:${s.spotify_track_id}`));
+});

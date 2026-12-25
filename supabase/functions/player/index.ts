@@ -2,7 +2,7 @@
 // These act wherever the music already is, so a tap never moves it to another device.
 import { chooseDevice, noDevice, play, setShuffle } from "../_shared/device.ts";
 import { db, ok, type Person, requireMember, requirePerson, serve, SosuError } from "../_shared/http.ts";
-import { ensurePlaylist, syncPlaylistInTurn } from "../_shared/playlist.ts";
+import { ensurePlaylist, syncPlaylistInTurn, songsFrom } from "../_shared/playlist.ts";
 import { forPerson, spotify } from "../_shared/spotify.ts";
 import { tick } from "../_shared/tick.ts";
 import { readTrack } from "../_shared/track.ts";
@@ -262,7 +262,6 @@ async function playRequest(drive: Drive, trackId: string) {
   if (mix.includes(trackId)) {
     return { context_uri: `spotify:playlist:${await ensurePlaylist(drive.mixId)}`, offset: { uri: uri(trackId) } };
   }
-  const at = drive.currentTrack ? mix.indexOf(drive.currentTrack) : -1;
-  const rest = [...mix.slice(at + 1), ...mix.slice(0, at + 1)].slice(0, 49);
+  const rest = (await songsFrom(drive.mixId, drive.currentTrack)).slice(0, 49);
   return { uris: [trackId, ...rest].map(uri) };
 }

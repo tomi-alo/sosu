@@ -1,7 +1,7 @@
 // Pause, resume, next, previous, shuffle, "play this now" and ending the drive, for either of us.
 // These act wherever the music already is, so a tap never moves it to another device.
 import { chooseDevice, noDevice, play, setShuffle } from "../_shared/device.ts";
-import { db, ok, requireMember, requirePerson, serve, SosuError } from "../_shared/http.ts";
+import { db, ok, type Person, requireMember, requirePerson, serve, SosuError } from "../_shared/http.ts";
 import { ensurePlaylist, syncPlaylistInTurn } from "../_shared/playlist.ts";
 import { forPerson, spotify } from "../_shared/spotify.ts";
 import { tick } from "../_shared/tick.ts";
@@ -21,8 +21,12 @@ serve(async (request, body) => {
 
   // "End" looks before stale drives are closed: one the timer never closed may still be playing.
   if (body.action !== "end") ok(await db.rpc("end_idle_sessions"));
-  const row = ok(await db.from("sessions").select("id, current_track_id").eq("mix_id", mixId).is("ended_at", null).maybeSingle());
+  const row = ok(await db.from("sessions").select("id, current_track_id, service").eq("mix_id", mixId).is("ended_at", null).maybeSingle());
   if (body.action === "end") {
+    if (row?.service === "apple") {
+      await close(row.id); // her phone sees it and stops
+      return { done: true, paused: true };
+    }
     if (row) return { done: true, paused: await end(row.id) };
     // Tapped again right after a drive closed: the first pause may have failed, so try it, don't assume.
     const justEnded = ok(await db.from("sessions").select("id").eq("mix_id", mixId)
@@ -32,6 +36,10 @@ serve(async (request, body) => {
   if (!row) throw new SosuError("no_drive", "Nobody is on aux yet.", 409);
   const drive: Drive = { id: row.id, mixId, currentTrack: row.current_track_id };
   ok(await db.from("sessions").update({ last_activity_at: new Date().toISOString() }).eq("id", drive.id)); // a tap
+
+  // a song from another Mix takes the drive there
+  if (body.action === "play" && body.song_id) drive.mixId = await mixOf(person, drive, body.song_id);
+  if (row.service === "apple") return await forHerPhone(drive, body);
 
   try {
     if (body.action === "pause") await pause();
@@ -69,8 +77,47 @@ async function pause() {
 // The drive ends even if Spotify will not answer: a drive left open would let songs into Tomi's music.
 async function end(session: string) {
   // Closed first: pausing can take a while, and the timer must not hand over a song meanwhile.
-  ok(await db.from("sessions").update({ ended_at: new Date().toISOString(), is_playing: false }).eq("id", session));
+  await close(session);
   return tryPause();
+}
+
+async function close(session: string) {
+  ok(await db.from("sessions").update({ ended_at: new Date().toISOString(), is_playing: false }).eq("id", session));
+}
+
+async function mixOf(person: Person, drive: Drive, songId: unknown) {
+  if (typeof songId !== "string" || !/^[0-9a-f-]{36}$/i.test(songId)) return drive.mixId; // playNow says why
+  const song = ok(await db.from("mix_songs").select("mix_id").eq("id", songId).maybeSingle());
+  if (!song || song.mix_id === drive.mixId) return drive.mixId;
+  // a Mix that is not yours is left for the check below to refuse
+  const mixId = await requireMember(person, song.mix_id).catch(() => null);
+  if (!mixId) return drive.mixId;
+  ok(await db.rpc("move_drive", { p_session: drive.id, p_mix: mixId }));
+  return mixId;
+}
+
+// Apple has no remote control, so a tap is left for her phone to pick up.
+async function forHerPhone(drive: Drive, body: any) {
+  if (body.action === "shuffle") {
+    if (typeof body.on !== "boolean") throw new SosuError("bad_request", "Shuffle on or off?");
+    ok(await db.from("sessions").update({ shuffle: body.on }).eq("id", drive.id));
+    return { done: true };
+  }
+  let trackId: string | null = null;
+  let itemId: string | null = null;
+  if (body.action === "play") {
+    if (body.item_id) {
+      const item = ok(await db.from("queue_items").select("id, spotify_track_id").eq("id", body.item_id).eq("session_id", drive.id).maybeSingle());
+      if (!item) throw new SosuError("bad_request", "That song is not in the queue.");
+      [trackId, itemId] = [item.spotify_track_id, item.id];
+    } else if (body.song_id) {
+      const song = ok(await db.from("mix_songs").select("spotify_track_id").eq("id", body.song_id).eq("mix_id", drive.mixId).maybeSingle());
+      if (!song) throw new SosuError("bad_request", "That song cannot be played from this Mix.");
+      trackId = song.spotify_track_id;
+    } else trackId = readTrack(body.track).spotify_track_id;
+  }
+  ok(await db.from("host_commands").insert({ session_id: drive.id, action: body.action, track_id: trackId, item_id: itemId }));
+  return { done: true };
 }
 
 async function tryPause() {

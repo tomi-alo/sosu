@@ -132,8 +132,7 @@ test("a dead Spotify login: reconnect message and no drive", async () => {
   assert.equal((await active()).length, 0);
 });
 
-test("only Tomi can be on aux, and strangers cannot touch a drive", async () => {
-  assert.equal((await onAux(world.her)).status, 403);
+test("strangers cannot start or touch a drive", async () => {
   assert.equal((await onAux(world.stranger)).status, 403);
   assert.equal((await invoke("on-aux", null, { mix_id: world.carMix })).status, 401);
   assert.equal(fake.calls.length, 0);

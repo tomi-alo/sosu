@@ -184,6 +184,8 @@ test("12: no phone can call the server-only database functions", async () => {
     ["claim_skip", { p_session: id }],
     ["refuse_queue_item", { p_item: id }],
     ["lose_queue_item", { p_item: id }],
+    ["take_over", { p_session: id, p_who: world.her.id, p_epoch: 0, p_device_name: "x" }],
+    ["move_drive", { p_session: id, p_mix: id }],
   ];
   for (const who of [null, world.stranger, world.her]) {
     for (const [name, args] of calls) {

@@ -3,7 +3,7 @@ import { db, ok, SosuError } from "./http.ts";
 import { spotify } from "./spotify.ts";
 
 export async function tick() {
-  const drives = ok(await db.from("sessions").select("*").is("ended_at", null))!;
+  const drives = ok(await db.from("sessions").select("*").is("ended_at", null).eq("service", "spotify"))!;
   if (!drives.length) return { active: false };
   try {
     const lookedAt = new Date().toISOString();

@@ -88,7 +88,7 @@ export function musicWorld(fake: Fake) {
       if (at < 0) return { status: 404 };
       world.context = list.slice(at + 1);
       const uri = list[at] ?? "spotify:track:none";
-      world.player = { is_playing: true, device, progress_ms: 0, item: { id: uri.split(":")[2], uri, type: "track" } };
+      world.player = { is_playing: true, device, progress_ms: call.body.position_ms ?? 0, item: { id: uri.split(":")[2], uri, type: "track" } };
       return { status: 204 };
     }
     if (path === "/me/player/shuffle") {

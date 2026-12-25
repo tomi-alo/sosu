@@ -83,7 +83,7 @@ export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, 
       {/* a Modal is its own window, so gestures need their own root inside it */}
       <GestureHandlerRootView style={styles.fill}>
       {page === 'menu' ? (
-        <GestureDetector gesture={shut.gesture}>
+        <GestureDetector key="menu" gesture={shut.gesture}>
         <View style={styles.fill}>
           <Pressable style={styles.dim} onPress={onClose} accessibilityLabel="Close menu" />
           <Reanimated.View pointerEvents="box-none" style={[StyleSheet.absoluteFill, shut.style]}>
@@ -141,12 +141,12 @@ export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, 
         </View>
         </GestureDetector>
       ) : (
-        <GestureDetector gesture={toMenu.gesture}>
+        <GestureDetector key="lists" gesture={toMenu.gesture}>
         <View style={styles.fill}>
         <View pointerEvents="none" style={styles.dim} />
         <Reanimated.View style={[styles.fill, toMenu.style]}>
         <Appear from="right" style={styles.page}>
-        <ScrollView contentContainerStyle={styles.pageContent} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+        <ScrollView contentContainerStyle={styles.pageContent} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets alwaysBounceVertical={false} directionalLockEnabled>
           <Springy style={styles.back} onPress={() => setPage('menu')} accessibilityLabel="Back">
             <Ionicons name="chevron-back" size={24} color={colors.text} />
           </Springy>

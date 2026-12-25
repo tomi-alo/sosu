@@ -135,20 +135,38 @@ test("playing the song Spotify already holds does not queue it to play twice", a
   await does(world.tomi, "play", { item_id: id });
   assert.equal(now(), uri("Three"));
   assert.equal(music.queue.length, 0);
-  assert.equal(fake.to(PLAY).length, 0);
+  await settle();
+  await tick();
+  assert.equal(music.queue.length, 0);
 });
 
-test("jumping around does not make sosu think the held song was skipped", async () => {
+// Seen on a real phone: starting a new song empties Spotify's own queue.
+test("tapping another song does not lose the queued one Spotify was holding", async () => {
   await queued("Four");
   await queued("Three");
   await tick();
   for (const title of ["Two", "One", "Two"]) {
     await does(world.her, "play", { song_id: songs[title].id });
+    assert.deepEqual((await items()).map((i) => i.status), ["waiting", "waiting"]);
     await settle();
     await tick();
   }
   assert.deepEqual((await items()).map((i) => i.status), ["sent", "waiting"]);
-  assert.equal(fake.to(QUEUE).length, 1);
+  assert.deepEqual(music.queue, [uri("Four")], "handed over again, once");
+  await does(world.her, "next");
+  assert.equal(now(), uri("Four"));
+});
+
+test("tapping the held song plays that song even if Spotify has forgotten it", async () => {
+  const id = await queued("Three");
+  await tick();
+  music.queue = [];
+  await does(world.tomi, "play", { item_id: id });
+  assert.equal(now(), uri("Three"));
+  await settle();
+  await tick();
+  assert.equal((await items())[0].status, "played");
+  assert.equal(music.queue.length, 0);
 });
 
 test("a look from just before the tap cannot undo it", async () => {

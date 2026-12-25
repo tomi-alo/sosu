@@ -86,6 +86,7 @@ export function musicWorld(fake: Fake) {
       const list: string[] = call.body.uris ?? world.made[call.body.context_uri.split(":")[2]] ?? [];
       const at = call.body.offset ? list.indexOf(call.body.offset.uri) : 0;
       if (at < 0) return { status: 404 };
+      world.queue = []; // as on a real phone: a new start empties Spotify's queue
       world.context = list.slice(at + 1);
       const uri = list[at] ?? "spotify:track:none";
       world.player = { is_playing: true, device, progress_ms: call.body.position_ms ?? 0, item: { id: uri.split(":")[2], uri, type: "track" } };

@@ -47,7 +47,7 @@ serve(async (request, body) => {
 
   try {
     if (body.action === "pause") await pause();
-    else if (body.action === "resume") await resume(mixId);
+    else if (body.action === "resume") await resume(drive);
     else if (body.action === "next") await next(drive);
     else if (body.action === "previous") await previous(drive);
     else if (body.action === "shuffle") await shuffle(drive, body.on);
@@ -142,12 +142,13 @@ async function tryPause() {
   }
 }
 
-async function resume(mixId: string) {
+async function resume(drive: Drive) {
   const now = await nowPlaying();
   if (now?.is_playing) return;
   const device = now?.device?.id ?? (await chooseDevice()).id;
   // With nothing loaded there is nothing to resume, so the Mix starts.
-  await play(device, now?.item ? undefined : { context_uri: `spotify:playlist:${await ensurePlaylist(mixId)}` });
+  await play(device, now?.item ? undefined : { context_uri: `spotify:playlist:${await ensurePlaylist(drive.mixId)}` });
+  if (!now?.item) await forgottenBySpotify(drive.id);
 }
 
 async function next(drive: Drive) {
@@ -206,8 +207,14 @@ async function previous(drive: Drive) {
   await jumpedTo(drive, before.spotify_track_id);
 }
 
+// Starting something new empties Spotify's own queue, so the song handed to it has to go again.
+async function forgottenBySpotify(session: string) {
+  ok(await db.from("queue_items").update({ status: "waiting" }).eq("session_id", session).eq("status", "sent"));
+}
+
 // Written down as already seen, so the timer does not count our own jump as "another song started".
 async function jumpedTo(drive: Drive, trackId: string) {
+  await forgottenBySpotify(drive.id);
   ok(await db.from("sessions").update({
     current_track_id: trackId,
     progress_ms: 0,
@@ -221,7 +228,7 @@ async function playNow(drive: Drive, body: any) {
     throw new SosuError("bad_request", "Play which song?");
   }
   const isId = (v: unknown) => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v);
-  const held = ok(await db.from("queue_items").select("spotify_track_id").eq("session_id", drive.id)
+  const held = ok(await db.from("queue_items").select("id, spotify_track_id").eq("session_id", drive.id)
     .eq("status", "sent").maybeSingle());
   let trackId: string;
   let item: { id: string; status: string } | null = null;
@@ -242,18 +249,22 @@ async function playNow(drive: Drive, body: any) {
     trackId = readTrack(body.track).spotify_track_id;
   }
 
-  // Spotify already has it as the next song, so skipping to it plays it once instead of twice.
+  // The song Spotify is holding is played like any other: the new start empties Spotify's queue, so it
+  // cannot play twice, and skipping to it would land on the wrong song if Spotify no longer had it.
   if (held?.spotify_track_id === trackId) {
-    // It may have started since the timer last looked. Skipping then would skip the very song that was tapped.
+    // It may have started since the timer last looked. Then it is already what was asked for.
     const now = await nowPlaying();
-    if (now?.item?.id !== trackId) return next(drive);
-    if (!now.is_playing) await play(now.device.id);
-    return;
+    if (now?.item?.id === trackId) {
+      if (!now.is_playing) await play(now.device.id);
+      return;
+    }
+    item ??= { id: held!.id, status: "sent" };
   }
 
   // Taken out of the queue before playing, so the timer cannot hand it over at the same moment.
-  if (item && !ok(await db.from("queue_items").update({ status: "played" }).eq("id", item.id).eq("status", "waiting").select("id"))!.length) {
-    return next(drive); // the timer handed it over a moment ago
+  if (item && !ok(await db.from("queue_items").update({ status: "played" }).eq("id", item.id).eq("status", item.status).select("id"))!.length) {
+    // the timer moved it on a moment ago: the same song is still what was asked for
+    ok(await db.from("queue_items").update({ status: "played" }).eq("id", item.id));
   }
 
   let asked = false;
@@ -266,7 +277,7 @@ async function playNow(drive: Drive, body: any) {
   } catch (error) {
     // No answer to "play" may still mean it played. Such a song is never sent again, only shown as unconfirmed.
     const lost = asked && error instanceof SosuError && error.code === "spotify_unreachable";
-    if (item) ok(await db.from("queue_items").update({ status: lost ? "unconfirmed" : "waiting" }).eq("id", item.id));
+    if (item) ok(await db.from("queue_items").update({ status: lost ? "unconfirmed" : item.status }).eq("id", item.id));
     throw error;
   }
   await jumpedTo(drive, trackId);

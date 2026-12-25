@@ -30,7 +30,7 @@ serve(async (request, body) => {
       // A drive only just claimed is still being started by the other tap.
       // no device yet means a take over that Spotify never started
       if (!running.device_id) await playSaved(mixId, running, await chooseDevice());
-      else if (Date.now() - Date.parse(running.started_at) > 15_000) await startAgainIfSilent(mixId);
+      else if (Date.now() - Date.parse(running.started_at) > 15_000) await startAgainIfSilent(mixId, running.id);
     } catch (error) {
       throw forPerson(error, person);
     }
@@ -137,10 +137,12 @@ async function startShuffle(session: string, on: boolean) {
 }
 
 // Tapping "I'm on aux" during a drive: if the music stopped, bring it back.
-async function startAgainIfSilent(mixId: string) {
+async function startAgainIfSilent(mixId: string, session: string) {
   const now = await spotify("GET", "/me/player");
   if (now.status === 200 && now.body?.is_playing) return;
   const device = await chooseDevice();
   const paused = now.status === 200 && now.body?.item;
   await play(device.id, paused ? undefined : { context_uri: `spotify:playlist:${await ensurePlaylist(mixId)}` });
+  // a new start empties Spotify's own queue, so the song handed to it has to go again
+  if (!paused) ok(await db.from("queue_items").update({ status: "waiting" }).eq("session_id", session).eq("status", "sent"));
 }

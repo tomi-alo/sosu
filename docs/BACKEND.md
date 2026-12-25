@@ -132,13 +132,13 @@ They use port 8765. Restart Supabase (`stop`, `start`) after changing `config.js
 
 ## Known limits
 
-- A new drive can start while Spotify still holds a queued song from the last one; that song plays once.
 - If Spotify's reply to "queue this" vanishes, the song is marked `unconfirmed` and never sent again. It may still
   play; queueing it again can then make it play twice. After two such in a row, sosu waits for a new song.
 - After playing a song that is not in the Mix, Spotify plays a fixed list (up to 49 Mix songs). Songs added to the
   Mix meanwhile do not appear until a Mix song is played.
 - "Next" right after queueing relies on Spotify taking the two requests in order.
-- It is assumed, not tried, that starting a new song keeps the song already in Spotify's queue.
+- Starting a new song empties Spotify's own queue (seen on a phone, 2026-12-24), so the song sosu had handed
+  over goes back to `waiting` and is handed over again.
 - Spotify's "wait this long" header is ignored.
 - Deleted or replaced photos stay in storage.
 - A Spotify login lasts 180 days, then Tomi has to connect again.

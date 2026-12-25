@@ -40,9 +40,17 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
     let ahead: Wanted[] = []; // what the player was last told comes next
     let anchor: string | null = null; // the last Mix song reached, which the Mix carries on from
     const played = new Set<string>(); // queue items this phone has started
+    // read here, not taken from the screen: the screen stops asking when the app is put away
+    let drive: Drive | null = latest.current.drive;
+    let queue: QueueRow[] = latest.current.queue;
 
-    async function load(drive: Drive) {
-      if (drive.mixId === mixId && drive.shuffle === mixedUp && Date.now() - loadedAt < SONGS_AGAIN_MS) return;
+    async function read() {
+      drive = await server.drive(drive?.mixId ?? mixId);
+      if (drive?.sessionId === sessionId) queue = await server.queue(sessionId);
+    }
+
+    async function load(drive: Drive, again = false) {
+      if (!again && drive.mixId === mixId && drive.shuffle === mixedUp && Date.now() - loadedAt < SONGS_AGAIN_MS) return;
       const reorder = drive.mixId !== mixId || drive.shuffle !== mixedUp;
       songs = await server.songs(drive.mixId);
       mixId = drive.mixId;
@@ -54,22 +62,24 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
 
     // the queue first, then on down the Mix from the last song of it that was reached
     function upcoming(current: string | null): Wanted[] {
-      const queue = latest.current.queue.filter((item) => item.status === 'waiting' && !played.has(item.id) && item.trackId !== current);
+      const waiting = queue.filter((item) => item.status === 'waiting' && !played.has(item.id) && item.trackId !== current);
       const at = order.findIndex((song) => song.trackId === anchor);
       const rest = [...order.slice(at + 1), ...order.slice(0, Math.max(at, 0))].filter(
-        (song) => song.trackId !== current && !queue.some((item) => item.trackId === song.trackId),
+        (song) => song.trackId !== current && !waiting.some((item) => item.trackId === song.trackId),
       );
-      return [...queue, ...rest].slice(0, AHEAD).map(wanted);
+      return [...waiting, ...rest].slice(0, AHEAD).map(wanted);
     }
 
-    async function jump(trackId: string | null, positionMs: number) {
-      const item = latest.current.queue.find((row) => row.trackId === trackId && row.status === 'waiting');
-      const song = order.find((s) => s.trackId === trackId) ?? item ?? order[0];
-      if (!song) return;
-      if (item) played.add(item.id);
-      else anchor = song.trackId;
+    // anyFirst: with no such song, start the Mix. Never for a song someone asked for.
+    async function jump(trackId: string | null, positionMs: number, anyFirst = false) {
+      const item = queue.find((row) => row.trackId === trackId && row.status === 'waiting') ?? queue.find((row) => row.trackId === trackId);
+      const song = order.find((s) => s.trackId === trackId) ?? item ?? (anyFirst || !trackId ? order[0] : undefined);
+      if (!song || !running) return;
+      if (item?.status === 'waiting') played.add(item.id);
+      else if (order.some((s) => s.trackId === song.trackId)) anchor = song.trackId;
       ahead = upcoming(song.trackId);
       await player!.start([wanted(song), ...ahead], positionMs);
+      if (!running) await player!.pause(); // the session ended while the songs were loading
     }
 
     async function run(command: HostCommand) {
@@ -77,7 +87,11 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
       if (command.action === 'resume') await player!.play();
       if (command.action === 'next') await player!.next();
       if (command.action === 'previous') await player!.previous();
-      if (command.action === 'play') await jump(command.trackId, 0);
+      if (command.action === 'play') {
+        await read(); // the song may be in a Mix the drive has only just moved to
+        if (drive) await load(drive, true);
+        await jump(command.trackId, 0);
+      }
     }
 
     // Songs the player went past, even while this app was asleep.
@@ -85,7 +99,7 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
       const at = ahead.findIndex((song) => song.trackId === current);
       if (at < 0) return;
       for (const passed of ahead.slice(0, at + 1)) {
-        const item = latest.current.queue.find((row) => row.trackId === passed.trackId && row.status === 'waiting' && !played.has(row.id));
+        const item = queue.find((row) => row.trackId === passed.trackId && row.status === 'waiting' && !played.has(row.id));
         if (item) played.add(item.id);
         else if (order.some((song) => song.trackId === passed.trackId)) anchor = passed.trackId;
       }
@@ -93,9 +107,8 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
     }
 
     async function turn() {
-      const { drive } = latest.current;
-      if (!drive) return;
-      await load(drive);
+      await read();
+      if (drive?.sessionId === sessionId) await load(drive);
       const state = await player!.state();
       notice(state.trackId);
       const reply = await server.hostReport(sessionId, epoch, {
@@ -107,13 +120,15 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
       if (!running) return;
       if (!reply.host) return void (await player!.pause());
       for (const command of reply.commands) await run(command);
+      if (!running) return;
       const next = upcoming((await player!.state()).trackId);
       if (next.map((s) => s.trackId).join() !== ahead.map((s) => s.trackId).join()) {
-        ahead = next;
         await player!.setUpcoming(next);
+        ahead = next;
       }
     }
 
+    const sleep = () => new Promise((done) => (timer = setTimeout(done, HOST_LOOP_MS)));
     const loop = async () => {
       try {
         await turn();
@@ -124,15 +139,29 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
     };
 
     (async () => {
-      try {
-        if (!(await player.authorize())) throw new Error('sosu needs your permission and an Apple Music subscription to play.');
-        const drive = latest.current.drive!;
-        await load(drive);
-        await jump(drive.trackId ?? order[0]?.trackId ?? null, drive.progressMs);
-      } catch (error) {
-        Alert.alert((error as Error).message);
-        await server.player(latest.current.drive?.mixId ?? mixId, 'end').catch(() => {});
-        return;
+      // only a refusal ends the session; anything else is worth another try
+      for (;;) {
+        try {
+          if (await player.authorize()) break;
+          if (!running) return;
+          Alert.alert('sosu needs your permission and an Apple Music subscription to play.');
+          await server.player(drive!.mixId, 'end').catch(() => {});
+          return;
+        } catch {
+          await sleep();
+          if (!running) return;
+        }
+      }
+      while (running) {
+        try {
+          await read();
+          if (drive?.sessionId !== sessionId) break;
+          await load(drive);
+          await jump(drive.trackId ?? order[0]?.trackId ?? null, drive.progressMs, true);
+          break;
+        } catch {
+          await sleep();
+        }
       }
       if (running) loop();
     })();

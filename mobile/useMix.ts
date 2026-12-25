@@ -1,6 +1,7 @@
 // The app is a remote control: this keeps what the server says, and what you just tapped.
 import { useEffect, useRef, useState } from 'react';
 import { Alert, AppState, Linking } from 'react-native';
+import type { ApplePlayer } from './modules/apple-player';
 import { type Drive, type Home, type Mix, type MixSong, type QueueRow, type Server, ServerError } from './server';
 
 export const DRIVE_POLL_MS = 3000;
@@ -31,7 +32,7 @@ const within = <T,>(work: Promise<T>, ms = GIVE_UP_MS) =>
 const say = (error: unknown) => Alert.alert((error as Error).message);
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
-export function useMix(server: Server) {
+export function useMix(server: Server, player: ApplePlayer | null = null) {
   const [home, setHome] = useState<Home | null>(null);
   const [songs, setSongs] = useState<MixSong[] | null>(null); // null = not loaded yet, which is not "empty"
   const [failed, setFailed] = useState<string | null>(null);
@@ -212,7 +213,8 @@ export function useMix(server: Server) {
     try {
       for (let attempt = 1; ; attempt++) {
         try {
-          await server.onAux(mixNow(), shuffleNext.current, takeOver);
+          const reply = await server.onAux(mixNow(), shuffleNext.current, takeOver);
+          if (reply?.warning) Alert.alert(reply.warning);
           break;
         } catch (error) {
           const noDevice = (error as ServerError).code === 'no_device';
@@ -239,6 +241,9 @@ export function useMix(server: Server) {
     }
   }
 
+  // this phone is the one playing Apple Music: its own buttons need no signal
+  const playsHere = () => (player && driveRef.current?.service === 'apple' && driveRef.current.hostId === homeRef.current?.me.id ? player : null);
+
   // Controls go one at a time, so an older tap cannot land after a newer one. Only the newest waits.
   const sending = useRef(false);
   const waiting = useRef<(() => Promise<void>) | null>(null);
@@ -247,6 +252,11 @@ export function useMix(server: Server) {
     if (!at) return;
     version.current++;
     want(next);
+    const here = playsHere();
+    if (here && action !== 'play') {
+      await here[action === 'resume' ? 'play' : action]().catch(say);
+      return lookSoon();
+    }
     waiting.current = async () => {
       try {
         await server.player(mixNow(), action, song);
@@ -337,13 +347,15 @@ export function useMix(server: Server) {
       const at = homeRef.current;
       if (!at) return;
       version.current++;
+      const apple = driveRef.current?.service === 'apple';
+      await playsHere()?.pause().catch(() => {});
       try {
         const reply = await server.player(mixNow(), 'end');
         driveRef.current = null;
         setDrive(null);
         setQueue([]);
         want(null);
-        if (reply.paused === false) Alert.alert('Session ended, but Spotify may still be playing');
+        if (reply.paused === false) Alert.alert(`Session ended, but ${apple ? 'the other phone' : 'Spotify'} may still be playing`);
       } catch (error) {
         say(error);
       }

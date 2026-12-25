@@ -186,3 +186,26 @@ begin
     song.title, song.artist, song.duration_ms);
 end;
 $$;
+
+-- Only a Spotify drive hands songs to Spotify.
+create or replace function public.claim_next(p_session uuid)
+returns jsonb language plpgsql set search_path = ''
+as $$
+declare
+  item public.queue_items;
+begin
+  perform 1 from public.sessions where id = p_session and ended_at is null and lost_in_a_row < 2 and service = 'spotify' for update;
+  if not found or exists (select 1 from public.queue_items where session_id = p_session and status = 'sent') then
+    return null;
+  end if;
+  update public.queue_items set status = 'sent'
+  where id = (select id from public.queue_items where session_id = p_session and status = 'waiting'
+              order by position limit 1)
+  returning * into item;
+  if item.id is null then
+    return null;
+  end if;
+  update public.sessions set changes_since_sent = 0 where id = p_session;
+  return to_jsonb(item);
+end;
+$$;

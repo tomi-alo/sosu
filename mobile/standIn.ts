@@ -159,8 +159,9 @@ export function standInServer(options: Options = {}) {
       log(`search ${q}`);
       return [{ spotify_track_id: 'found', isrc: null, title: `${q} song`, artist: 'Someone', duration_ms: 180000, image: null }];
     },
-    async addSong(_mixId, to, track: Track) {
-      log(`addSong ${to} ${track.spotify_track_id}`);
+    async addSong(mixId, to, track: Track) {
+      log(`addSong ${to} ${track.spotify_track_id}${to === 'queue' ? ` ${mixId}` : ''}`);
+      if (to === 'queue' && state.drive?.mixId !== mixId) throw new ServerError('no_drive', 'Nobody is on aux yet.');
       return { already: false };
     },
   };

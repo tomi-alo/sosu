@@ -11,21 +11,26 @@ serve(async (request, body) => {
 
   ok(await db.rpc("end_idle_sessions"));
   const running = ok(await db.from("sessions")
-    .select("id, device_name, started_at, host_id, service, epoch, current_track_id, progress_ms").eq("mix_id", mixId)
+    .select("id, device_name, device_id, started_at, host_id, service, epoch, current_track_id, progress_ms, looked_at").eq("mix_id", mixId)
     .is("ended_at", null).maybeSingle());
   if (running && body.take_over === true && running.host_id !== person.id) {
     try {
-      await takeOver(person, mixId, running);
+      const stillPlaying = await takeOver(person, mixId, running);
+      return {
+        session_id: running.id, device_name: running.device_name, already: true,
+        ...(stillPlaying ? { warning: "The other phone may still be playing. Pause it there." } : {}),
+      };
     } catch (error) {
       throw forPerson(error, person);
     }
-    return { session_id: running.id, device_name: running.device_name, already: true };
   }
   if (running) {
     if (running.host_id !== person.id || running.service !== "spotify") return answer(running, true);
     try {
       // A drive only just claimed is still being started by the other tap.
-      if (Date.now() - Date.parse(running.started_at) > 15_000) await startAgainIfSilent(mixId);
+      // no device yet means a take over that Spotify never started
+      if (!running.device_id) await playSaved(mixId, running, await chooseDevice());
+      else if (Date.now() - Date.parse(running.started_at) > 15_000) await startAgainIfSilent(mixId);
     } catch (error) {
       throw forPerson(error, person);
     }
@@ -79,34 +84,40 @@ serve(async (request, body) => {
   }
 });
 
-// The same song, from the same place, on the other phone.
-async function takeOver(person: Person, mixId: string, drive: any) {
+// The same song, from the same place, on the other phone. True = the old phone may not have stopped.
+async function takeOver(person: Person, mixId: string, drive: any): Promise<boolean> {
   const claim = async (device: string) => {
     if (!ok(await db.rpc("take_over", { p_session: drive.id, p_who: person.id, p_epoch: drive.epoch, p_device_name: device }))) {
       throw new SosuError("taken", "The session changed just now. Try again.", 409);
     }
   };
   if (person.service === "apple") {
-    // where his Spotify has got to, then stop it
-    const now = await spotify("GET", "/me/player");
-    if (now.status === 200 && now.body?.item) {
+    // where his Spotify has got to, then stop it. Spotify being unreachable must not keep her from taking over
+    const now = await spotify("GET", "/me/player").catch(() => null);
+    if (now?.status === 200 && now.body?.item) {
       ok(await db.from("sessions").update({ current_track_id: now.body.item.id, progress_ms: now.body.progress_ms }).eq("id", drive.id));
     }
     await claim("her iPhone");
-    await spotify("PUT", "/me/player/pause");
-    return;
+    // 403 is Spotify's answer to "pause" when already paused, 404 that nothing is on
+    return await spotify("PUT", "/me/player/pause").then((r) => r.status >= 300 && r.status !== 403 && r.status !== 404, () => true);
   }
-  await syncPlaylistInTurn(mixId);
   const device = await chooseDevice();
+  await claim(device.name); // claimed first, so her phone hears "stop" no later than his starts
+  await playSaved(mixId, drive, device);
+  return !drive.looked_at || Date.now() - Date.parse(drive.looked_at) > 10_000; // her phone was not listening
+}
+
+async function playSaved(mixId: string, drive: any, device: { id: string; name: string }) {
+  await syncPlaylistInTurn(mixId);
   const sent = ok(await db.from("mix_songs").select("spotify_track_id").eq("mix_id", mixId).eq("sync_status", "sent").order("position"))!
     .map((s) => s.spotify_track_id as string);
   const track = drive.current_track_id as string | null;
   const context_uri = `spotify:playlist:${await ensurePlaylist(mixId)}`;
   const from = { position_ms: drive.progress_ms ?? 0 };
-  await claim(device.name); // claimed first, so her phone hears "stop" no later than his starts
   await play(device.id, !track ? { context_uri }
     : sent.includes(track) ? { context_uri, offset: { uri: `spotify:track:${track}` }, ...from }
     : { uris: [`spotify:track:${track}`, ...sent.slice(0, 49).map((id) => `spotify:track:${id}`)], ...from });
+  ok(await db.from("sessions").update({ device_id: device.id, device_name: device.name }).eq("id", drive.id));
 }
 
 // A shuffled drive starts anywhere in the Mix, not always at its first song.

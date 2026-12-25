@@ -44,7 +44,7 @@ export interface Server {
   addToMix(songId: string, mixId: string): Promise<boolean>; // false = it was already there
   hostReport(sessionId: string, epoch: number, state: HostState): Promise<{ host: boolean; commands: HostCommand[] }>;
   queue(sessionId: string): Promise<QueueRow[]>; // every status: a song that is playing is already "played"
-  onAux(mixId: string, shuffle: boolean, takeOver?: boolean): Promise<void>;
+  onAux(mixId: string, shuffle: boolean, takeOver?: boolean): Promise<{ warning?: string } | void>;
   player(mixId: string, action: PlayerAction, what?: { song_id: string } | { item_id: string } | { on: boolean }): Promise<{ paused?: boolean }>;
   tick(): Promise<void>;
   queueAdd(mixId: string, songId: string): Promise<void>;
@@ -171,7 +171,7 @@ export function supabaseServer(client: SupabaseClient): Server {
     },
 
     async onAux(mixId, shuffle, takeOver) {
-      await invoke('on-aux', { mix_id: mixId, shuffle, ...(takeOver && { take_over: true }) });
+      return invoke<{ warning?: string }>('on-aux', { mix_id: mixId, shuffle, ...(takeOver && { take_over: true }) });
     },
     player: (mixId, action, what) => invoke('player', { mix_id: mixId, action, ...what }),
     async tick() {

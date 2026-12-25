@@ -153,3 +153,35 @@ test("playing a song from another Mix moves the drive and its queue there", asyn
   assert.equal((await admin.select("queue_items"))[0].mix_id, chill);
   assert.equal((await rpc("current_drive", world.her)).body.mix_id, chill);
 });
+
+const asleep = () => admin.update("sessions", "ended_at=is.null", { looked_at: new Date(Date.now() - 60_000).toISOString() });
+
+test("ending a sleeping phone's session admits the music may still be playing", async () => {
+  await onAux(world.her);
+  await asleep();
+  const reply = await invoke("player", world.tomi, { mix_id: world.carMix, action: "end" });
+  assert.equal(reply.body.paused, false);
+});
+
+test("taking over from a sleeping phone warns that it may still be playing", async () => {
+  await onAux(world.her);
+  await asleep();
+  assert.match((await onAux(world.tomi, { take_over: true })).warning, /still be playing/);
+});
+
+test("if Spotify will not start after a take over, tapping again plays the same song", async () => {
+  await onAux(world.her);
+  await report(world.her, { p_progress: 30_000 });
+  fake.on("PUT /spotify/me/player/play", { status: 500 });
+  assert.equal((await invoke("on-aux", world.tomi, { mix_id: world.carMix, take_over: true })).status, 503);
+  fake.reset();
+  await onAux(world.tomi);
+  assert.equal(music.player!.item.id, songs.Two.spotify_track_id);
+  assert.equal(music.player!.progress_ms, 30_000);
+});
+
+test("she takes over but Spotify will not pause: she is told", async () => {
+  await onAux(world.tomi);
+  fake.on("PUT /spotify/me/player/pause", { status: 500 });
+  assert.match((await onAux(world.her, { take_over: true })).warning, /still be playing/);
+});

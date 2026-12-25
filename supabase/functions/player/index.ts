@@ -21,11 +21,11 @@ serve(async (request, body) => {
 
   // "End" looks before stale drives are closed: one the timer never closed may still be playing.
   if (body.action !== "end") ok(await db.rpc("end_idle_sessions"));
-  const row = ok(await db.from("sessions").select("id, current_track_id, service").eq("mix_id", mixId).is("ended_at", null).maybeSingle());
+  const row = ok(await db.from("sessions").select("id, current_track_id, service, epoch, looked_at").eq("mix_id", mixId).is("ended_at", null).maybeSingle());
   if (body.action === "end") {
     if (row?.service === "apple") {
       await close(row.id); // her phone sees it and stops
-      return { done: true, paused: true };
+      return { done: true, paused: listening(row.looked_at) };
     }
     if (row) return { done: true, paused: await end(row.id) };
     // Tapped again right after a drive closed: the first pause may have failed, so try it, don't assume.
@@ -48,16 +48,22 @@ serve(async (request, body) => {
     else if (body.action === "previous") await previous(drive);
     else if (body.action === "shuffle") await shuffle(drive, body.on);
     else await playNow(drive, body);
-    // "End" may have been tapped while this was on its way to Spotify.
-    if (!["pause", "shuffle"].includes(body.action) && ok(await db.from("sessions").select("ended_at").eq("id", drive.id).single())!.ended_at) {
-      await pause();
-      throw new SosuError("drive_ended", "The session was ended.", 409);
+    // "End" or "Take over" may have been tapped while this was on its way to Spotify.
+    if (!["pause", "shuffle"].includes(body.action)) {
+      const after = ok(await db.from("sessions").select("ended_at, epoch").eq("id", drive.id).single())!;
+      if (after.ended_at || after.epoch !== row.epoch) {
+        await pause();
+        throw new SosuError("drive_ended", after.ended_at ? "The session was ended." : "The other phone took over.", 409);
+      }
     }
     return { done: true };
   } catch (error) {
     throw forPerson(error, person);
   }
 });
+
+// Her phone reports every second while it can hear us. Longer than this and it is asleep or out of signal.
+const listening = (lookedAt: string | null) => !!lookedAt && Date.now() - Date.parse(lookedAt) < 10_000;
 
 async function nowPlaying() {
   const reply = await spotify("GET", "/me/player");

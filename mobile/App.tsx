@@ -25,7 +25,7 @@ type Props = { server: Server; player?: ApplePlayer | null; onSignOut?: () => vo
 type Question = 'start' | 'end' | 'take';
 
 export default function App({ server, player = null, onSignOut }: Props) {
-  const mix = useMix(server);
+  const mix = useMix(server, player);
   useAppleHost(server, player, { home: mix.home, drive: mix.drive, queue: mix.queue });
   const [asking, setAsking] = useState(false);
   const [question, setQuestion] = useState<Question>('end');
@@ -438,7 +438,7 @@ export default function App({ server, player = null, onSignOut }: Props) {
       </Modal>
 
       <Modal visible={searching} animationType="slide" onRequestClose={() => setSearching(false)}>
-        {mix.mixId && <Search server={server} mixId={mix.mixId} driving={!!mix.drive} colors={colors} onClose={() => setSearching(false)} onAdded={mix.reload} />}
+        {mix.mixId && <Search server={server} mixId={mix.mixId} queueMixId={mix.drive?.mixId ?? mix.mixId} driving={!!mix.drive} colors={colors} onClose={() => setSearching(false)} onAdded={mix.reload} />}
       </Modal>
 
       {/* floating button that stays put while the list scrolls; does nothing yet */}

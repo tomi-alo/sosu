@@ -7,9 +7,9 @@ import type { Server, ServerError, Track } from './server';
 
 type Colors = { background: string; card: string; text: string; soft: string; line: string };
 
-type Props = { server: Server; mixId: string; driving: boolean; colors: Colors; onClose: () => void; onAdded: () => void };
+type Props = { server: Server; mixId: string; queueMixId: string; driving: boolean; colors: Colors; onClose: () => void; onAdded: () => void };
 
-export function Search({ server, mixId, driving, colors, onClose, onAdded }: Props) {
+export function Search({ server, mixId, queueMixId, driving, colors, onClose, onAdded }: Props) {
   const [q, setQ] = useState('');
   const [results, setResults] = useState<Track[] | null>(null);
   const [note, setNote] = useState('');
@@ -38,7 +38,7 @@ export function Search({ server, mixId, driving, colors, onClose, onAdded }: Pro
     if (adding.current) return;
     adding.current = true;
     try {
-      const reply = await server.addSong(mixId, to, track);
+      const reply = await server.addSong(to === 'queue' ? queueMixId : mixId, to, track);
       Alert.alert(to === 'queue' ? 'Added to the queue' : reply.already ? 'Already in Car Mix' : 'Added to Car Mix');
       onAdded();
     } catch (error) {

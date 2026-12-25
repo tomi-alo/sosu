@@ -1,7 +1,8 @@
 // Her phone on aux (with a pretend Apple Music player), taking over, and more than one Mix.
-import { fireEvent, screen } from '@testing-library/react-native';
-import { ActionSheetIOS, Alert } from 'react-native';
+import { act, fireEvent, screen } from '@testing-library/react-native';
+import { ActionSheetIOS, Alert, AppState } from 'react-native';
 import type { ApplePlayer, Wanted } from '../modules/apple-player';
+import { ServerError } from '../server';
 import { standInServer } from '../standIn';
 import { looked, miniTitle, press, startApp, wait } from '../test-utils/helpers';
 
@@ -147,4 +148,78 @@ test('a song can be added to another Mix', async () => {
   await looked();
   expect(fake.state.calls).toContain('addToMix s3 mix1');
   expect(Alert.alert).toHaveBeenCalledWith('Added to Chill');
+});
+
+const appState = (state: 'background' | 'active') =>
+  act(async () => jest.mocked(AppState.addEventListener).mock.calls.forEach(([, listener]) => listener(state)));
+
+test('ending while her phone is still loading leaves it silent', async () => {
+  const pretend = pretendPlayer();
+  let release = () => {};
+  const real = pretend.player.start;
+  pretend.player.start = jest.fn((songs, ms) => new Promise<string[]>((done) => (release = () => void real(songs, ms).then(done))));
+  const { fake, at } = await herPhone(undefined, pretend);
+  await onAux();
+  fake.state.drive = null;
+  await seconds(4);
+  await act(async () => release());
+  await seconds(1);
+  expect(at.playing).toBe(false);
+});
+
+test('a song queued while her phone is in her pocket still reaches it', async () => {
+  jest.spyOn(AppState, 'addEventListener');
+  const { fake, at } = await herPhone();
+  await onAux();
+  await seconds(3); // the app's own checks after a tap are over
+  await appState('background');
+  await fake.queueAdd('mix', 's6');
+  await seconds(5);
+  expect(at.entries[at.index + 1].title).toBe('Calm Down');
+});
+
+test('a song from another Mix is played, not the first song of this one', async () => {
+  const fake = standInServer({ service: 'apple' });
+  const other = await fake.createMix('Chill');
+  fake.state.added[other] = [{ id: 'c1', trackId: 'c1', isrc: null, title: 'Slow One', artist: 'X', seconds: 100, ownerId: 'her', image: null }];
+  const { current } = await herPhone(fake);
+  await onAux();
+  fake.state.drive!.mixId = other;
+  fake.state.commands.push({ action: 'play', trackId: 'c1', itemId: null });
+  await seconds(2);
+  expect(current()).toBe('Slow One');
+});
+
+test('a weak signal while starting is retried and the session stays', async () => {
+  const fake = standInServer({ service: 'apple' });
+  jest.spyOn(fake, 'songs').mockResolvedValueOnce([...fake.state.songs]).mockRejectedValueOnce(new ServerError('offline', 'x'));
+  const { current } = await herPhone(fake);
+  await onAux();
+  await seconds(6);
+  expect(fake.state.drive).not.toBeNull();
+  expect(current()).toBe('Great Guy');
+});
+
+test('with no signal she can still pause her own music', async () => {
+  const { fake, at } = await herPhone();
+  await onAux();
+  await seconds(2);
+  jest.spyOn(fake, 'player').mockRejectedValue(new ServerError('offline', 'x'));
+  await press(screen.getByLabelText('Pause'));
+  expect(at.playing).toBe(false);
+});
+
+test('Queue in search goes to the Mix that is playing, not the one on screen', async () => {
+  const fake = standInServer({ driving: true });
+  await fake.createMix('Chill');
+  await startApp(fake);
+  sheet('Chill');
+  await press(screen.getByLabelText('Change Mix'));
+  await looked();
+  await press(screen.getByLabelText('Add songs'));
+  await fireEvent.changeText(screen.getByPlaceholderText('Song or artist'), 'essence');
+  await fireEvent(screen.getByPlaceholderText('Song or artist'), 'submitEditing');
+  await seconds(1);
+  await press(screen.getByLabelText('Queue essence song'));
+  expect(fake.state.calls).toContain('addSong queue found mix');
 });

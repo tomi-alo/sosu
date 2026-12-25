@@ -39,6 +39,8 @@ export function useMix(server: Server) {
   const [queue, setQueue] = useState<QueueRow[]>([]);
   const [intent, setIntent] = useState<Intent | null>(null);
   const [starting, setStarting] = useState(false);
+  const [shuffleChoice, setShuffleChoice] = useState<boolean | null>(null); // your tap, until the server says it
+  const shuffleNext = useRef(false); // what the next session starts with
   const [offline, setOffline] = useState(false);
   const [, setSecond] = useState(0);
 
@@ -187,7 +189,7 @@ export function useMix(server: Server) {
     try {
       for (let attempt = 1; ; attempt++) {
         try {
-          await server.onAux(at.mixId);
+          await server.onAux(at.mixId, shuffleNext.current);
           break;
         } catch (error) {
           const noDevice = (error as ServerError).code === 'no_device';
@@ -217,7 +219,7 @@ export function useMix(server: Server) {
   // Controls go one at a time, so an older tap cannot land after a newer one. Only the newest waits.
   const sending = useRef(false);
   const waiting = useRef<(() => Promise<void>) | null>(null);
-  async function control(next: Intent, action: 'pause' | 'resume' | 'next' | 'play', song?: { song_id: string }) {
+  async function control(next: Intent | null, action: 'pause' | 'resume' | 'next' | 'previous' | 'play', song?: { song_id: string }) {
     const at = homeRef.current;
     if (!at) return;
     version.current++;
@@ -227,7 +229,7 @@ export function useMix(server: Server) {
         await server.player(at.mixId, action, song);
         lookSoon();
       } catch (error) {
-        if (intentRef.current === next) want(null); // a newer tap keeps its own
+        if (next && intentRef.current === next) want(null); // a newer tap keeps its own
         if ((error as ServerError).code === 'no_device' && at.me.service === 'spotify') await openSpotify();
         say(error);
       }
@@ -244,6 +246,23 @@ export function useMix(server: Server) {
   }
 
   const until = () => Date.now() + INTENT_MS;
+  const shuffle = shuffleChoice ?? (drive ? drive.shuffle : shuffleNext.current);
+
+  async function toggleShuffle() {
+    const at = homeRef.current;
+    const on = !shuffle;
+    shuffleNext.current = on;
+    setShuffleChoice(on);
+    if (!driveRef.current || !at) return;
+    version.current++;
+    try {
+      await server.player(at.mixId, 'shuffle', { on });
+    } catch (error) {
+      say(error);
+    }
+    await refresh();
+    setShuffleChoice(null);
+  }
 
   return {
     home,
@@ -259,6 +278,10 @@ export function useMix(server: Server) {
     seconds: Math.floor(elapsed() / 1000),
     reload: load,
     start,
+    shuffle,
+    toggleShuffle,
+    // the server decides what "previous" means: the song again, or the one before
+    previous: () => control(null, 'previous'),
     togglePause: () => control({ kind: isPlaying ? 'paused' : 'playing', until: until() }, isPlaying ? 'pause' : 'resume'),
     next() {
       if (intentRef.current?.kind === 'skip') return; // the first tap is still on its way

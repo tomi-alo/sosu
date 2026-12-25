@@ -318,3 +318,34 @@ test('a song that reaches Spotify while you hold it lets go, and nothing is move
   expect(screen.getByTestId('queue-scroll').props.scrollEnabled).toBe(true);
   expect(called('queueMove')).toHaveLength(0);
 });
+
+test('previous goes back to the song before', async () => {
+  await openApp();
+  await press(screen.getByText('Calm Down'));
+  await looked();
+  await openPlayer();
+  await press(screen.getByLabelText('Previous'));
+  await looked();
+  expect(screen.getByTestId('player-title').props.children).toBe('Great Guy');
+});
+
+test('shuffle during a drive is sent, and shows what the server says', async () => {
+  await openApp();
+  await press(screen.getByLabelText('Turn shuffle on'));
+  expect(server.state.calls).toContain('shuffle true');
+  expect(screen.getByTestId('shuffle-dot')).toBeTruthy();
+  server.state.drive!.shuffle = false; // turned off in Spotify
+  await wait(4000);
+  expect(screen.queryByTestId('shuffle-dot')).toBeNull();
+});
+
+test('shuffle chosen before a session starts it shuffled', async () => {
+  const fake = standInServer();
+  await open(fake);
+  await press(screen.getByLabelText('Turn shuffle on'));
+  expect(screen.getByTestId('shuffle-dot')).toBeTruthy();
+  await press(screen.getByText("I'm on aux"));
+  await looked();
+  expect(fake.state.drive!.shuffle).toBe(true);
+});
+

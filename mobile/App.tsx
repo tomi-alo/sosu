@@ -144,19 +144,20 @@ export default function App({ server, onSignOut }: Props) {
   }
 
   const swipeX = useRef(new Animated.Value(0)).current;
-  const skip = useRef(mix.next);
-  skip.current = mix.next; // the finger-follower is made once, so it reads from here
+  const skip = useRef({ next: mix.next, previous: mix.previous });
+  skip.current = { next: mix.next, previous: mix.previous }; // the finger-follower is made once, so it reads from here
   const sideways = (g: { dx: number; dy: number }) => Math.abs(g.dx) > 12 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5;
   const settle = () => Animated.spring(swipeX, { toValue: 0, useNativeDriver: true, bounciness: 0 }).start();
   const miniSwipe = useRef(
     PanResponder.create({
       onMoveShouldSetPanResponderCapture: (_, g) => sideways(g), // a sideways drag wins over tapping
-      onPanResponderMove: (_, g) => swipeX.setValue(Math.min(0, g.dx)), // left is next; there is no previous
+      onPanResponderMove: (_, g) => swipeX.setValue(g.dx),
       onPanResponderRelease: (_, g) => {
-        if (g.dx > -60) return settle();
-        Animated.timing(swipeX, { toValue: -320, duration: 180, useNativeDriver: true }).start(() => {
-          skip.current();
-          swipeX.setValue(320);
+        if (Math.abs(g.dx) < 60) return settle();
+        const way = g.dx < 0 ? -1 : 1; // left is next, right is previous
+        Animated.timing(swipeX, { toValue: way * 320, duration: 180, useNativeDriver: true }).start(() => {
+          skip.current[way < 0 ? 'next' : 'previous']();
+          swipeX.setValue(-way * 320);
           Animated.timing(swipeX, { toValue: 0, duration: 320, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
         });
       },
@@ -297,9 +298,15 @@ export default function App({ server, onSignOut }: Props) {
             <Ionicons name="add" size={20} color={colors.text} />
             <Text style={styles.addText}>Add</Text>
           </Springy>
+          <View style={styles.playSide}>
+          <Springy style={styles.toggle} onPress={() => { Haptics.selectionAsync(); mix.toggleShuffle(); }} accessibilityLabel={mix.shuffle ? 'Turn shuffle off' : 'Turn shuffle on'}>
+            <Ionicons name="shuffle" size={26} color={mix.shuffle ? colors.text : colors.soft} />
+            {mix.shuffle && <View testID="shuffle-dot" style={[styles.lit, { backgroundColor: isTomi ? colors.me : colors.her }]} />}
+          </Springy>
           <Springy style={styles.playButton} onPress={playMix} accessibilityLabel={mix.isPlaying ? 'Pause Car Mix' : 'Play Car Mix'}>
             <Ionicons name={mix.isPlaying ? 'pause' : 'play'} size={22} color={colors.onAux} style={!mix.isPlaying && styles.nudge} />
           </Springy>
+          </View>
         </View>
 
         {mix.offline && <Text style={styles.soft}>Reconnecting…</Text>}
@@ -393,6 +400,7 @@ export default function App({ server, onSignOut }: Props) {
           startView={startView}
           onPause={mix.togglePause}
           onNext={mix.next}
+          onPrevious={mix.previous}
           onClose={() => setPlayerOpen(false)}
         />
       </Modal>
@@ -470,6 +478,8 @@ const makeStyles = (colors: typeof dark) =>
     description: { color: colors.soft, fontSize: 15, marginTop: 8, padding: 0, minHeight: 24 },
     playRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 16, marginTop: 8, marginBottom: 16 },
     nudge: { marginLeft: 3 },
+    playSide: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    lit: { position: 'absolute', bottom: 4, width: 4, height: 4, borderRadius: 2 },
     playButton: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.aux, alignItems: 'center', justifyContent: 'center' },
     end: { color: colors.soft, fontSize: 13, textAlign: 'center', paddingVertical: 16 },
     row: { flexDirection: 'row', alignItems: 'center', gap: 12, height: 64 },

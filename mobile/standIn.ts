@@ -29,10 +29,11 @@ export function standInServer(options: Options = {}) {
     queue: [] as QueueRow[],
     calls: [] as string[],
     looks: [] as (() => void)[], // what the next look at Spotify will show
+    history: [] as string[], // songs left behind, newest last
   };
   let made = 0;
 
-  const startDrive = (by: string): Drive => ({ sessionId: `drive${++made}`, startedBy: by, device: 'iPhone', isPlaying: true, trackId: null, progressMs: 0, lookedAt: null });
+  const startDrive = (by: string): Drive => ({ sessionId: `drive${++made}`, startedBy: by, device: 'iPhone', isPlaying: true, trackId: null, progressMs: 0, lookedAt: null, shuffle: false });
   const show = (change: Partial<Drive>) => state.looks.push(() => state.drive && Object.assign(state.drive, change, { lookedAt: `look${++made}` }));
   const row = (song: MixSong, status: QueueRow['status'] = 'waiting'): QueueRow => ({
     id: `q${++made}`, trackId: song.trackId, title: song.title, artist: song.artist, seconds: song.seconds, ownerId: song.ownerId, queuedBy: song.ownerId, status,
@@ -61,10 +62,10 @@ export function standInServer(options: Options = {}) {
     async queue() {
       return state.queue.map((item) => ({ ...item }));
     },
-    async onAux() {
+    async onAux(_mixId, shuffle) {
       log('onAux');
       if (state.drive) return;
-      state.drive = startDrive(me.id);
+      state.drive = { ...startDrive(me.id), shuffle };
       show({ trackId: state.songs[0]?.trackId ?? null });
     },
     async player(_mixId, action, song) {
@@ -75,6 +76,9 @@ export function standInServer(options: Options = {}) {
         return { paused: true };
       }
       need();
+      if (action === 'shuffle' && song && 'on' in song) state.drive!.shuffle = song.on;
+      if (action === 'previous') show({ trackId: state.history.pop() ?? state.drive!.trackId, progressMs: 0, isPlaying: true });
+      if (action === 'next' || action === 'play') state.history.push(state.drive!.trackId!);
       if (action === 'pause') show({ isPlaying: false });
       if (action === 'resume') show({ isPlaying: true });
       if (action === 'next') {

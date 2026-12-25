@@ -12,6 +12,7 @@ export type Drive = {
   trackId: string | null;
   progressMs: number;
   lookedAt: string | null;
+  shuffle: boolean;
 };
 export type QueueStatus = 'waiting' | 'sent' | 'played' | 'removed' | 'refused' | 'unconfirmed';
 export type QueueRow = { id: string; trackId: string; title: string; artist: string; seconds: number; ownerId: string | null; queuedBy: string | null; status: QueueStatus };
@@ -24,15 +25,15 @@ export type ImportReply = {
   remaining: number;
   unmatched: { title: string; artist: string }[];
 };
-export type PlayerAction = 'pause' | 'resume' | 'next' | 'end' | 'play';
+export type PlayerAction = 'pause' | 'resume' | 'next' | 'previous' | 'shuffle' | 'end' | 'play';
 
 export interface Server {
   home(): Promise<Home>;
   songs(mixId: string): Promise<MixSong[]>;
   drive(mixId: string): Promise<Drive | null>;
   queue(sessionId: string): Promise<QueueRow[]>; // every status: a song that is playing is already "played"
-  onAux(mixId: string): Promise<void>;
-  player(mixId: string, action: PlayerAction, song?: { song_id: string } | { item_id: string }): Promise<{ paused?: boolean }>;
+  onAux(mixId: string, shuffle: boolean): Promise<void>;
+  player(mixId: string, action: PlayerAction, what?: { song_id: string } | { item_id: string } | { on: boolean }): Promise<{ paused?: boolean }>;
   tick(): Promise<void>;
   queueAdd(mixId: string, songId: string): Promise<void>;
   queueMove(itemId: string, place: number): Promise<void>;
@@ -114,6 +115,7 @@ export function supabaseServer(client: SupabaseClient): Server {
         trackId: row.current_track_id,
         progressMs: row.progress_ms ?? 0,
         lookedAt: row.looked_at ?? null,
+        shuffle: row.shuffle ?? false,
       };
     },
 
@@ -131,10 +133,10 @@ export function supabaseServer(client: SupabaseClient): Server {
       }));
     },
 
-    async onAux(mixId) {
-      await invoke('on-aux', { mix_id: mixId });
+    async onAux(mixId, shuffle) {
+      await invoke('on-aux', { mix_id: mixId, shuffle });
     },
-    player: (mixId, action, song) => invoke('player', { mix_id: mixId, action, ...song }),
+    player: (mixId, action, what) => invoke('player', { mix_id: mixId, action, ...what }),
     async tick() {
       await invoke('tick', {});
     },

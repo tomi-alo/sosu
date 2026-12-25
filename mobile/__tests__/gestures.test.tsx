@@ -18,11 +18,13 @@ test('swiping the mini player left plays the next song', async () => {
   expect(playerOpen()).toBe(false);
 });
 
-test('swiping the mini player right does nothing: there is no previous', async () => {
+test('swiping the mini player right goes back a song', async () => {
+  await drag(miniWords(), [-150, 0]);
+  await looked();
   await drag(miniWords(), [150, 0]);
   await looked();
   expect(miniTitle()).toBe('Great Guy');
-  expect(server.state.calls).toEqual([]);
+  expect(server.state.calls).toContain('previous');
 });
 
 test('a small swipe on the mini player changes nothing', async () => {

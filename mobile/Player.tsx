@@ -27,6 +27,7 @@ type Props = {
   lengths: Record<string, number>;
   onPause: () => void;
   onNext: () => void;
+  onPrevious: () => void;
   onClose: () => void;
   startView?: 'player' | 'queue';
 };
@@ -99,8 +100,8 @@ export function Player(props: Props) {
   });
 
   // a slide finishes later, so it must call the newest next, not the one from when it started
-  const latest = useRef(props.onNext);
-  latest.current = props.onNext;
+  const latest = useRef({ next: props.onNext, previous: props.onPrevious });
+  latest.current = { next: props.onNext, previous: props.onPrevious };
 
   // changing song: the old cover slides away, then the new one slides in from the other side
   const side = useRef(new Animated.Value(0)).current;
@@ -166,11 +167,13 @@ export function Player(props: Props) {
               <TimeBar position={props.position} length={props.lengths[playing.id] ?? 200} colour={accent} track={colors.line} text={colors.soft} />
 
             <View style={styles.controls}>
-              <View style={styles.skip} />
+              <Springy style={styles.skip} onPress={() => change(-1, () => latest.current.previous())} accessibilityLabel="Previous">
+                <Ionicons name="play-skip-back" size={32} color={colors.text} />
+              </Springy>
               <Springy style={[styles.pause, { backgroundColor: accent }]} onPress={props.onPause} accessibilityLabel={paused ? 'Play' : 'Pause'}>
                 <Ionicons name={paused ? 'play' : 'pause'} size={34} color={INK} />
               </Springy>
-              <Springy style={styles.skip} onPress={() => change(1, () => latest.current())} accessibilityLabel="Next">
+              <Springy style={styles.skip} onPress={() => change(1, () => latest.current.next())} accessibilityLabel="Next">
                 <Ionicons name="play-skip-forward" size={32} color={colors.text} />
               </Springy>
             </View>

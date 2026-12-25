@@ -26,8 +26,8 @@ test('a failed read is an error, never an empty Mix or no drive', async () => {
 
 test('a server refusal keeps its code and sentence, and silence gets a plain one', async () => {
   const answer = (context: object) => client({ functions: { invoke: async () => ({ data: null, error: { context } }) } });
-  await expect(answer({ json: async () => ({ error: { code: 'no_device', message: 'Open Spotify.' } }) }).onAux('m')).rejects.toMatchObject({ code: 'no_device', message: 'Open Spotify.' });
-  await expect(answer({}).onAux('m')).rejects.toMatchObject({ code: 'offline' });
+  await expect(answer({ json: async () => ({ error: { code: 'no_device', message: 'Open Spotify.' } }) }).onAux('m', false)).rejects.toMatchObject({ code: 'no_device', message: 'Open Spotify.' });
+  await expect(answer({}).onAux('m', false)).rejects.toMatchObject({ code: 'offline' });
 });
 
 test('each call sends the names the server expects', async () => {
@@ -36,14 +36,14 @@ test('each call sends the names the server expects', async () => {
     functions: { invoke: async (name: string, options: { body: object }) => (sent.push([name, options.body]), { data: {}, error: null }) },
     rpc: async (name: string, args: object) => (sent.push([name, args]), { data: null, error: null }),
   });
-  await server.onAux('m');
+  await server.onAux('m', false);
   await server.player('m', 'play', { song_id: 's' });
   await server.queueAdd('m', 's');
   await server.queueMove('q', 2);
   await server.queueRemove('q');
   await server.importSongs('m', { spotify_playlist_ids: ['p'] });
   expect(sent).toEqual([
-    ['on-aux', { mix_id: 'm' }],
+    ['on-aux', { mix_id: 'm', shuffle: false }],
     ['player', { mix_id: 'm', action: 'play', song_id: 's' }],
     ['queue_add', { p_mix: 'm', p_song: 's' }],
     ['queue_move', { p_item: 'q', p_place: 2 }],

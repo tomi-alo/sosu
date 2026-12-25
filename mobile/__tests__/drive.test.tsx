@@ -32,6 +32,7 @@ const open = async (fake: ReturnType<typeof standInServer>) => {
 test('tapping it puts you on aux, and ending asks first', async () => {
   await openAppFresh();
   await press(screen.getByText("I'm on aux"));
+  await press(screen.getByText('Start'));
   await looked();
   expect(miniTitle()).toBe('Great Guy');
   await press(screen.getByText("You're on aux"));
@@ -73,6 +74,7 @@ test('closed Spotify is opened, and the drive starts when you come back', async 
   const real = server.onAux.bind(server);
   const onAux = jest.spyOn(server, 'onAux').mockRejectedValueOnce(noDevice()).mockImplementation(real);
   await press(screen.getByText("I'm on aux"));
+  await press(screen.getByText('Start'));
   expect(Linking.openURL).toHaveBeenCalledWith('spotify:');
   await goTo('inactive'); // Control Center is not leaving the app
   await goTo('active');
@@ -87,6 +89,7 @@ test('still no device after coming back gives up and says what to do', async () 
   await openAppFresh();
   const onAux = jest.spyOn(server, 'onAux').mockRejectedValue(noDevice());
   await press(screen.getByText("I'm on aux"));
+  await press(screen.getByText('Start'));
   await goTo('background');
   await goTo('active');
   await wait(10000);
@@ -99,6 +102,7 @@ test('coming back much later starts nothing', async () => {
   await openAppFresh();
   const onAux = jest.spyOn(server, 'onAux').mockRejectedValue(noDevice());
   await press(screen.getByText("I'm on aux"));
+  await press(screen.getByText('Start'));
   await goTo('background');
   await wait(180000);
   await goTo('active');
@@ -109,6 +113,7 @@ test('it says Starting until the server answers, and a second tap does nothing',
   await openAppFresh();
   const onAux = jest.spyOn(server, 'onAux').mockImplementation(() => new Promise<void>(() => {}));
   await press(screen.getByText("I'm on aux"));
+  await press(screen.getByText('Start'));
   await press(screen.getByText('Starting…'));
   expect(onAux).toHaveBeenCalledTimes(1);
 });
@@ -345,6 +350,7 @@ test('shuffle chosen before a session starts it shuffled', async () => {
   await press(screen.getByLabelText('Turn shuffle on'));
   expect(screen.getByTestId('shuffle-dot')).toBeTruthy();
   await press(screen.getByText("I'm on aux"));
+  await press(screen.getByText('Start'));
   await looked();
   expect(fake.state.drive!.shuffle).toBe(true);
 });

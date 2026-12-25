@@ -46,6 +46,7 @@ async function herPhone(fake = standInServer({ service: 'apple' }), pretend = pr
 }
 async function onAux() {
   await press(screen.getByText("I'm on aux"));
+  await press(screen.getByText('Start'));
   await seconds(3);
 }
 

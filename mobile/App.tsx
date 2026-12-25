@@ -128,7 +128,7 @@ export default function App({ server, player = null, onSignOut }: Props) {
   }
 
   function askToStart(songId?: string) {
-    if (mix.starting || !canPlayHere()) return;
+    if (!mix.home || mix.starting || !canPlayHere()) return;
     asked.current = songId;
     setQuestion('start');
     setAsking(true);
@@ -146,7 +146,7 @@ export default function App({ server, player = null, onSignOut }: Props) {
 
   function tapAux() {
     if (mix.starting || !mix.home) return;
-    if (!mix.drive) return void (canPlayHere() && mix.start());
+    if (!mix.drive) return askToStart();
     const mine = mix.drive.hostId === mix.home.me.id;
     if (!mine && !canPlayHere()) return;
     setQuestion(mine ? 'end' : 'take');
@@ -157,7 +157,7 @@ export default function App({ server, player = null, onSignOut }: Props) {
     setAsking(false);
     if (question === 'end') mix.end();
     else if (question === 'take') mix.takeOver();
-    else mix.start(asked.current);
+    else if (!mix.drive) mix.start(asked.current); // someone may have started while you were deciding
   }
 
   // one list of Mixes, used to open one or to copy a song into one

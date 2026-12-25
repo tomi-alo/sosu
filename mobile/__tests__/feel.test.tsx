@@ -1,4 +1,4 @@
-// Swiping a song right queues it.
+// Swiping a song right queues it, and starting asks first.
 import { screen } from '@testing-library/react-native';
 import { Alert } from 'react-native';
 import { act } from '@testing-library/react-native';
@@ -76,4 +76,23 @@ test('the "added" note lets touches through to the songs under it', async () => 
   await openApp();
   await swipeSong(120);
   expect(screen.getByTestId('queued-note', { includeHiddenElements: true }).props.pointerEvents).toBe('none');
+});
+
+test('"I\'m on aux" never starts a session without a yes', async () => {
+  await openAppFresh();
+  await press(screen.getByText("I'm on aux"));
+  expect(screen.getByText('Start a session?')).toBeTruthy();
+  await press(screen.getByText('Not now'));
+  expect(server.state.calls).toEqual([]);
+  expect(screen.getByText("I'm on aux")).toBeTruthy();
+});
+
+test('if she starts while your question is open, saying yes plays nothing on her session', async () => {
+  await openAppFresh();
+  await press(screen.getByText('Calm Down'));
+  await server.onAux('mix', false);
+  await wait(4000);
+  server.state.calls.length = 0;
+  await press(screen.getByText('Start'));
+  expect(server.state.calls).toEqual([]);
 });

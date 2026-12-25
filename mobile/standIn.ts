@@ -1,6 +1,6 @@
 // A pretend server, for the tests and for trying screens with no mobile/.env.
 // Awkward on purpose, like the real one: what is playing only changes when Spotify is "looked at" (tick).
-import { type Drive, type MixSong, type QueueRow, type Server, ServerError, type Service, type Track } from './server';
+import { type Drive, type HostCommand, type Mix, type MixSong, type QueueRow, type Server, ServerError, type Service, type Track } from './server';
 
 const TITLES: [string, string, boolean][] = [
   ['Great Guy', 'Asake', true],
@@ -16,7 +16,7 @@ const TITLES: [string, string, boolean][] = [
 ];
 
 export const standInSongs = (): MixSong[] =>
-  TITLES.map(([title, artist, tomis], i) => ({ id: `s${i + 1}`, trackId: `t${i + 1}`, title, artist, seconds: 200, ownerId: tomis ? 'tomi' : 'her', image: null }));
+  TITLES.map(([title, artist, tomis], i) => ({ id: `s${i + 1}`, trackId: `t${i + 1}`, isrc: `isrc${i + 1}`, title, artist, seconds: 200, ownerId: tomis ? 'tomi' : 'her', image: null }));
 
 type Options = { service?: Service; driving?: boolean; startedBy?: string; songs?: MixSong[] };
 
@@ -30,13 +30,16 @@ export function standInServer(options: Options = {}) {
     calls: [] as string[],
     looks: [] as (() => void)[], // what the next look at Spotify will show
     history: [] as string[], // songs left behind, newest last
+    mixes: [{ id: 'mix', name: 'Car Mix' }] as Mix[],
+    added: {} as Record<string, MixSong[]>, // songs of the other Mixes
+    commands: [] as HostCommand[], // taps waiting for the Apple phone
   };
   let made = 0;
 
-  const startDrive = (by: string): Drive => ({ sessionId: `drive${++made}`, startedBy: by, device: 'iPhone', isPlaying: true, trackId: null, progressMs: 0, lookedAt: null, shuffle: false });
+  const startDrive = (by: string): Drive => ({ sessionId: `drive${++made}`, mixId: 'mix', startedBy: by, hostId: by, service: by === 'her' ? 'apple' : 'spotify', epoch: 0, device: by === 'her' ? 'her iPhone' : 'iPhone', isPlaying: true, trackId: null, progressMs: 0, lookedAt: null, shuffle: false });
   const show = (change: Partial<Drive>) => state.looks.push(() => state.drive && Object.assign(state.drive, change, { lookedAt: `look${++made}` }));
   const row = (song: MixSong, status: QueueRow['status'] = 'waiting'): QueueRow => ({
-    id: `q${++made}`, trackId: song.trackId, title: song.title, artist: song.artist, seconds: song.seconds, ownerId: song.ownerId, queuedBy: song.ownerId, status,
+    id: `q${++made}`, trackId: song.trackId, isrc: song.isrc, title: song.title, artist: song.artist, seconds: song.seconds, ownerId: song.ownerId, queuedBy: song.ownerId, status,
   });
   if (options.driving) {
     state.drive = { ...startDrive(options.startedBy ?? 'tomi'), trackId: state.songs[0]?.trackId ?? null };
@@ -53,8 +56,31 @@ export function standInServer(options: Options = {}) {
     async home() {
       return { me, spotifyId: 'tomi', mixId: 'mix' };
     },
-    async songs() {
-      return [...state.songs];
+    async songs(mixId) {
+      return [...(mixId === 'mix' ? state.songs : (state.added[mixId] ?? []))];
+    },
+    async mixes() {
+      return [...state.mixes];
+    },
+    async createMix(name) {
+      log(`createMix ${name}`);
+      const id = `mix${++made}`;
+      state.mixes.push({ id, name });
+      return id;
+    },
+    async addToMix(songId, mixId) {
+      log(`addToMix ${songId} ${mixId}`);
+      const there = (state.added[mixId] ??= []);
+      if (there.some((s) => s.id === songId)) return false;
+      there.push(state.songs.find((s) => s.id === songId)!);
+      return true;
+    },
+    async hostReport(_sessionId, epoch, now) {
+      const drive = state.drive;
+      if (!drive || drive.epoch !== epoch || drive.hostId !== me.id) return { host: false, commands: [] };
+      Object.assign(drive, { isPlaying: now.playing, trackId: now.trackId ?? drive.trackId, progressMs: now.progressMs, lookedAt: `look${++made}` });
+      for (const item of state.queue) if (now.played.includes(item.id)) item.status = 'played';
+      return { host: true, commands: state.commands.splice(0) };
     },
     async drive() {
       return state.drive && { ...state.drive };
@@ -62,11 +88,14 @@ export function standInServer(options: Options = {}) {
     async queue() {
       return state.queue.map((item) => ({ ...item }));
     },
-    async onAux(_mixId, shuffle) {
-      log('onAux');
-      if (state.drive) return;
-      state.drive = { ...startDrive(me.id), shuffle };
-      show({ trackId: state.songs[0]?.trackId ?? null });
+    async onAux(mixId, shuffle, takeOver) {
+      log(takeOver ? 'takeOver' : 'onAux');
+      if (state.drive) {
+        if (takeOver) Object.assign(state.drive, { hostId: me.id, service: me.service, epoch: state.drive.epoch + 1, isPlaying: true });
+        return;
+      }
+      state.drive = { ...startDrive(me.id), mixId, shuffle };
+      if (service === 'spotify') show({ trackId: state.songs[0]?.trackId ?? null });
     },
     async player(_mixId, action, song) {
       log(song ? `${action} ${Object.values(song)[0]}` : action);
@@ -75,7 +104,14 @@ export function standInServer(options: Options = {}) {
         state.queue = [];
         return { paused: true };
       }
-      need();
+      if (need().service === 'apple') {
+        if (action === 'shuffle' && song && 'on' in song) state.drive!.shuffle = song.on;
+        else {
+          const trackId = song && 'song_id' in song ? state.songs.find((s) => s.id === song.song_id)!.trackId : null;
+          state.commands.push({ action: action as HostCommand['action'], trackId, itemId: null });
+        }
+        return {};
+      }
       if (action === 'shuffle' && song && 'on' in song) state.drive!.shuffle = song.on;
       if (action === 'previous') show({ trackId: state.history.pop() ?? state.drive!.trackId, progressMs: 0, isPlaying: true });
       if (action === 'next' || action === 'play') state.history.push(state.drive!.trackId!);

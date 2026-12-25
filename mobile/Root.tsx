@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import App from './App';
+import { applePlayer } from './modules/apple-player';
 import { supabaseServer } from './server';
 import { SignIn } from './SignIn';
 import { standInServer } from './standIn';
@@ -34,5 +35,5 @@ export default function Root() {
   if (!supabase) return <App server={server} />;
   if (signedIn === null) return null;
   if (!signedIn) return <SignIn auth={supabase.auth} />;
-  return <App server={server} onSignOut={() => supabase!.auth.signOut()} />;
+  return <App server={server} player={applePlayer} onSignOut={() => supabase!.auth.signOut()} />;
 }

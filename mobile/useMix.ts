@@ -1,7 +1,7 @@
 // The app is a remote control: this keeps what the server says, and what you just tapped.
 import { useEffect, useRef, useState } from 'react';
 import { Alert, AppState, Linking } from 'react-native';
-import { type Drive, type Home, type MixSong, type QueueRow, type Server, ServerError } from './server';
+import { type Drive, type Home, type Mix, type MixSong, type QueueRow, type Server, ServerError } from './server';
 
 export const DRIVE_POLL_MS = 3000;
 const GIVE_UP_MS = 10000; // a read with no answer
@@ -35,6 +35,11 @@ export function useMix(server: Server) {
   const [home, setHome] = useState<Home | null>(null);
   const [songs, setSongs] = useState<MixSong[] | null>(null); // null = not loaded yet, which is not "empty"
   const [failed, setFailed] = useState<string | null>(null);
+  const [mixes, setMixes] = useState<Mix[]>([]);
+  const [viewing, setViewing] = useState<string | null>(null); // the Mix on screen; null = Car Mix
+  const viewingRef = useRef(viewing);
+  viewingRef.current = viewing;
+  const [driveSongs, setDriveSongs] = useState<MixSong[]>([]); // when the drive plays a different Mix
   const [drive, setDrive] = useState<Drive | null>(null);
   const [queue, setQueue] = useState<QueueRow[]>([]);
   const [intent, setIntent] = useState<Intent | null>(null);
@@ -64,7 +69,7 @@ export function useMix(server: Server) {
     if (!at) return;
     const mine = ++version.current;
     try {
-      const nextDrive = await within(server.drive(at.mixId));
+      const nextDrive = await within(server.drive(viewingRef.current ?? at.mixId));
       const nextQueue = nextDrive ? await within(server.queue(nextDrive.sessionId)) : [];
       if (mine !== version.current || !alive.current) return;
       driveRef.current = nextDrive;
@@ -87,7 +92,8 @@ export function useMix(server: Server) {
         setHome(at);
       }
       const check = refresh(); // the drive matters most, so it does not wait for the songs
-      const list = await within(server.songs(at.mixId), SONGS_GIVE_UP_MS);
+      within(server.mixes()).then((all) => alive.current && setMixes(all), () => {});
+      const list = await within(server.songs(viewingRef.current ?? at.mixId), SONGS_GIVE_UP_MS);
       if (mine === songsVersion.current && alive.current) {
         setSongs(list);
         setFailed(null);
@@ -98,8 +104,22 @@ export function useMix(server: Server) {
     }
   }
 
+  function openMix(id: string) {
+    if (id === (viewingRef.current ?? homeRef.current?.mixId)) return;
+    viewingRef.current = id;
+    setViewing(id);
+    setSongs(null);
+    load();
+  }
+
+  const viewed = viewing ?? home?.mixId;
+  useEffect(() => {
+    if (!drive || drive.mixId === viewed) return setDriveSongs([]);
+    server.songs(drive.mixId).then((list) => alive.current && setDriveSongs(list), () => {});
+  }, [drive?.mixId, viewed]);
+
   // one poll at a time, and none while the app is away
-  const wake = useRef<{ until: number; left: boolean; songId?: string } | null>(null);
+  const wake = useRef<{ until: number; left: boolean; songId?: string; takeOver?: boolean } | null>(null);
   useEffect(() => {
     alive.current = true;
     let timer: ReturnType<typeof setTimeout>;
@@ -127,7 +147,7 @@ export function useMix(server: Server) {
         const waiting = wake.current;
         if (waiting?.left) {
           wake.current = null;
-          if (Date.now() < waiting.until) start(waiting.songId, true);
+          if (Date.now() < waiting.until) start(waiting.songId, true, waiting.takeOver);
         }
       }
     });
@@ -171,6 +191,9 @@ export function useMix(server: Server) {
     }
   }
 
+  // taps go to the Mix that is playing; with nothing on, to the one on screen
+  const mixNow = () => driveRef.current?.mixId ?? viewingRef.current ?? homeRef.current!.mixId;
+
   async function openSpotify() {
     try {
       await Linking.openURL('spotify:');
@@ -180,8 +203,8 @@ export function useMix(server: Server) {
     }
   }
 
-  // "I'm on aux", then the song you tapped, if you tapped one
-  async function start(songId?: string, woken = false) {
+  // "I'm on aux", then the song you tapped, if you tapped one. takeOver moves a running session here.
+  async function start(songId?: string, woken = false, takeOver = false) {
     const at = homeRef.current;
     if (!at) return;
     setStarting(true);
@@ -189,7 +212,7 @@ export function useMix(server: Server) {
     try {
       for (let attempt = 1; ; attempt++) {
         try {
-          await server.onAux(at.mixId, shuffleNext.current);
+          await server.onAux(mixNow(), shuffleNext.current, takeOver);
           break;
         } catch (error) {
           const noDevice = (error as ServerError).code === 'no_device';
@@ -199,14 +222,14 @@ export function useMix(server: Server) {
           }
           if (noDevice && woken) throw new ServerError('no_device', "Press play in Spotify, then come back and tap I'm on aux.");
           if (noDevice) {
-            wake.current = { until: Date.now() + WAKE_MS, left: false, songId };
+            wake.current = { until: Date.now() + WAKE_MS, left: false, songId, takeOver };
             if (await openSpotify()) return;
             wake.current = null;
           }
           throw error;
         }
       }
-      if (songId) await server.player(at.mixId, 'play', { song_id: songId });
+      if (songId) await server.player(mixNow(), 'play', { song_id: songId });
       lookSoon();
     } catch (error) {
       say(error);
@@ -226,7 +249,7 @@ export function useMix(server: Server) {
     want(next);
     waiting.current = async () => {
       try {
-        await server.player(at.mixId, action, song);
+        await server.player(mixNow(), action, song);
         lookSoon();
       } catch (error) {
         if (next && intentRef.current === next) want(null); // a newer tap keeps its own
@@ -256,7 +279,7 @@ export function useMix(server: Server) {
     if (!driveRef.current || !at) return;
     version.current++;
     try {
-      await server.player(at.mixId, 'shuffle', { on });
+      await server.player(mixNow(), 'shuffle', { on });
     } catch (error) {
       say(error);
     }
@@ -267,7 +290,29 @@ export function useMix(server: Server) {
   return {
     home,
     songs,
+    driveSongs,
     failed,
+    mixes,
+    mixId: viewed,
+    openMix,
+    async createMix(name: string, then?: (mixId: string) => void) {
+      try {
+        const id = await server.createMix(name);
+        setMixes(await server.mixes());
+        then ? then(id) : openMix(id);
+      } catch (error) {
+        say(error);
+      }
+    },
+    async addToMix(song: MixSong, mixId: string, mixName: string) {
+      try {
+        const added = await server.addToMix(song.id, mixId);
+        Alert.alert(added ? `Added to ${mixName}` : `Already in ${mixName}`);
+      } catch (error) {
+        say(error);
+      }
+    },
+    takeOver: () => start(undefined, false, true),
     drive,
     queue,
     offline,
@@ -293,7 +338,7 @@ export function useMix(server: Server) {
       if (!at) return;
       version.current++;
       try {
-        const reply = await server.player(at.mixId, 'end');
+        const reply = await server.player(mixNow(), 'end');
         driveRef.current = null;
         setDrive(null);
         setQueue([]);
@@ -309,7 +354,7 @@ export function useMix(server: Server) {
       if (!at) return;
       version.current++;
       try {
-        await server.queueAdd(at.mixId, song.id);
+        await server.queueAdd(mixNow(), song.id);
         await server.tick().catch(() => {}); // hand it to Spotify now; the timer would otherwise
       } catch (error) {
         say(error); // never sent twice: the list is read again below

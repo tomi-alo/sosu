@@ -20,6 +20,7 @@ type Props = {
   onRemove: (key: string) => void;
   covers: Record<string, string>;
   ringSongs: { id: string }[];
+  mixName: string;
   myName: string;
   herName: string;
   colors: Colors;
@@ -139,7 +140,7 @@ export function Player(props: Props) {
             <View style={[styles.handle, { backgroundColor: colors.line }]} />
             <View style={styles.top}>
               <View style={styles.tap} />
-              <Text style={[styles.small, { color: colors.soft }]}>Car Mix</Text>
+              <Text style={[styles.small, { color: colors.soft }]}>{props.mixName}</Text>
               <View style={styles.tap} />
             </View>
 
@@ -196,7 +197,7 @@ export function Player(props: Props) {
             <View style={[styles.handle, { backgroundColor: colors.line }]} />
             <View style={styles.top}>
               <View style={styles.tap} />
-              <Text style={[styles.small, { color: colors.soft }]}>Car Mix</Text>
+              <Text style={[styles.small, { color: colors.soft }]}>{props.mixName}</Text>
               <View style={styles.tap} />
             </View>
               {/* the player shrinks to one line above the queue */}

@@ -3,7 +3,7 @@
     "name": "sosu",
     "slug": "sosu",
     "scheme": "sosu",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -15,6 +15,12 @@
       },
       "runtimeVersion": {
         "policy": "appVersion"
+      },
+      "infoPlist": {
+        "NSAppleMusicUsageDescription": "sosu plays your shared playlists on Apple Music.",
+        "UIBackgroundModes": [
+          "audio"
+        ]
       }
     },
     "android": {

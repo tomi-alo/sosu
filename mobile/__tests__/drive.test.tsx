@@ -60,11 +60,11 @@ test('tapping a song with nobody on aux asks first, then starts and plays that s
   expect(miniTitle()).toBe('Calm Down');
 });
 
-test('on her phone the button never offers what only Tomi can do', async () => {
+test('a build that cannot play Apple Music never starts a session from her phone', async () => {
   await open(standInServer({ service: 'apple' }));
   await press(screen.getByText("I'm on aux"));
   await press(screen.getByLabelText('Play Car Mix'));
-  expect(Alert.alert).toHaveBeenCalledWith('Only Tomi can start the music for now.');
+  expect(Alert.alert).toHaveBeenCalledWith('Update sosu in TestFlight to play on your phone.');
   expect(server.state.calls).toEqual([]);
 });
 
@@ -197,7 +197,7 @@ test('the end of a song never presses next', async () => {
 
 test('a queued song from search keeps its title while it plays', async () => {
   await openApp();
-  server.state.queue.push({ id: 'q9', trackId: 'zz', title: 'New One', artist: 'X', seconds: 100, ownerId: 'her', queuedBy: 'her', status: 'played' });
+  server.state.queue.push({ id: 'q9', trackId: 'zz', isrc: null, title: 'New One', artist: 'X', seconds: 100, ownerId: 'her', queuedBy: 'her', status: 'played' });
   server.state.drive!.trackId = 'zz';
   await wait(4000);
   expect(miniTitle()).toBe('New One');

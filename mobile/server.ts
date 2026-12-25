@@ -3,10 +3,15 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 export type Service = 'spotify' | 'apple';
 export type Home = { me: { id: string; service: Service }; spotifyId: string; mixId: string };
-export type MixSong = { id: string; trackId: string; title: string; artist: string; seconds: number; ownerId: string | null; image: string | null };
+export type Mix = { id: string; name: string };
+export type MixSong = { id: string; trackId: string; isrc: string | null; title: string; artist: string; seconds: number; ownerId: string | null; image: string | null };
 export type Drive = {
   sessionId: string;
+  mixId: string;
   startedBy: string | null;
+  hostId: string | null; // whose phone plays
+  service: Service;
+  epoch: number; // goes up when the host changes
   device: string | null;
   isPlaying: boolean;
   trackId: string | null;
@@ -15,7 +20,7 @@ export type Drive = {
   shuffle: boolean;
 };
 export type QueueStatus = 'waiting' | 'sent' | 'played' | 'removed' | 'refused' | 'unconfirmed';
-export type QueueRow = { id: string; trackId: string; title: string; artist: string; seconds: number; ownerId: string | null; queuedBy: string | null; status: QueueStatus };
+export type QueueRow = { id: string; trackId: string; isrc: string | null; title: string; artist: string; seconds: number; ownerId: string | null; queuedBy: string | null; status: QueueStatus };
 export type Track = { spotify_track_id: string; isrc: string | null; title: string; artist: string; duration_ms: number; image: string | null };
 export type Playlist = { id: string; name: string; songs: number };
 export type ImportReply = {
@@ -27,12 +32,19 @@ export type ImportReply = {
 };
 export type PlayerAction = 'pause' | 'resume' | 'next' | 'previous' | 'shuffle' | 'end' | 'play';
 
+export type HostCommand = { action: 'pause' | 'resume' | 'next' | 'previous' | 'play'; trackId: string | null; itemId: string | null };
+export type HostState = { playing: boolean; trackId: string | null; progressMs: number; played: string[] };
+
 export interface Server {
   home(): Promise<Home>;
   songs(mixId: string): Promise<MixSong[]>;
-  drive(mixId: string): Promise<Drive | null>;
+  drive(mixId: string): Promise<Drive | null>; // the one that is on, whichever Mix it plays
+  mixes(): Promise<Mix[]>;
+  createMix(name: string): Promise<string>;
+  addToMix(songId: string, mixId: string): Promise<boolean>; // false = it was already there
+  hostReport(sessionId: string, epoch: number, state: HostState): Promise<{ host: boolean; commands: HostCommand[] }>;
   queue(sessionId: string): Promise<QueueRow[]>; // every status: a song that is playing is already "played"
-  onAux(mixId: string, shuffle: boolean): Promise<void>;
+  onAux(mixId: string, shuffle: boolean, takeOver?: boolean): Promise<void>;
   player(mixId: string, action: PlayerAction, what?: { song_id: string } | { item_id: string } | { on: boolean }): Promise<{ paused?: boolean }>;
   tick(): Promise<void>;
   queueAdd(mixId: string, songId: string): Promise<void>;
@@ -96,6 +108,7 @@ export function supabaseServer(client: SupabaseClient): Server {
       return rows.map((r) => ({
         id: r.id,
         trackId: r.spotify_track_id,
+        isrc: r.isrc ?? null,
         title: r.title,
         artist: r.artist,
         seconds: Math.round((r.duration_ms ?? 0) / 1000),
@@ -105,11 +118,18 @@ export function supabaseServer(client: SupabaseClient): Server {
     },
 
     async drive(mixId) {
-      const row: any = read(await client.rpc('active_session', { p_mix: mixId }));
+      let reply = await client.rpc('current_drive');
+      // a database without the newer function yet
+      if (reply.error?.code === 'PGRST202') reply = await client.rpc('active_session', { p_mix: mixId });
+      const row: any = read(reply);
       if (!row) return null;
       return {
         sessionId: row.id,
+        mixId: row.mix_id,
         startedBy: row.started_by,
+        hostId: row.host_id ?? row.started_by,
+        service: row.service ?? 'spotify',
+        epoch: row.epoch ?? 0,
         device: row.device_name,
         isPlaying: row.is_playing,
         trackId: row.current_track_id,
@@ -124,6 +144,7 @@ export function supabaseServer(client: SupabaseClient): Server {
       return rows.map((r) => ({
         id: r.id,
         trackId: r.spotify_track_id,
+        isrc: r.isrc ?? null,
         title: r.title,
         artist: r.artist,
         seconds: Math.round((r.duration_ms ?? 0) / 1000),
@@ -133,8 +154,24 @@ export function supabaseServer(client: SupabaseClient): Server {
       }));
     },
 
-    async onAux(mixId, shuffle) {
-      await invoke('on-aux', { mix_id: mixId, shuffle });
+    async mixes() {
+      return read(await client.from('mixes').select('id, name').order('created_at')) as Mix[];
+    },
+    async createMix(name) {
+      return read(await client.rpc('create_mix', { p_name: name })) as string;
+    },
+    async addToMix(songId, mixId) {
+      return read(await client.rpc('mix_add_song', { p_song: songId, p_mix: mixId })) as boolean;
+    },
+    async hostReport(sessionId, epoch, state) {
+      return read(await client.rpc('host_report', {
+        p_session: sessionId, p_epoch: epoch, p_playing: state.playing, p_track: state.trackId,
+        p_progress: state.progressMs, p_played: state.played,
+      })) as { host: boolean; commands: HostCommand[] };
+    },
+
+    async onAux(mixId, shuffle, takeOver) {
+      await invoke('on-aux', { mix_id: mixId, shuffle, ...(takeOver && { take_over: true }) });
     },
     player: (mixId, action, what) => invoke('player', { mix_id: mixId, action, ...what }),
     async tick() {

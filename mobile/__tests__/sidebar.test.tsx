@@ -22,13 +22,18 @@ test('it does not claim a Spotify connection that does not exist', async () => {
   expect(screen.queryByText('Connected')).toBeNull();
 });
 
-test.each([
-  ['Switch music service', 'Apple Music comes later'],
-  ['Sign out', 'Sign-in is not set up yet'],
-])('%s says it is not ready instead of doing nothing', async (button, message) => {
+test('Sign out says it is not ready instead of doing nothing', async () => {
   await open();
-  await press(screen.getByLabelText(button));
-  expect(Alert.alert).toHaveBeenCalledWith(message);
+  await press(screen.getByLabelText('Sign out'));
+  expect(Alert.alert).toHaveBeenCalledWith('Sign-in is not set up yet');
+});
+
+test('Switch music service says why it cannot, and hides it again', async () => {
+  await open();
+  await press(screen.getByLabelText('Switch music service'));
+  expect(screen.getByText(/You play on Spotify\. It can't be switched/)).toBeTruthy();
+  await press(screen.getByLabelText('Switch music service'));
+  expect(screen.queryByText(/can't be switched/)).toBeNull();
 });
 
 test('a pasted link is sent to be imported, and stays in the box', async () => {

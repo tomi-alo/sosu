@@ -31,11 +31,13 @@ const WIDTH = 312;
 export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, onPhoto, mode, onMode, colors, veil, onSignOut, startPage, importing }: Props) {
   const [page, setPage] = useState<'menu' | 'lists'>('menu');
   const slide = useRef(new Animated.Value(WIDTH)).current;
+  const [explaining, setExplaining] = useState(false); // why the service can't be switched
   const styles = makeStyles(colors);
 
   useEffect(() => {
     if (!visible) return;
     setPage(startPage);
+    setExplaining(false);
     slide.setValue(WIDTH);
     Animated.timing(slide, { toValue: 0, duration: 260, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
   }, [visible]);
@@ -73,10 +75,15 @@ export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, 
 
             <Text style={styles.label}>Music</Text>
             <SpotifyCard colors={colors} />
-            <Springy style={styles.line} onPress={() => Alert.alert('Apple Music comes later')} accessibilityLabel="Switch music service">
+            <Springy style={styles.line} onPress={() => setExplaining(!explaining)} accessibilityLabel="Switch music service">
               <Text style={styles.body}>Switch music service</Text>
-              {chevron}
+              <Ionicons name={explaining ? 'chevron-down' : 'chevron-forward'} size={20} color={colors.soft} />
             </Springy>
+            {explaining && (
+              <Appear>
+                <Text style={[styles.soft, styles.why]}>You play on {importing.isTomi ? 'Spotify' : 'Apple Music'}. It can't be switched: sosu is set up for one Spotify person and one Apple Music person.</Text>
+              </Appear>
+            )}
             <Springy style={[styles.card, styles.row]} onPress={() => setPage('lists')} accessibilityLabel="Our playlists">
               <View>
                 <Text style={styles.strong}>Our playlists</Text>
@@ -129,6 +136,7 @@ const makeStyles = (colors: Colors) =>
     strong: { color: colors.text, fontSize: 16, fontWeight: '600' },
     soft: { color: colors.soft, fontSize: 14 },
     under: { marginTop: 4 },
+    why: { marginBottom: 12 },
     label: { color: colors.soft, fontSize: 14, marginTop: 32, marginBottom: 8 },
     segments: { flexDirection: 'row', gap: 4, padding: 4, borderRadius: 14, backgroundColor: colors.background },
     segment: { flex: 1, height: 44, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },

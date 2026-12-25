@@ -118,10 +118,15 @@ They use port 8765. Restart Supabase (`stop`, `start`) after changing `config.js
 
 ## Not built
 
-- **Shuffle** (decided in the design session). sosu does not touch Spotify's shuffle setting, so if it is on in
-  Spotify, Car Mix plays shuffled.
-- Take over, her phone hosting, making a second Mix, removing a song from a Mix, the Apple Music copy of a Mix,
-  "paste a song list", stats.
+- Removing a song from a Mix, the Apple Music copy of a Mix, "paste a song list", stats.
+
+## Her phone as host
+
+- Apple has no remote control, so her app plays the music (MusicKit), reports what is playing with
+  `host_report`, and picks up the other phone's taps from `host_commands`.
+- **Unproven on a phone:** whether iOS keeps her app awake while music plays. If it does not, songs already
+  loaded should carry on, and queued songs and the other phone's taps wait until she opens sosu.
+- The build needs the **MusicKit App Service** ticked for `com.tomialo.sosu` in the Apple developer portal.
 
 ## Known limits
 

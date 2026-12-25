@@ -41,7 +41,8 @@ If the host changes mid-session, the rest of the queue is re-matched to the new 
   playing to be controllable, so "I'm on aux" opens Spotify first (`spotify:` link), then sosu picks the
   device, transfers playback and plays. (Untested.)
 - **Apple Music host:** Apple has no internet remote. Her sosu app plays the music itself (MusicKit), and
-  playing audio keeps the app awake in the background so it can apply adds. (Not proven yet: Spike 2b.)
+  it keeps the next 50 songs loaded in the player. Whether playing music keeps the app awake to apply later
+  adds is not proven yet, and Apple's docs do not promise it.
 - The player sits behind an **adapter** (one interface, one implementation per service): Spotify first,
   Apple Music after the Apple Developer Program is paid (around Dec 17).
 

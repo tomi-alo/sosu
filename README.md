@@ -7,12 +7,14 @@ An iPhone app for two people on different music services (Spotify and Apple Musi
 In development. The app is connected to its server, and has not been tried on a real drive yet.
 
 **Built**
-- Car Mix with your real songs: tap one to play it, start a session with "I'm on aux", pause, skip, and a queue you can spin, reorder and remove from.
+- Mixes with your real songs: tap one to play it, start a session with "I'm on aux", pause, skip, previous, shuffle, and a queue you can spin, reorder and remove from.
+- Either phone can start a session or take over. The Apple Music phone plays the music itself (MusicKit).
+- More than one Mix, and "Add to another Mix".
 - Importing Spotify playlists and an Apple Music playlist link, and searching to add a song or play it next.
 - A sidebar with Connect Spotify, your photo, names and light, dark or automatic theme.
 - Sign-in with email and password.
 
-**Not built:** shuffle, previous, jumping within a song, hosting from an Apple Music phone, and syncing photos and the description.
+**Not built:** jumping within a song, and syncing photos and the description. Playing from the Apple Music phone has only been run against a pretend player.
 
 - Spikes: Spotify login and API calls, reading an Apple Music playlist link, matching songs across the two.
 

@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Animated, Easing, Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Animated, Easing, Image, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler';
+import Reanimated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { SpotifyCard } from './ConnectSpotify';
 import { Appear, Springy } from './Motion';
@@ -31,17 +32,27 @@ type Props = {
 const WIDTH = 312;
 const AWAY = 80; // how far right counts as "take me back"
 
-// a rightward swipe, and nothing else: up and down still scrolls
-function useSwipeBack(testID: string, back: () => void) {
-  return usePanGesture({
+const LAND = { damping: 32, stiffness: 260, overshootClamping: true }; // no bounce
+
+// a rightward swipe, and nothing else: up and down still scrolls. What you are leaving follows your finger
+function useSwipeBack(testID: string, width: number, back: () => void) {
+  const x = useSharedValue(0);
+  const gesture = usePanGesture({
     testID,
     activeOffsetX: 20,
     failOffsetY: [-12, 12],
+    onUpdate: (e) => {
+      'worklet';
+      x.value = Math.max(0, e.translationX);
+    },
     onDeactivate: (e) => {
       'worklet';
-      if (!e.canceled && e.translationX >= AWAY) scheduleOnRN(back);
+      if (!e.canceled && e.translationX >= AWAY) x.value = withSpring(width, LAND, () => scheduleOnRN(back));
+      else x.value = withSpring(0, LAND);
     },
   });
+  const style = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
+  return { gesture, style, x };
 }
 
 export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, onPhoto, mode, onMode, colors, veil, onSignOut, startPage, importing }: Props) {
@@ -49,8 +60,13 @@ export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, 
   const slide = useRef(new Animated.Value(WIDTH)).current;
   const [explaining, setExplaining] = useState(false); // why the service can't be switched
   const styles = makeStyles(colors);
-  const shut = useSwipeBack('menu-swipe', onClose);
-  const toMenu = useSwipeBack('lists-swipe', () => setPage('menu'));
+  const screen = useWindowDimensions().width;
+  const shut = useSwipeBack('menu-swipe', WIDTH, onClose);
+  const toMenu = useSwipeBack('lists-swipe', screen, () => setPage('menu'));
+  // whatever was swiped off comes back in its place the next time it is shown
+  useEffect(() => {
+    if (visible) shut.x.value = toMenu.x.value = 0;
+  }, [visible, page]);
 
   useEffect(() => {
     if (!visible) return;
@@ -67,9 +83,10 @@ export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, 
       {/* a Modal is its own window, so gestures need their own root inside it */}
       <GestureHandlerRootView style={styles.fill}>
       {page === 'menu' ? (
-        <GestureDetector gesture={shut}>
+        <GestureDetector gesture={shut.gesture}>
         <View style={styles.fill}>
           <Pressable style={styles.dim} onPress={onClose} accessibilityLabel="Close menu" />
+          <Reanimated.View pointerEvents="box-none" style={[StyleSheet.absoluteFill, shut.style]}>
           <Animated.View style={[styles.panel, { transform: [{ translateX: slide }] }]}>
             <View style={styles.who}>
               <Springy style={styles.photo} onPress={onPhoto} accessibilityLabel="Change your photo">
@@ -120,11 +137,14 @@ export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, 
               </Springy>
             </View>
           </Animated.View>
+          </Reanimated.View>
         </View>
         </GestureDetector>
       ) : (
-        <GestureDetector gesture={toMenu}>
+        <GestureDetector gesture={toMenu.gesture}>
         <View style={styles.fill}>
+        <View pointerEvents="none" style={styles.dim} />
+        <Reanimated.View style={[styles.fill, toMenu.style]}>
         <Appear from="right" style={styles.page}>
         <ScrollView contentContainerStyle={styles.pageContent} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
           <Springy style={styles.back} onPress={() => setPage('menu')} accessibilityLabel="Back">
@@ -136,6 +156,7 @@ export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, 
           <Playlists {...importing} colors={colors} />
         </ScrollView>
         </Appear>
+        </Reanimated.View>
         </View>
         </GestureDetector>
       )}

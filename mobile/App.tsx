@@ -6,7 +6,7 @@ import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { Appear, Loading, NowPlaying, Pop, Springy } from './Motion';
+import { Appear, Loading, NowPlaying, Pop, Springy, Still } from './Motion';
 import { SwipeToQueue } from './SwipeToQueue';
 import { ShuffleButton } from './ShuffleButton';
 import { Sidebar, type Mode } from './Sidebar';
@@ -288,7 +288,7 @@ export default function App({ server, player = null, onSignOut }: Props) {
     const warm = orange(song.ownerId);
     return (
       <SwipeToQueue id={where + song.id} colour={isTomi ? colors.me : colors.her} onQueue={() => addToQueue(song)}>
-        <Springy testID={`${where || 'row-'}${song.title}`} style={styles.row} onPress={() => tapSong(song)} onLongPress={() => songMenu(song)}>
+        <Still testID={`${where || 'row-'}${song.title}`} style={styles.row} onPress={() => tapSong(song)} onLongPress={() => songMenu(song)}>
           <View style={styles.art}>
             {covers[song.trackId] && <Image source={{ uri: covers[song.trackId] }} style={styles.coverImage} />}
             {now && (
@@ -302,7 +302,7 @@ export default function App({ server, player = null, onSignOut }: Props) {
             <Text style={styles.soft}>{song.artist}{song.seconds ? ` · ${clock(song.seconds)}` : ''}</Text>
           </View>
           <Text accessibilityLabel={`added by ${warm ? orangeName : blueName}`}>{warm ? '🧡' : '🩵'}</Text>
-        </Springy>
+        </Still>
       </SwipeToQueue>
     );
   }
@@ -350,13 +350,13 @@ export default function App({ server, player = null, onSignOut }: Props) {
 
         {}
         <View style={styles.coverShadow}>
-          <Springy style={styles.cover} onPress={() => pickPhoto('cover', setCover)}>
+          <Still testID="cover" style={styles.cover} onPress={() => pickPhoto('cover', setCover)}>
             {cover ? (
               <Image testID="cover-photo" source={{ uri: cover }} style={styles.coverImage} />
             ) : (
               <Text style={styles.soft}>Add a photo of you two</Text>
             )}
-          </Springy>
+          </Still>
         </View>
         <View style={styles.titleRow}>
           <Springy style={styles.mixButton} onPress={() => chooseMix('Your Mixes', undefined, (id) => mix.openMix(id))} accessibilityLabel="Change Mix">

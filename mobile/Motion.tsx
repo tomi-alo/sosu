@@ -10,6 +10,11 @@ export function Springy({ style, ...props }: Omit<PressableProps, 'style'> & { s
   return <AnimatedPressable {...props} onPressIn={() => to(0.92)} onPressOut={() => to(1)} style={[style, { transform: [{ scale }] }]} />;
 }
 
+// for the big things you scroll past: they only dim, and only once your finger has rested there
+export function Still({ style, ...props }: Omit<PressableProps, 'style'> & { style?: StyleProp<ViewStyle> }) {
+  return <Pressable {...props} unstable_pressDelay={120} style={({ pressed }) => [style, pressed && { opacity: 0.6 }]} />;
+}
+
 // for things that appear and go away: it stays on screen long enough to animate out
 export function Pop({ show, style, children }: { show: boolean; style?: StyleProp<ViewStyle>; children: ReactNode }) {
   const [mounted, setMounted] = useState(show);

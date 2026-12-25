@@ -106,3 +106,14 @@ test('a search that has not answered shows that it is loading', async () => {
   await wait(100);
   expect(screen.getByTestId('loading')).toBeTruthy();
 });
+
+// rows you scroll past must not shrink and spring back under your finger
+test('touching a song or the cover to scroll does not make it bounce', async () => {
+  await openAppFresh();
+  for (const target of [screen.getByTestId('row-Calm Down'), screen.getByTestId('cover')]) {
+    await fireEvent(target, 'pressIn');
+    await wait(50);
+    expect(Object.assign({}, ...[target.props.style].flat()).transform).toBeUndefined();
+    expect(target.props.onPress ?? target.props.onClick).toBeDefined();
+  }
+});

@@ -171,8 +171,13 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
   const isPlaying = !!drive && (intent?.kind === 'paused' ? false : intent?.kind === 'playing' || intent?.kind === 'track' ? true : drive.isPlaying);
   const elapsed = () => anchor.current.ms + (anchor.current.running ? Date.now() - anchor.current.at : 0);
   const newSong = intent?.kind === 'track';
-  const key = `${trackId}|${newSong ? 'tapped' : drive?.isPlaying ? drive.lookedAt : 'still'}`;
-  if (key !== anchor.current.key) {
+  // where you just dragged to, until a look has had time to agree
+  const sought = useRef<{ trackId: string; ms: number; at: number; until: number } | null>(null);
+  const held = sought.current?.trackId === trackId && Date.now() < sought.current.until ? sought.current : null;
+  const key = `${trackId}|${newSong ? 'tapped' : held ? `sought${held.at}` : drive?.isPlaying ? drive.lookedAt : 'still'}`;
+  if (held && key !== anchor.current.key) {
+    anchor.current = { key, ms: held.ms, at: held.at, running: isPlaying };
+  } else if (key !== anchor.current.key) {
     const sameSong = anchor.current.key.startsWith(`${trackId}|`);
     // a paused look reports no progress, so the bar stays where it got to
     const ms = newSong ? 0 : drive?.isPlaying ? drive.progressMs : sameSong ? elapsed() : (drive?.progressMs ?? 0);
@@ -252,22 +257,23 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
   // Controls go one at a time, so an older tap cannot land after a newer one. Only the newest waits.
   const sending = useRef(false);
   const waiting = useRef<(() => Promise<void>) | null>(null);
-  async function control(next: Intent | null, action: 'pause' | 'resume' | 'next' | 'previous' | 'play', song?: { song_id: string }) {
+  async function control(next: Intent | null, action: 'pause' | 'resume' | 'next' | 'previous' | 'play' | 'seek', what?: { song_id: string } | { position_ms: number; track_id: string }) {
     const at = homeRef.current;
     if (!at) return;
     version.current++;
     want(next);
     if (action !== 'play') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     const here = playsHere();
-    if (here && action !== 'play') {
+    if (here && action !== 'play' && action !== 'seek') { // those two need the server's say
       await here[action === 'resume' ? 'play' : action]().catch(say);
       return lookSoon();
     }
     waiting.current = async () => {
       try {
-        await server.player(mixNow(), action, song);
+        await server.player(mixNow(), action, what);
         lookSoon();
       } catch (error) {
+        if (action === 'seek') sought.current = null; // it did not move, so show where it really is
         if (next && intentRef.current === next) want(null); // a newer tap keeps its own
         if ((error as ServerError).code === 'no_device' && at.me.service === 'spotify') await openSpotify();
         say(error);
@@ -363,6 +369,13 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
     next() {
       if (intentRef.current?.kind === 'skip') return; // the first tap is still on its way
       control({ kind: 'skip', from: driveRef.current?.trackId ?? null, until: until() }, 'next');
+    },
+    seek(seconds: number) {
+      if (!trackId) return;
+      const ms = seconds * 1000;
+      sought.current = { trackId, ms, at: Date.now(), until: Date.now() + INTENT_MS };
+      setSecond((n) => n + 1);
+      return control(intentRef.current, 'seek', { position_ms: ms, track_id: trackId });
     },
     play: (song: MixSong) => control({ kind: 'track', trackId: song.trackId, until: until() }, 'play', { song_id: song.id }),
     async end() {

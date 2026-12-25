@@ -36,6 +36,7 @@ const { data, error } = await supabase.functions.invoke("on-aux", { body: { mix_
 | `add-song` | `{mix_id, to:"mix", track:<a search result>}` | `{already}` | |
 | `add-song` | `{mix_id, to:"queue", track:<a search result>}` | `{item_id}` | `no_drive` |
 | `remove-song` | `{song_id}` | `{removed}` | |
+| `player` | `{mix_id, action:"seek", position_ms, track_id}`; ignored if the song has changed | `{done}` | `no_drive` |
 | `tick` | `{}` | `{active}` | |
 
 Any of them can also answer `signed_out`, `not_allowed`, `connect_spotify`, `reconnect_spotify`,

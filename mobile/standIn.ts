@@ -117,6 +117,7 @@ export function standInServer(options: Options = {}) {
         return {};
       }
       if (action === 'shuffle' && song && 'on' in song) state.drive!.shuffle = song.on;
+      if (action === 'seek' && song && 'position_ms' in song) show({ progressMs: song.position_ms });
       if (action === 'previous') show({ trackId: state.history.pop() ?? state.drive!.trackId, progressMs: 0, isPlaying: true });
       if (action === 'next' || action === 'play') state.history.push(state.drive!.trackId!);
       if (action === 'pause') show({ isPlaying: false });

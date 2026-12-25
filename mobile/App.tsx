@@ -518,6 +518,7 @@ export default function App({ server, player = null, onSignOut }: Props) {
           onPause={mix.togglePause}
           onNext={mix.next}
           onPrevious={mix.previous}
+          onSeek={mix.seek}
           onClose={() => setPlayerOpen(false)}
         />
       </Modal>

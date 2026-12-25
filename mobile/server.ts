@@ -30,9 +30,9 @@ export type ImportReply = {
   remaining: number;
   unmatched: { title: string; artist: string }[];
 };
-export type PlayerAction = 'pause' | 'resume' | 'next' | 'previous' | 'shuffle' | 'end' | 'play';
+export type PlayerAction = 'pause' | 'resume' | 'next' | 'previous' | 'shuffle' | 'end' | 'play' | 'seek';
 
-export type HostCommand = { action: 'pause' | 'resume' | 'next' | 'previous' | 'play'; trackId: string | null; itemId: string | null };
+export type HostCommand = { action: 'pause' | 'resume' | 'next' | 'previous' | 'play' | 'seek'; trackId: string | null; itemId: string | null; positionMs?: number };
 export type HostState = { playing: boolean; trackId: string | null; progressMs: number; played: string[] };
 
 export interface Server {
@@ -46,7 +46,7 @@ export interface Server {
   hostReport(sessionId: string, epoch: number, state: HostState): Promise<{ host: boolean; commands: HostCommand[] }>;
   queue(sessionId: string): Promise<QueueRow[]>; // every status: a song that is playing is already "played"
   onAux(mixId: string, shuffle: boolean, takeOver?: boolean): Promise<{ warning?: string } | void>;
-  player(mixId: string, action: PlayerAction, what?: { song_id: string } | { item_id: string } | { on: boolean }): Promise<{ paused?: boolean }>;
+  player(mixId: string, action: PlayerAction, what?: { song_id: string } | { item_id: string } | { on: boolean } | { position_ms: number; track_id: string }): Promise<{ paused?: boolean }>;
   tick(): Promise<void>;
   queueAdd(mixId: string, songId: string): Promise<void>;
   queueMove(itemId: string, place: number): Promise<void>;

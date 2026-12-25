@@ -17,7 +17,7 @@ type Drive = { id: string; mixId: string; currentTrack: string | null };
 serve(async (request, body) => {
   const person = await requirePerson(request);
   const mixId = await requireMember(person, body.mix_id);
-  if (!["pause", "resume", "next", "previous", "shuffle", "play", "end"].includes(body.action)) throw new SosuError("bad_request", "Do what?");
+  if (!["pause", "resume", "next", "previous", "shuffle", "play", "seek", "end"].includes(body.action)) throw new SosuError("bad_request", "Do what?");
 
   // "End" looks before stale drives are closed: one the timer never closed may still be playing.
   if (body.action !== "end") ok(await db.rpc("end_idle_sessions"));
@@ -37,6 +37,10 @@ serve(async (request, body) => {
   const drive: Drive = { id: row.id, mixId, currentTrack: row.current_track_id };
   ok(await db.from("sessions").update({ last_activity_at: new Date().toISOString() }).eq("id", drive.id)); // a tap
 
+  if (body.action === "seek" && !(Number.isInteger(body.position_ms) && body.position_ms >= 0 && typeof body.track_id === "string")) {
+    throw new SosuError("bad_request", "Jump to where?");
+  }
+
   // a song from another Mix takes the drive there
   if (body.action === "play" && body.song_id) drive.mixId = await mixOf(person, drive, body.song_id);
   if (row.service === "apple") return await forHerPhone(drive, body);
@@ -47,6 +51,7 @@ serve(async (request, body) => {
     else if (body.action === "next") await next(drive);
     else if (body.action === "previous") await previous(drive);
     else if (body.action === "shuffle") await shuffle(drive, body.on);
+    else if (body.action === "seek") await seek(drive, body.track_id, body.position_ms);
     else await playNow(drive, body);
     // "End" or "Take over" may have been tapped while this was on its way to Spotify.
     if (!["pause", "shuffle"].includes(body.action)) {
@@ -111,6 +116,8 @@ async function forHerPhone(drive: Drive, body: any) {
   }
   let trackId: string | null = null;
   let itemId: string | null = null;
+  const positionMs: number | null = body.action === "seek" ? body.position_ms : null;
+  if (body.action === "seek") trackId = body.track_id;
   if (body.action === "play") {
     if (body.item_id) {
       const item = ok(await db.from("queue_items").select("id, spotify_track_id").eq("id", body.item_id).eq("session_id", drive.id).maybeSingle());
@@ -122,7 +129,7 @@ async function forHerPhone(drive: Drive, body: any) {
       trackId = song.spotify_track_id;
     } else trackId = readTrack(body.track).spotify_track_id;
   }
-  ok(await db.from("host_commands").insert({ session_id: drive.id, action: body.action, track_id: trackId, item_id: itemId }));
+  ok(await db.from("host_commands").insert({ session_id: drive.id, action: body.action, track_id: trackId, item_id: itemId, position_ms: positionMs }));
   return { done: true };
 }
 
@@ -159,6 +166,17 @@ async function shuffle(drive: Drive, on: unknown) {
   const reply = await setShuffle(on);
   if (reply.status >= 300) throw reply.status === 404 ? noDevice() : refused();
   ok(await db.from("sessions").update({ shuffle: on }).eq("id", drive.id));
+}
+
+// The song may have changed while your finger was down, and the next one must not be jumped into.
+async function seek(drive: Drive, trackId: string, ms: number) {
+  const now = await nowPlaying();
+  if (!now?.item) throw noDevice();
+  if (now.item.id !== trackId) return;
+  const reply = await spotify("PUT", `/me/player/seek?position_ms=${ms}`);
+  if (reply.status >= 300) throw reply.status === 404 ? noDevice() : refused();
+  // looks already on their way report the old place, so they are ignored
+  ok(await db.from("sessions").update({ progress_ms: ms, looked_at: new Date(Date.now() + SETTLE_MS).toISOString() }).eq("id", drive.id));
 }
 
 // sosu's own history, not Spotify's "previous", which knows nothing about the queue.

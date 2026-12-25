@@ -93,6 +93,14 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
       if (command.action === 'resume') await player!.play();
       if (command.action === 'next') await player!.next();
       if (command.action === 'previous') await player!.previous();
+      if (command.action === 'seek') {
+        // the same songs from a new place, so nothing in the queue counts as played or skipped
+        const state = await player!.state();
+        const song = order.find((s) => s.trackId === state.trackId) ?? queue.find((row) => row.trackId === state.trackId);
+        if (!song || state.trackId !== command.trackId) return;
+        await player!.start([wanted(song), ...ahead], command.positionMs!);
+        if (!state.playing) await player!.pause();
+      }
       if (command.action === 'play') {
         await read(); // the song may be in a Mix the drive has only just moved to
         if (drive) await load(drive, true);

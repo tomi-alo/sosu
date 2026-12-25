@@ -235,3 +235,16 @@ test('removing the song her phone is playing does not send the Mix back to its s
   await seconds(60); // long enough for her phone to read the Mix again
   expect(at.entries[at.index + 1].title).toBe(fourth);
 });
+
+test('a jump from the other phone moves the song she is on, and leaves it paused if it was', async () => {
+  const { fake, at, current, player } = await herPhone();
+  await onAux();
+  fake.state.commands.push({ action: 'pause', trackId: null, itemId: null });
+  await seconds(2);
+  const title = current();
+  fake.state.commands.push({ action: 'seek', trackId: at.entries[at.index].trackId, itemId: null, positionMs: 45000 });
+  await seconds(2);
+  expect(current()).toBe(title);
+  expect(player.start).toHaveBeenLastCalledWith(expect.anything(), 45000);
+  expect(at.playing).toBe(false);
+});

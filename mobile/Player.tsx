@@ -29,6 +29,7 @@ type Props = {
   onPause: () => void;
   onNext: () => void;
   onPrevious: () => void;
+  onSeek: (seconds: number) => void;
   onClose: () => void;
   startView?: 'player' | 'queue';
 };
@@ -165,7 +166,8 @@ export function Player(props: Props) {
 
               </Animated.View>
 
-              <TimeBar position={props.position} length={props.lengths[playing.id] ?? 200} colour={accent} track={colors.line} text={colors.soft} />
+              {/* a new song is a new bar, so a finger still down cannot jump the next one */}
+              <TimeBar key={playing.id} position={props.position} length={props.lengths[playing.id] ?? 200} colour={accent} track={colors.line} text={colors.soft} onSeek={props.lengths[playing.id] ? props.onSeek : undefined} />
 
             <View style={styles.controls}>
               <Springy style={styles.skip} onPress={() => change(-1, () => latest.current.previous())} accessibilityLabel="Previous">

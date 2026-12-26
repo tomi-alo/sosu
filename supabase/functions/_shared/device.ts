@@ -1,9 +1,10 @@
 // Which of Tomi's devices plays, and starting it.
 import { db, ok, SosuError } from "./http.ts";
 import { spotify, spotifyOk } from "./spotify.ts";
+import { CODE, QUEUE } from "./words.ts";
 
 export const noDevice = () =>
-  new SosuError("no_device", "No device to play on. Open Spotify on Tomi's phone, then tap again.", 409);
+  new SosuError(CODE.noDevice, "No device to play on. Open Spotify on Tomi's phone, then tap again.", 409);
 
 // The phone before a computer: a laptop left open at home must not win over the phone in the car.
 export async function chooseDevice(): Promise<{ id: string; name: string }> {
@@ -19,7 +20,7 @@ export async function chooseDevice(): Promise<{ id: string; name: string }> {
 // Starting something new empties Spotify's own queue, so after any new start the song handed to it has to
 // go again.
 export async function forgottenBySpotify(session: string) {
-  ok(await db.from("queue_items").update({ status: "waiting" }).eq("session_id", session).eq("status", "sent"));
+  ok(await db.from("queue_items").update({ status: QUEUE.waiting }).eq("session_id", session).eq("status", QUEUE.sent));
 }
 
 export const setShuffle = (on: boolean) => spotify("PUT", `/me/player/shuffle?state=${on}`);

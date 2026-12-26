@@ -1,6 +1,7 @@
 // Everything that talks to Spotify. No token ever leaves this file except inside a request to Spotify.
 // The seven rules for keeping the login alive are in docs/DECISIONS.md (2026-12-22).
 import { db, ok, type Person, SosuError } from "./http.ts";
+import { CODE, SERVICE } from "./words.ts";
 
 const ACCOUNTS = Deno.env.get("SPOTIFY_ACCOUNTS_URL") ?? "https://accounts.spotify.com";
 const API = Deno.env.get("SPOTIFY_API_URL") ?? "https://api.spotify.com/v1";
@@ -41,8 +42,8 @@ const tokenRequest = (fields: Record<string, string>, tries: number) =>
     body: new URLSearchParams({ ...fields, client_id: CLIENT_ID }),
   }, tries);
 
-export const reconnectError = () => new SosuError("reconnect_spotify", "Spotify needs Tomi to sign in again.", 409);
-const unreachable = () => new SosuError("spotify_unreachable", "Spotify is not answering. Try again in a minute.", 503);
+export const reconnectError = () => new SosuError(CODE.reconnectSpotify, "Spotify needs Tomi to sign in again.", 409);
+const unreachable = () => new SosuError(CODE.spotifyUnreachable, "Spotify is not answering. Try again in a minute.", 503);
 const refused = () => new SosuError("spotify_refused", "Spotify said no. Try again later.", 502);
 
 export async function login() {
@@ -70,7 +71,7 @@ export async function connect(code: string, verifier: string, redirectUri: strin
 
 export async function accessToken(renewEvenIfFresh = false): Promise<string> {
   const row = await login();
-  if (!row) throw new SosuError("connect_spotify", "Tomi has not connected Spotify yet.", 409);
+  if (!row) throw new SosuError(CODE.connectSpotify, "Tomi has not connected Spotify yet.", 409);
   if (row.needs_reconnect) throw reconnectError();
   const fresh = row.access_token && Date.parse(row.access_expires_at) > Date.now() + 60_000;
   if (fresh && !renewEvenIfFresh) return row.access_token;
@@ -110,7 +111,7 @@ export async function spotify(method: "GET" | "POST" | "PUT" | "DELETE", path: s
   if (reply?.status === 401) reply = await call(await accessToken(true));
   if (!reply) {
     // A POST that got no answer may still have been done. The caller must not repeat it.
-    if (method === "POST") throw new SosuError("spotify_no_answer", "Spotify did not answer.", 503);
+    if (method === "POST") throw new SosuError(CODE.spotifyNoAnswer, "Spotify did not answer.", 503);
     ok(await db.rpc("mark_spotify_unreachable"));
     throw unreachable();
   }
@@ -135,10 +136,10 @@ export async function spotifyOk(method: "GET" | "POST" | "PUT" | "DELETE", path:
 
 // The same problem, worded for whoever is looking.
 export function forPerson(error: unknown, person: Person): unknown {
-  if (error instanceof SosuError && error.code === "reconnect_spotify" && person.service !== "spotify") {
+  if (error instanceof SosuError && error.code === CODE.reconnectSpotify && person.service !== SERVICE.spotify) {
     return new SosuError(error.code, "Ask Tomi to reconnect Spotify.", error.status);
   }
-  if (error instanceof SosuError && error.code === "reconnect_spotify") {
+  if (error instanceof SosuError && error.code === CODE.reconnectSpotify) {
     return new SosuError(error.code, "Spotify signed you out. Connect it again.", error.status);
   }
   return error;

@@ -5,6 +5,7 @@ import { db, ok, type Person, requireMember, requirePerson, serve, SosuError } f
 import { bestMatch, cleanTitle } from "../_shared/matching.ts";
 import { playlistTracks, syncPlaylist } from "../_shared/playlist.ts";
 import { forPerson, spotify, spotifyOk } from "../_shared/spotify.ts";
+import { CODE, MATCH, SERVICE } from "../_shared/words.ts";
 
 const PAUSE_MS = 100; // between searches, to be gentle with Spotify
 
@@ -14,7 +15,7 @@ serve(async (request, body) => {
     if (body.action === "playlists") return { playlists: await myPlaylists(person) };
     const mixId = await requireMember(person, body.mix_id);
     if (!ok(await db.rpc("claim_import", { p_mix: mixId }))) {
-      throw new SosuError("import_running", "An import is already running. Wait a moment.", 409);
+      throw new SosuError(CODE.importRunning, "An import is already running. Wait a moment.", 409);
     }
     try {
       return await run(person, mixId, body);
@@ -27,7 +28,7 @@ serve(async (request, body) => {
 });
 
 function onlyTomi(person: Person) {
-  if (person.service !== "spotify") throw new SosuError("not_allowed", "Only Tomi can use his Spotify playlists.", 403);
+  if (person.service !== SERVICE.spotify) throw new SosuError("not_allowed", "Only Tomi can use his Spotify playlists.", 403);
 }
 
 async function myPlaylists(person: Person) {
@@ -78,7 +79,7 @@ async function run(person: Person, mixId: string, body: any) {
       return songs;
     } catch (error) {
       // A signed-out Spotify breaks every source, so that one is not a row in the list.
-      if (!(error instanceof SosuError) || error.code.endsWith("_spotify")) throw error;
+      if (!(error instanceof SosuError) || error.code === CODE.reconnectSpotify || error.code === CODE.connectSpotify) throw error;
       firstFailure ??= error;
       sources.push({ source, ok: false, error: { code: error.code, message: error.message } });
       return [];
@@ -96,17 +97,17 @@ async function run(person: Person, mixId: string, body: any) {
   const ownerOf = (service: string) => people.find((p) => p.service === service)?.user_id;
   let added = 0;
   if (hers.length) {
-    added += ok(await db.rpc("import_songs", { p_mix: mixId, p_owner: ownerOf("apple"), p_source: "apple_playlist", p_songs: hers }))!;
+    added += ok(await db.rpc("import_songs", { p_mix: mixId, p_owner: ownerOf(SERVICE.apple), p_source: "apple_playlist", p_songs: hers }))!;
     ok(await db.from("mixes").update({ apple_link: link }).eq("id", mixId));
   }
   if (his.length) {
-    added += ok(await db.rpc("import_songs", { p_mix: mixId, p_owner: ownerOf("spotify"), p_source: "spotify_playlist", p_songs: his }))!;
+    added += ok(await db.rpc("import_songs", { p_mix: mixId, p_owner: ownerOf(SERVICE.spotify), p_source: "spotify_playlist", p_songs: his }))!;
   }
 
   // Matching is the slow part, so each call does a batch and says how many are left.
   const limit = Math.min(Math.max(Number(body.limit) || 50, 1), 200);
   const waiting = ok(await db.from("mix_songs").select("id, title, artist, duration_ms").eq("mix_id", mixId)
-    .eq("match_status", "pending").is("removed_at", null).order("position").limit(limit))!;
+    .eq("match_status", MATCH.pending).is("removed_at", null).order("position").limit(limit))!;
   for (const song of waiting) {
     // Spotify refuses very long searches, and one bad song must not stop the rest.
     const query = encodeURIComponent(`${cleanTitle(song.title)} ${song.artist}`.slice(0, 200));
@@ -130,8 +131,8 @@ async function run(person: Person, mixId: string, body: any) {
   return {
     sources,
     added,
-    matched: await count("matched"),
-    remaining: await count("pending"),
-    unmatched: ok(await db.from("mix_songs").select("title, artist").eq("mix_id", mixId).eq("match_status", "unmatched").is("removed_at", null).order("title"))!,
+    matched: await count(MATCH.matched),
+    remaining: await count(MATCH.pending),
+    unmatched: ok(await db.from("mix_songs").select("title, artist").eq("mix_id", mixId).eq("match_status", MATCH.unmatched).is("removed_at", null).order("title"))!,
   };
 }

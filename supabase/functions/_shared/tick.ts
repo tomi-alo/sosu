@@ -1,13 +1,14 @@
 // One look at what Tomi's Spotify is doing. The database timer calls it while a drive is on.
 import { db, ok, SosuError } from "./http.ts";
 import { glance, spotify } from "./spotify.ts";
+import { CODE, QUEUE, SERVICE } from "./words.ts";
 
 // "off" = only write down what a resend would have fixed, until real Spotify has been seen to answer right.
 const RESEND = Deno.env.get("QUEUE_RESEND") === "on";
 
 // Only the timer checks on the held song: its looks are 10 seconds apart, an app's can be 1 apart.
 export async function tick(fromTimer = false) {
-  const drives = ok(await db.from("sessions").select("*").is("ended_at", null).eq("service", "spotify"))!;
+  const drives = ok(await db.from("sessions").select("*").is("ended_at", null).eq("service", SERVICE.spotify))!;
   if (!drives.length) return { active: false };
   try {
     const lookedAt = new Date().toISOString();
@@ -54,7 +55,7 @@ async function note(sessionId: string, itemId: string, event: string, detail: ob
 
 async function give(item: any, sessionId: string, playback: any) {
   const release = async () =>
-    ok(await db.from("queue_items").update({ status: "waiting" }).eq("id", item.id).eq("status", "sent"));
+    ok(await db.from("queue_items").update({ status: QUEUE.waiting }).eq("id", item.id).eq("status", QUEUE.sent));
   let accepted = false;
   try {
     // until Spotify answers there is nothing to check for
@@ -75,7 +76,7 @@ async function give(item: any, sessionId: string, playback: any) {
   } catch (error) {
     if (accepted) throw error; // Spotify has it: releasing it would send it twice
     // With no answer it may be in Spotify's queue already, so it is never sent again.
-    if (error instanceof SosuError && error.code === "spotify_no_answer") {
+    if (error instanceof SosuError && error.code === CODE.spotifyNoAnswer) {
       ok(await db.rpc("lose_queue_item", { p_item: item.id }));
     } else await release();
     throw error;
@@ -84,7 +85,7 @@ async function give(item: any, sessionId: string, playback: any) {
 
 // "Spotify said OK" is not "Spotify has it": look for the held song, and hand it over once more if it is gone.
 async function check(sessionId: string, playback: any) {
-  const item: any = ok(await db.from("queue_items").select("*").eq("session_id", sessionId).eq("status", "sent")
+  const item: any = ok(await db.from("queue_items").select("*").eq("session_id", sessionId).eq("status", QUEUE.sent)
     .not("handed_at", "is", null).maybeSingle());
   if (!item) return;
   const drive: any = ok(await db.from("sessions").select("current_track_id, changes_since_sent").eq("id", sessionId).single());

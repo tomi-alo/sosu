@@ -1,5 +1,6 @@
 // How every function answers: check who is asking, then reply with data or a plain-words error.
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { UUID } from "./words.ts";
 
 export const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
   auth: { persistSession: false, autoRefreshToken: false },
@@ -24,7 +25,7 @@ export async function requirePerson(request: Request): Promise<Person> {
 }
 
 export async function requireMember(person: Person, mixId: unknown): Promise<string> {
-  if (typeof mixId !== "string" || !/^[0-9a-f-]{36}$/i.test(mixId)) {
+  if (typeof mixId !== "string" || !UUID.test(mixId)) {
     throw new SosuError("bad_request", "Which Mix?");
   }
   const member = ok(await db.from("mix_members").select("mix_id").eq("mix_id", mixId).eq("user_id", person.id).maybeSingle());

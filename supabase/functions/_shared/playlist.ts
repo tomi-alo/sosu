@@ -1,6 +1,7 @@
 // A Mix's copy in Tomi's Spotify.
 import { db, ok, SosuError } from "./http.ts";
 import { spotify, spotifyOk } from "./spotify.ts";
+import { MATCH, SYNC } from "./words.ts";
 
 // Every entry of a playlist, following the pages. Spotify calls the entry "item" (it used to be "track").
 export async function playlistTracks(id: string): Promise<any[]> {
@@ -57,11 +58,11 @@ export async function syncPlaylist(mixId: string) {
         }
       }
     } catch (error) {
-      ok(await db.from("mix_songs").update({ sync_status: "failed" }).in("id", ids));
+      ok(await db.from("mix_songs").update({ sync_status: SYNC.failed }).in("id", ids));
       throw error;
     }
-    if (refused.length) ok(await db.from("mix_songs").update({ sync_status: "failed" }).in("id", refused));
-    ok(await db.from("mix_songs").update({ sync_status: "sent" }).in("id", ids.filter((id) => !refused.includes(id))));
+    if (refused.length) ok(await db.from("mix_songs").update({ sync_status: SYNC.failed }).in("id", refused));
+    ok(await db.from("mix_songs").update({ sync_status: SYNC.sent }).in("id", ids.filter((id) => !refused.includes(id))));
   }
 }
 
@@ -77,10 +78,10 @@ async function takeFrom(playlist: string, rows: { spotify_track_id: string }[]) 
 // marks its place, so what follows it is what followed it before.
 export async function songsFrom(mixId: string, current: string | null): Promise<string[]> {
   const rows = ok(await db.from("mix_songs").select("spotify_track_id, sync_status, removed_at").eq("mix_id", mixId)
-    .eq("match_status", "matched").order("position"))!;
+    .eq("match_status", MATCH.matched).order("position"))!;
   const at = current ? rows.findIndex((r) => r.spotify_track_id === current) : -1;
   return [...rows.slice(at + 1), ...rows.slice(0, at + 1)]
-    .filter((r) => r.sync_status === "sent" && !r.removed_at).map((r) => r.spotify_track_id as string);
+    .filter((r) => r.sync_status === SYNC.sent && !r.removed_at).map((r) => r.spotify_track_id as string);
 }
 
 // 201, or 400 = Spotify will not take something in this list. Anything else is thrown.
@@ -92,7 +93,7 @@ async function addTo(playlist: string, uris: string[]) {
 
 async function unsentSongs(mixId: string) {
   return ok(await db.from("mix_songs").select("id, spotify_track_id").eq("mix_id", mixId)
-    .eq("match_status", "matched").neq("sync_status", "sent").is("removed_at", null).order("position"))!;
+    .eq("match_status", MATCH.matched).neq("sync_status", SYNC.sent).is("removed_at", null).order("position"))!;
 }
 
 async function toTakeOff(mixId: string) {
@@ -111,7 +112,7 @@ async function takeOffRemoved(mixId: string) {
       if (playlist && await takeFrom(playlist, rows) === 400 && rows.length > 1) {
         for (const row of rows) await takeFrom(playlist, [row]);
       }
-      ok(await db.from("mix_songs").update({ taken_off_at: new Date().toISOString(), sync_status: "pending" })
+      ok(await db.from("mix_songs").update({ taken_off_at: new Date().toISOString(), sync_status: SYNC.pending })
         .in("id", rows.map((r) => r.id)).not("removed_at", "is", null));
     }
   } catch (error) {

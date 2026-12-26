@@ -45,6 +45,7 @@ export interface Server {
   setMixPhoto(mixId: string, file: string): Promise<string>; // the phone's file; gives back where it went
   photoLink(path: string): Promise<string>;
   createMix(name: string): Promise<string>;
+  deleteMix(mixId: string): Promise<void>;
   addToMix(songId: string, mixId: string): Promise<boolean>; // false = it was already there
   removeSong(songId: string): Promise<void>; // from its Mix, and from the Mix's Spotify copy
   hostReport(sessionId: string, epoch: number, state: HostState): Promise<{ host: boolean; commands: HostCommand[] }>;
@@ -179,6 +180,9 @@ export function supabaseServer(client: SupabaseClient): Server {
       const signed = await client.storage.from('mix-photos').createSignedUrl(path, 600);
       if (signed.error) throw NO_ANSWER();
       return signed.data.signedUrl;
+    },
+    async deleteMix(mixId) {
+      read(await client.rpc('delete_mix', { p_mix: mixId }));
     },
     async createMix(name) {
       return read(await client.rpc('create_mix', { p_name: name })) as string;

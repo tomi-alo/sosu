@@ -54,7 +54,7 @@ test('the theme switches this phone only: nothing is sent anywhere', async () =>
 test('a chosen photo shows, and cancelling keeps the old one', async () => {
   const pick = jest.mocked(ImagePicker.launchImageLibraryAsync);
   pick.mockResolvedValueOnce({ canceled: false, assets: [{ uri: 'file://us.jpg' }] } as never);
-  await press(screen.getByText('Add a photo of you two'));
+  await press(screen.getByText('add any photo'));
   const shown = screen.getByTestId('cover-photo').props.source;
   expect(shown.uri).toMatch(/mix-cover-/);
   pick.mockResolvedValueOnce({ canceled: true, assets: null } as never);
@@ -71,7 +71,7 @@ test('names are still there after closing and opening the app', async () => {
 
 test('the photo is still there after closing and opening the app', async () => {
   jest.mocked(ImagePicker.launchImageLibraryAsync).mockResolvedValueOnce({ canceled: false, assets: [{ uri: 'file://cache/us.jpg' }] } as never);
-  await press(screen.getByText('Add a photo of you two'));
+  await press(screen.getByText('add any photo'));
   await reopenApp();
   // the app's own copy, not the picker's temporary file
   expect(screen.getByTestId('cover-photo').props.source.uri).toMatch(/^file:\/\/app\/mix-cover-/);

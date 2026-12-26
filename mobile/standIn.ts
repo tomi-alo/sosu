@@ -78,6 +78,10 @@ export function standInServer(options: Options = {}) {
     async photoLink(path) {
       return `https://photos.test/${path}`;
     },
+    async deleteMix(mixId) {
+      log(`deleteMix ${mixId}`);
+      state.mixes = state.mixes.filter((m) => m.id !== mixId);
+    },
     async createMix(name) {
       log(`createMix ${name}`);
       const id = `mix${++made}`;

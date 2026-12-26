@@ -275,12 +275,20 @@ export default function App({ server, player = null, onSignOut }: Props) {
     else if (!mix.drive) mix.start(asked.current); // someone may have started while you were deciding
   }
 
+  function confirmDelete(mixId: string, name: string) {
+    Alert.alert('Are you sure?', `${name} and its songs will be gone from both phones.`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: () => void mix.deleteMix(mixId) },
+    ]);
+  }
+
   // one list of Mixes, used to open one or to copy a song into one
-  function chooseMix(title: string, skip: string | undefined, chosen: (id: string, name: string) => void) {
+  function chooseMix(title: string, skip: string | undefined, chosen: (id: string, name: string) => void, deletable?: { id: string; name: string }) {
     const others = mix.mixes.filter((m) => m.id !== skip);
-    const options = [...others.map((m) => m.name), 'New Mix…', 'Cancel'];
-    ActionSheetIOS.showActionSheetWithOptions({ title, options, cancelButtonIndex: options.length - 1 }, (i) => {
+    const options = [...others.map((m) => m.name), 'New Mix…', ...(deletable ? ['Delete this Mix'] : []), 'Cancel'];
+    ActionSheetIOS.showActionSheetWithOptions({ title, options, cancelButtonIndex: options.length - 1, destructiveButtonIndex: deletable ? options.length - 2 : undefined }, (i) => {
       if (i < others.length) return chosen(others[i].id, others[i].name);
+      if (deletable && i === options.length - 2) return confirmDelete(deletable.id, deletable.name);
       if (i === others.length) {
         Alert.prompt('Name your Mix', undefined, (name) => name?.trim() && mix.createMix(name.trim(), (id) => chosen(id, name.trim())));
       }
@@ -454,12 +462,12 @@ export default function App({ server, player = null, onSignOut }: Props) {
             {coverUri ? (
               <Image testID="cover-photo" source={{ uri: coverUri }} style={styles.coverImage} />
             ) : (
-              <Text style={styles.soft}>Add a photo of you two</Text>
+              <Text style={styles.soft}>add any photo</Text>
             )}
           </Still>
         </View>
         <View style={styles.titleRow}>
-          <Springy style={styles.mixButton} onPress={() => chooseMix('Your Mixes', undefined, (id) => mix.openMix(id))} accessibilityLabel="Change Mix">
+          <Springy style={styles.mixButton} onPress={() => chooseMix('Your Mixes', undefined, (id) => mix.openMix(id), mix.mixId && mix.mixId !== mix.home?.mixId ? { id: mix.mixId, name: mixName } : undefined)} accessibilityLabel="Change Mix">
             <Text testID="mix-name" style={styles.mixName}>{mixName}</Text>
             <Ionicons name="chevron-down" size={16} color={colors.soft} />
           </Springy>

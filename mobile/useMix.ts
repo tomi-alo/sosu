@@ -96,7 +96,10 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
   async function readMixes() {
     const mine = ++mixesVersion.current;
     const all = await within(server.mixes());
-    if (mine === mixesVersion.current && alive.current) setMixes(all);
+    if (mine !== mixesVersion.current || !alive.current) return;
+    setMixes(all);
+    // the other phone deleted the Mix you are looking at
+    if (viewingRef.current && !all.some((m) => m.id === viewingRef.current)) openMix(homeRef.current!.mixId);
   }
 
   async function load() {
@@ -359,6 +362,15 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
       }
     },
     photoLink: (path: string) => server.photoLink(path),
+    async deleteMix(mixId: string) {
+      try {
+        await server.deleteMix(mixId);
+        if (viewingRef.current === mixId) openMix(homeRef.current!.mixId);
+      } catch (error) {
+        say(error);
+      }
+      await readMixes().catch(() => {});
+    },
     async createMix(name: string, then?: (mixId: string) => void) {
       try {
         const id = await server.createMix(name);

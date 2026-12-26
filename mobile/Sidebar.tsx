@@ -7,6 +7,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { SpotifyCard } from './ConnectSpotify';
 import { Appear, Springy } from './Motion';
 import { Playlists, type Importing } from './Playlists';
+import { SERVICE_NAME } from './words';
 
 export type Mode = 'Auto' | 'Light' | 'Dark';
 
@@ -119,7 +120,7 @@ export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, 
             </Springy>
             {explaining && (
               <Appear>
-                <Text style={[styles.soft, styles.why]}>You play on {importing.isTomi ? 'Spotify' : 'Apple Music'}. It can't be switched: sosu is set up for one Spotify person and one Apple Music person.</Text>
+                <Text style={[styles.soft, styles.why]}>You play on {importing.isTomi ? SERVICE_NAME.spotify : SERVICE_NAME.apple}. It can't be switched: sosu is set up for one Spotify person and one Apple Music person.</Text>
               </Appear>
             )}
             <Springy style={[styles.card, styles.row]} onPress={() => setPage('lists')} accessibilityLabel="Our playlists">

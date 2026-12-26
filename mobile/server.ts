@@ -1,6 +1,7 @@
 // Everything the app asks the server. The screens only know this shape, so tests can swap in a pretend one.
 import { File } from 'expo-file-system';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { CODE, SERVICE } from './words';
 
 export type Service = 'spotify' | 'apple';
 export type Home = { me: { id: string; service: Service }; spotifyId: string; mixId: string };
@@ -68,7 +69,7 @@ export class ServerError extends Error {
   }
 }
 
-const NO_ANSWER = () => new ServerError('offline', "Couldn't reach sosu. Try again.");
+const NO_ANSWER = () => new ServerError(CODE.offline, "Couldn't reach sosu. Try again.");
 const PAGE = 1000; // the database hands out at most this many rows at a time
 
 export function supabaseServer(client: SupabaseClient): Server {
@@ -93,7 +94,7 @@ export function supabaseServer(client: SupabaseClient): Server {
       const id = data.session.user.id;
       const people = read(await client.from('people').select('user_id, service'))!;
       const me = people.find((p) => p.user_id === id);
-      const tomi = people.find((p) => p.service === 'spotify');
+      const tomi = people.find((p) => p.service === SERVICE.spotify);
       if (!me || !tomi) throw new ServerError('not_allowed', 'This account is not part of sosu.');
       const mixes = read(await client.from('mixes').select('id').eq('name', 'Car Mix').limit(1))!;
       if (!mixes.length) throw new ServerError('no_such_mix', 'There is no Car Mix yet.');
@@ -135,7 +136,7 @@ export function supabaseServer(client: SupabaseClient): Server {
         mixId: row.mix_id,
         startedBy: row.started_by,
         hostId: row.host_id ?? row.started_by,
-        service: row.service ?? 'spotify',
+        service: row.service ?? SERVICE.spotify,
         epoch: row.epoch ?? 0,
         device: row.device_name,
         isPlaying: row.is_playing,

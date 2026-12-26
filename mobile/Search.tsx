@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 import { Alert, Image, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Appear, Loading, Springy } from './Motion';
 import type { Server, ServerError, Track } from './server';
+import { CODE } from './words';
 
 type Colors = { background: string; card: string; text: string; soft: string; line: string };
 
@@ -46,7 +47,7 @@ export function Search({ server, mixId, mixName, queueMixId, driving, colors, on
       Alert.alert(to === 'queue' ? 'Added to the queue' : reply.already ? `Already in ${mixName}` : `Added to ${mixName}`);
       onAdded();
     } catch (error) {
-      const unsure = to === 'queue' && (error as ServerError).code === 'offline';
+      const unsure = to === 'queue' && (error as ServerError).code === CODE.offline;
       Alert.alert(unsure ? 'It may have been added. Check the queue' : (error as Error).message);
       onAdded(); // read again, so what is really there shows
     }

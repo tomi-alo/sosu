@@ -23,6 +23,7 @@ import { useMix } from './useMix';
 import { dark, light } from './colors';
 import { EmptyCard, FadeIn, MiniSwipe } from './MiniSwipe';
 import { Player, type Song } from './Player';
+import { SERVICE, SERVICE_NAME } from './words';
 
 const COVER_LOOKUPS = 30; // Apple's free search allows only so many a minute
 
@@ -68,7 +69,7 @@ export default function App({ server, player = null, onSignOut }: Props) {
   const [startView, setStartView] = useState<'player' | 'queue'>('player');
 
   // orange is Tomi and blue is her, on both phones
-  const isTomi = mix.home?.me.service !== 'apple';
+  const isTomi = mix.home?.me.service !== SERVICE.apple;
   const myName = savedMine ?? (isTomi ? 'Tomi' : 'Her');
   const herName = savedHers ?? (isTomi ? 'Her' : 'Tomi');
   const orangeName = isTomi ? myName : herName;
@@ -620,7 +621,7 @@ export default function App({ server, player = null, onSignOut }: Props) {
             <Text style={styles.soft}>
               {question === 'end' ? 'Nobody can add to your queue after this.'
                 : question === 'take' ? `The music moves from ${herName}'s phone to yours. The queue stays.`
-                : `The music plays on your ${isTomi ? 'Spotify' : 'Apple Music'}.`}
+                : `The music plays on your ${isTomi ? SERVICE_NAME.spotify : SERVICE_NAME.apple}.`}
             </Text>
             <Springy style={styles.askYes} onPress={answer}>
               <Text style={styles.auxText}>{question === 'end' ? 'End session' : question === 'take' ? 'Take over' : 'Start'}</Text>

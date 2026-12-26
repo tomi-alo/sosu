@@ -1,6 +1,7 @@
 // Brings playlists in, one at a time. Lives in the app, so closing the menu does not stop it.
 import { useRef, useState } from 'react';
 import { type ImportReply, type Server, ServerError } from './server';
+import { CODE } from './words';
 
 export type Source = { name: string } & ({ apple_link: string } | { spotify_playlist_ids: string[] });
 export type Line = { name: string; state: 'waiting' | 'working' | 'done' | 'failed'; note: string };
@@ -38,11 +39,11 @@ export function useImport(server: Server, mixId: string | undefined, onSongs: ()
       } catch (error) {
         const { code } = error as ServerError;
         // the phone locking drops the reply, not the import, and repeating one adds nothing twice
-        if ((code === 'import_running' && waits++ < BUSY_TRIES) || (code === 'offline' && lost++ < LOST_TRIES)) {
+        if ((code === CODE.importRunning && waits++ < BUSY_TRIES) || (code === CODE.offline && lost++ < LOST_TRIES)) {
           await new Promise((done) => setTimeout(done, BUSY_WAIT_MS));
           continue;
         }
-        return show('failed', code === 'offline' ? 'Some songs may be saved. Import again to carry on.' : (error as Error).message);
+        return show('failed', code === CODE.offline ? 'Some songs may be saved. Import again to carry on.' : (error as Error).message);
       }
     }
   }

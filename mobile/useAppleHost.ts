@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import { Alert } from 'react-native';
 import type { ApplePlayer, Wanted } from './modules/apple-player';
 import type { Drive, Home, HostCommand, MixSong, QueueRow, Server } from './server';
+import { SERVICE } from './words';
 
 export const HOST_LOOP_MS = 1000;
 const SONGS_AGAIN_MS = 30000; // songs added to the Mix during the drive
@@ -24,7 +25,7 @@ const wanted = (song: MixSong | QueueRow): Wanted => ({ trackId: song.trackId, i
 export function useAppleHost(server: Server, player: ApplePlayer | null, now: Now) {
   const latest = useRef(now);
   latest.current = now;
-  const hosting = !!player && !!now.drive && now.drive.service === 'apple' && now.home?.me.service === 'apple' && now.drive.hostId === now.home.me.id;
+  const hosting = !!player && !!now.drive && now.drive.service === SERVICE.apple && now.home?.me.service === SERVICE.apple && now.drive.hostId === now.home.me.id;
   const key = hosting ? `${now.drive!.sessionId}:${now.drive!.epoch}` : null;
 
   useEffect(() => {

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Alert, AppState, Linking } from 'react-native';
 import type { ApplePlayer } from './modules/apple-player';
 import { type Drive, type Home, type Mix, type MixSong, type QueueRow, type Server, ServerError } from './server';
+import { CODE, SERVICE } from './words';
 
 export const DRIVE_POLL_MS = 3000;
 const GIVE_UP_MS = 10000; // a read with no answer
@@ -30,7 +31,7 @@ const agrees = (intent: Intent, drive: Drive) =>
 
 const within = <T,>(work: Promise<T>, ms = GIVE_UP_MS) =>
   new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new ServerError('offline', "Couldn't reach sosu. Try again.")), ms);
+    const timer = setTimeout(() => reject(new ServerError(CODE.offline, "Couldn't reach sosu. Try again.")), ms);
     work.then(resolve, reject).finally(() => clearTimeout(timer));
   });
 
@@ -276,12 +277,12 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
           if (reply?.warning) Alert.alert(reply.warning);
           break;
         } catch (error) {
-          const noDevice = (error as ServerError).code === 'no_device';
+          const noDevice = (error as ServerError).code === CODE.noDevice;
           if (noDevice && woken && attempt < WAKE_TRIES) {
             await wait(2000); // Spotify takes a moment to show up after opening
             continue;
           }
-          if (noDevice && woken) throw new ServerError('no_device', "Press play in Spotify, then come back and tap I'm on aux.");
+          if (noDevice && woken) throw new ServerError(CODE.noDevice, "Press play in Spotify, then come back and tap I'm on aux.");
           if (noDevice) {
             wake.current = { until: Date.now() + WAKE_MS, left: false, songId, takeOver };
             if (await openSpotify()) return;
@@ -302,7 +303,7 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
   }
 
   // this phone is the one playing Apple Music: its own buttons need no signal
-  const playsHere = () => (player && driveRef.current?.service === 'apple' && driveRef.current.hostId === homeRef.current?.me.id ? player : null);
+  const playsHere = () => (player && driveRef.current?.service === SERVICE.apple && driveRef.current.hostId === homeRef.current?.me.id ? player : null);
 
   // Controls go one at a time, so an older tap cannot land after a newer one. Only the newest waits.
   const sending = useRef(false);
@@ -349,7 +350,7 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
         lookSoon();
       } catch (error) {
         if (action === 'seek') sought.current = null; // it did not move, so show where it really is
-        if ((error as ServerError).code === 'no_device' && at.me.service === 'spotify') await openSpotify();
+        if ((error as ServerError).code === CODE.noDevice && at.me.service === SERVICE.spotify) await openSpotify();
         failed(error);
       }
     };
@@ -493,7 +494,7 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
       const at = homeRef.current;
       if (!at) return;
       version.current++;
-      const apple = driveRef.current?.service === 'apple';
+      const apple = driveRef.current?.service === SERVICE.apple;
       await playsHere()?.pause().catch(() => {});
       try {
         const reply = await server.player(mixNow(), 'end');
@@ -517,7 +518,7 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
         added = true;
       } catch (error) {
         // with no answer it may be there already, so don't invite a second try
-        say((error as ServerError).code === 'offline' ? new Error('It may have been added. Check the queue') : error);
+        say((error as ServerError).code === CODE.offline ? new Error('It may have been added. Check the queue') : error);
       }
       // hand it to Spotify now rather than waiting for the timer, without making you wait for it too
       if (added) server.tick().catch(() => {}).then(() => refresh());

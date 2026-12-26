@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Appear, Springy } from './Motion';
 import { supabase } from './supabase';
+import { SERVICE } from './words';
 
 // must match the Spotify dashboard and docs/BACKEND.md letter for letter
 const BACK = 'sosu://callback';
@@ -60,7 +61,7 @@ export function SpotifyCard({ colors }: { colors: Colors }) {
     (async () => {
       const { data } = await supabase.auth.getSession();
       const me = await supabase.from('people').select('service').eq('user_id', data.session?.user.id ?? '').maybeSingle();
-      setCanConnect(me.data?.service === 'spotify');
+      setCanConnect(me.data?.service === SERVICE.spotify);
       const now = await server({ action: 'status' });
       setStatus(now.needs_reconnect ? 'dead' : now.connected ? 'on' : 'off');
     })().catch(() => {

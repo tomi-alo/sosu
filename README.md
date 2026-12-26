@@ -9,7 +9,8 @@ In development. Playing from the Apple Music phone has not been tried on a real 
 **Built**
 - Mixes with your real songs: tap one to play it, start a session with "I'm on aux", pause, skip, previous, shuffle, and a queue you can spin, reorder and remove from.
 - Either phone can start a session or take over. The Apple Music phone plays the music itself (MusicKit).
-- More than one Mix, and "Add to another Mix".
+- More than one Mix, and "Add to another Mix". Each Mix has a description and photo shared by both phones.
+- Removing a song (from the Mix and its Spotify copy), searching within a Mix, swipe to queue, and dragging the time bar to jump.
 - Importing Spotify playlists and an Apple Music playlist link, and searching to add a song or play it next.
 - A sidebar with Connect Spotify, your photo, names and light, dark or automatic theme.
 - Sign-in with email and password.

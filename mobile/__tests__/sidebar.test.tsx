@@ -1,7 +1,9 @@
 // The sidebar and the "Our playlists" page. What is not built must not pretend to be.
 import { fireEvent, screen } from '@testing-library/react-native';
 import { Alert } from 'react-native';
-import { openAppFresh, press, server } from '../test-utils/helpers';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { standInServer } from '../standIn';
+import { openAppFresh, press, server, startApp } from '../test-utils/helpers';
 
 beforeEach(openAppFresh);
 afterEach(() => jest.useRealTimers());
@@ -51,4 +53,12 @@ test('back from the playlists page returns to the menu', async () => {
   await press(screen.getByLabelText('Our playlists'));
   await press(screen.getByLabelText('Back'));
   expect(screen.getByText('Appearance')).toBeTruthy();
+});
+
+test('her sidebar shows Apple Music where his shows Spotify', async () => {
+  await AsyncStorage.clear();
+  await startApp(standInServer({ service: 'apple' }));
+  await open();
+  expect(screen.getByText('Plays on this iPhone')).toBeTruthy();
+  expect(screen.queryByText('Spotify')).toBeNull();
 });

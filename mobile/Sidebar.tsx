@@ -113,7 +113,7 @@ export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, 
             </View>
 
             <Text style={styles.label}>Music</Text>
-            <SpotifyCard colors={colors} />
+            <SpotifyCard colors={colors} hers={!importing.isTomi} />
             <Springy style={styles.line} onPress={() => setExplaining(!explaining)} accessibilityLabel="Switch music service">
               <Text style={styles.body}>Switch music service</Text>
               <Ionicons name={explaining ? 'chevron-down' : 'chevron-forward'} size={20} color={colors.soft} />

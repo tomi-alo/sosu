@@ -118,3 +118,34 @@ test('her phone never offers to connect Spotify', async () => {
   expect(screen.queryByLabelText('Connect Spotify')).toBeNull();
   expect(screen.getByText("Tomi hasn't connected yet")).toBeTruthy();
 });
+
+async function openHers() {
+  mockService = 'apple';
+  await render(<SpotifyCard colors={dark} hers />);
+  await wait(10);
+}
+const ASK = 'Ask Tomi to reconnect Spotify';
+
+test('her card is about Apple Music, and says nothing of a Spotify that works', async () => {
+  status = { connected: true, needs_reconnect: false };
+  await openHers();
+  expect(screen.getByText('Apple Music')).toBeTruthy();
+  expect(screen.getByText('Plays on this iPhone')).toBeTruthy();
+  expect(screen.queryByText(/Spotify/)).toBeNull();
+});
+
+test.each([
+  ['signed out', { connected: true, needs_reconnect: true }],
+  ['never connected', { connected: false, needs_reconnect: false }],
+])('her card asks for Tomi when the Spotify link is %s', async (_, now) => {
+  status = now;
+  await openHers();
+  expect(screen.getByText(ASK)).toBeTruthy();
+  expect(screen.queryByLabelText('Connect Spotify')).toBeNull();
+});
+
+test('her card does not blame Tomi when the server cannot be reached', async () => {
+  mockInvoke.mockResolvedValue({ data: null, error: {} });
+  await openHers();
+  expect(screen.queryByText(ASK)).toBeNull();
+});

@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Appear, Springy } from './Motion';
 import { supabase } from './supabase';
-import { SERVICE } from './words';
+import { SERVICE, SERVICE_NAME } from './words';
 
 // must match the Spotify dashboard and docs/BACKEND.md letter for letter
 const BACK = 'sosu://callback';
@@ -49,7 +49,8 @@ async function connect() {
 type Colors = { card: string; text: string; soft: string; background: string };
 type Status = 'checking' | 'off' | 'on' | 'dead';
 
-export function SpotifyCard({ colors }: { colors: Colors }) {
+// Tomi's phone connects Spotify here. Hers plays Apple Music, and only hears of Spotify when his link needs him.
+export function SpotifyCard({ colors, hers = false }: { colors: Colors; hers?: boolean }) {
   const [status, setStatus] = useState<Status>(supabase ? 'checking' : 'off');
   const [canConnect, setCanConnect] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -80,6 +81,25 @@ export function SpotifyCard({ colors }: { colors: Colors }) {
       setProblem((error as Error).message);
     }
     setBusy(false);
+  }
+
+  if (hers) {
+    // only once the server has answered: no signal is not a broken link
+    const broken = !!supabase && !problem && (status === 'off' || status === 'dead');
+    return (
+      <>
+        <Springy accessible={false} style={[styles.card, { backgroundColor: colors.card }]} onPress={() => { Haptics.selectionAsync(); setTaps(taps + 1); }}>
+          <View style={styles.head}>
+            <Text style={[styles.strong, { color: colors.text }]}>{SERVICE_NAME.apple}</Text>
+            <Appear key={taps} from="small">
+              <Ionicons name="checkmark-circle" size={20} color={colors.text} />
+            </Appear>
+          </View>
+          <Text style={[styles.soft, { color: colors.soft }]}>Plays on this iPhone</Text>
+        </Springy>
+        {broken && <Text style={[styles.soft, { color: colors.soft }]}>Ask Tomi to reconnect Spotify</Text>}
+      </>
+    );
   }
 
   const words = {

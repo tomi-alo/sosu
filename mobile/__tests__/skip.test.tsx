@@ -1,12 +1,12 @@
 // What the bottom player shows between your swipe and hearing which song it is now.
 import { act, fireEvent, screen } from '@testing-library/react-native';
-import { Alert } from 'react-native';
+import { Alert, Animated } from 'react-native';
 import { State } from 'react-native-gesture-handler';
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 import type { ApplePlayer, Wanted } from '../modules/apple-player';
 import { ServerError } from '../server';
 import { standInServer } from '../standIn';
-import { miniTitle, openApp, press, server, startApp, wait } from '../test-utils/helpers';
+import { miniTitle, openApp, openPlayer, press, server, startApp, wait } from '../test-utils/helpers';
 
 afterEach(() => jest.useRealTimers());
 
@@ -73,4 +73,34 @@ test('on her own phone, a next that fails puts the song back and lets her try ag
   expect(waiting()).toBe(false);
   await swipe(-150);
   expect(player.next).toHaveBeenCalledTimes(2);
+});
+
+test('tapping the song again before a slow "next" answers does not bring the empty card back', async () => {
+  await openApp();
+  const real = server.player.bind(server);
+  jest.spyOn(server, 'player').mockImplementation(async (...call) => {
+    if (call[1] !== 'next') return real(...call);
+    await new Promise((done) => setTimeout(done, 500));
+    return {};
+  });
+  await swipe(-150);
+  await press(screen.getAllByText('Great Guy')[0]); // the song in the list, while "next" is still on its way
+  for (let i = 0; i < 4; i++) await wait(600);
+  expect(miniTitle()).toBe('Great Guy');
+  expect(waiting()).toBe(false);
+});
+
+test('"previous" slides the big player backwards', async () => {
+  await openApp();
+  jest.spyOn(server, 'player').mockImplementation(async () => {
+    Object.assign(server.state.drive!, { trackId: 't-dance', progressMs: 0, lookedAt: 'went back' });
+    return {};
+  });
+  await openPlayer();
+  const timing = jest.spyOn(Animated, 'timing');
+  await press(screen.getAllByLabelText('Previous').at(-1)!);
+  await wait(600);
+  // the old song's way out: -1 is to the left, as for "next"; 1 is to the right
+  expect(timing.mock.calls.filter(([, how]) => how.duration === 160).map(([, how]) => how.toValue)).toEqual([1]);
+  timing.mockRestore();
 });

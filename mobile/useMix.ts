@@ -60,6 +60,7 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
   // the song you skipped away from, until a look shows where Spotify went
   const [skipped, setSkipped] = useState<Skip | null>(null);
   const skips = useRef(0); // so a late answer only touches its own skip
+  const heading = useRef<1 | -1>(1); // which way the next change of song should slide
   const unsent = useRef<() => void>(() => {});
   const [, setSecond] = useState(0);
 
@@ -223,6 +224,10 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
   // "previous" may only restart the song, so a fresh look showing it barely begun counts as arrived too
   const restarted = !!skipped?.back && drive?.lookedAt !== skipped.looked && (drive?.progressMs ?? 0) <= Date.now() - skipped.tapped + 1000;
   const changing = !!skipped && (trackId === skipped.from || trackId === skipped.was) && Date.now() < skipped.until && !restarted;
+  // once it has slid, later changes go forwards again
+  useEffect(() => {
+    if (!changing) heading.current = 1;
+  }, [changing, trackId]);
   useEffect(() => {
     if (!changing || !skipped?.sent) return;
     let timer: ReturnType<typeof setTimeout>;
@@ -317,11 +322,18 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
     const skip: Skip | null = action !== 'next' && !back ? null
       : { id: ++skips.current, from: trackId, was: driveRef.current?.trackId ?? null, back, sent: false, tapped: Date.now(), looked: driveRef.current?.lookedAt ?? null, until: Date.now() + CHANGING_MS };
     if (skip) setSkipped(skip);
-    else if (action === 'play') setSkipped(null);
+    else if (action === 'play') {
+      skips.current++; // a skip still on its way no longer gets to start the wait again
+      setSkipped(null);
+    }
+    // kept apart from the wait, which can end in the same redraw that brings the new song
+    if (skip || action === 'play') heading.current = back ? -1 : 1;
     const forget = () => skip && setSkipped((now) => (now?.id === skip.id ? null : now));
     // asking before the server has passed the skip on would only hear the old song. A slow answer finds the
-    // wait already over, so it starts again; a newer skip is left alone
-    const watch = () => skip && setSkipped((now) => (now && now.id !== skip.id ? now : { ...skip, sent: true, until: Date.now() + CHANGING_MS }));
+    // wait already over, so it starts again, unless a newer tap has taken its place
+    const watch = () => {
+      if (skip && skip.id === skips.current) setSkipped({ ...skip, sent: true, until: Date.now() + CHANGING_MS });
+    };
     const failed = (error: unknown) => {
       forget();
       if (next && intentRef.current === next) want(null); // a newer tap keeps its own
@@ -469,7 +481,7 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
     isPlaying,
     skipping: intent?.kind === 'skip',
     changing,
-    way: skipped?.back ? (-1 as const) : (1 as const),
+    way: heading.current,
     seconds: Math.floor(elapsed() / 1000),
     reload: load,
     start,

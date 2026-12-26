@@ -11,7 +11,7 @@ import { SwipeToQueue } from './SwipeToQueue';
 import { ShuffleButton } from './ShuffleButton';
 import { Sidebar, type Mode } from './Sidebar';
 import { useEffect, useRef, useState } from 'react';
-import { ActionSheetIOS, Alert, Animated, Easing, Image, Keyboard, Modal, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View } from 'react-native';
+import { ActionSheetIOS, Alert, Animated, Easing, Image, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View } from 'react-native';
 import { clock, type QueueSong } from './CircleQueue';
 import { Search } from './Search';
 import { FindPage } from './FindPage';
@@ -21,6 +21,7 @@ import { useAppleHost } from './useAppleHost';
 import { useImport } from './useImport';
 import { useMix } from './useMix';
 import { dark, light } from './colors';
+import { EmptyCard, FadeIn, MiniSwipe } from './MiniSwipe';
 import { Player, type Song } from './Player';
 
 const COVER_LOOKUPS = 30; // Apple's free search allows only so many a minute
@@ -295,28 +296,6 @@ export default function App({ server, player = null, onSignOut }: Props) {
     });
   }
 
-  const swipeX = useRef(new Animated.Value(0)).current;
-  const skip = useRef({ next: mix.next, previous: mix.previous });
-  skip.current = { next: mix.next, previous: mix.previous }; // the finger-follower is made once, so it reads from here
-  const sideways = (g: { dx: number; dy: number }) => Math.abs(g.dx) > 12 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5;
-  const settle = () => Animated.spring(swipeX, { toValue: 0, useNativeDriver: true, bounciness: 0 }).start();
-  const miniSwipe = useRef(
-    PanResponder.create({
-      onMoveShouldSetPanResponderCapture: (_, g) => sideways(g), // a sideways drag wins over tapping
-      onPanResponderMove: (_, g) => swipeX.setValue(g.dx),
-      onPanResponderRelease: (_, g) => {
-        if (Math.abs(g.dx) < 60) return settle();
-        const way = g.dx < 0 ? -1 : 1; // left is next, right is previous
-        Animated.timing(swipeX, { toValue: way * 320, duration: 180, useNativeDriver: true }).start(() => {
-          skip.current[way < 0 ? 'next' : 'previous']();
-          swipeX.setValue(-way * 320);
-          Animated.timing(swipeX, { toValue: 0, duration: 320, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
-        });
-      },
-      onPanResponderTerminate: settle,
-    }),
-  ).current;
-
   const veil = useRef(new Animated.Value(0)).current;
   const [veilColour, setVeilColour] = useState(dark.background);
   const mode: Mode = choice === null ? 'Auto' : choice ? 'Light' : 'Dark';
@@ -545,16 +524,26 @@ export default function App({ server, player = null, onSignOut }: Props) {
 
       {}
       {mix.drive && (
-      <View {...miniSwipe.panHandlers} style={styles.miniPlace}>
+      <View style={styles.miniPlace}>
       <Pressable style={styles.mini} onPress={() => { setStartView('player'); setPlayerOpen(true); }}>
         <BlurView style={StyleSheet.absoluteFill} intensity={60} tint={isLight ? 'light' : 'dark'} />
-        <Animated.View style={[styles.miniSong, { transform: [{ translateX: swipeX }] }]}>
-        <View style={styles.art}>{covers[playing.id] && <Image source={{ uri: covers[playing.id] }} style={styles.coverImage} />}</View>
-        <View style={styles.rowWords}>
-          <Text testID="mini-title" style={styles.body} numberOfLines={1}>{playing.title}</Text>
-          <Text style={styles.upNextSmall} numberOfLines={1}>{playing.artist} · {playing.mine ? '🧡' : '🩵'}</Text>
+        <View style={styles.miniClip}>
+          <MiniSwipe onNext={mix.next} onPrevious={mix.previous}>
+            <FadeIn key={mix.changing ? 'waiting' : playing.id} style={styles.miniSong}>
+              {mix.changing ? (
+                <EmptyCard colour={colors.line} />
+              ) : (
+                <>
+                  <View style={styles.art}>{covers[playing.id] && <Image source={{ uri: covers[playing.id] }} style={styles.coverImage} />}</View>
+                  <View style={styles.rowWords}>
+                    <Text testID="mini-title" style={styles.body} numberOfLines={1}>{playing.title}</Text>
+                    <Text style={styles.upNextSmall} numberOfLines={1}>{playing.artist} · {playing.mine ? '🧡' : '🩵'}</Text>
+                  </View>
+                </>
+              )}
+            </FadeIn>
+          </MiniSwipe>
         </View>
-        </Animated.View>
         {}
         <Springy style={styles.toggle} onPress={() => { setStartView('queue'); setPlayerOpen(true); }} accessibilityLabel="Open queue">
           <Ionicons name="list" size={22} color={colors.text} />
@@ -589,6 +578,8 @@ export default function App({ server, player = null, onSignOut }: Props) {
           onPause={mix.togglePause}
           onNext={mix.next}
           onPrevious={mix.previous}
+          changing={mix.changing}
+          way={mix.way}
           onSeek={mix.seek}
           onClose={() => setPlayerOpen(false)}
         />
@@ -717,7 +708,8 @@ const makeStyles = (colors: typeof dark) =>
     miniPlace: { position: 'absolute', left: 12, right: 12, bottom: 104 },
     mini: { height: 68, borderRadius: 16, overflow: 'hidden', backgroundColor: colors.card + '99', paddingLeft: 10, paddingRight: 8, flexDirection: 'row', alignItems: 'center', gap: 12 },
     track: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 3, backgroundColor: colors.line },
-    miniSong: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 },
+    miniClip: { flex: 1, overflow: 'hidden' }, // a dragged song must not cover the buttons
+    miniSong: { flexDirection: 'row', alignItems: 'center', gap: 12 },
     upNextSmall: { color: colors.soft, fontSize: 13, marginTop: 2 },
     auxText: { color: colors.onAux, fontSize: 17, fontWeight: '600' },
   });

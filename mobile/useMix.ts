@@ -10,6 +10,10 @@ const GIVE_UP_MS = 10000; // a read with no answer
 const SONGS_GIVE_UP_MS = 30000; // the whole list, page by page
 const INTENT_MS = 12000; // the server's timer looks every 10s; after this, believe the server
 const LOOKS_MS = [1500, 4000]; // when to ask for a fresh look after a tap
+// from: the song on screen when you skipped. was: the one the server last named, if a tap had moved the screen on
+type Skip = { id: number; from: string | null; was: string | null; back: boolean; sent: boolean; tapped: number; looked: string | null; until: number };
+const CHANGING_MS = 8000; // no new song by then: show the old one plainly again
+const CHANGING_LOOKS_MS = [300, 500, 700, 1000, 1500, 1500, 2000]; // the gaps between asks, easing off, for as long as we wait
 const WAKE_MS = 120000; // how long coming back from Spotify still starts the music
 const WAKE_TRIES = 3;
 
@@ -52,6 +56,10 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
   const [shuffleChoice, setShuffleChoice] = useState<boolean | null>(null); // your tap, until the server says it
   const shuffleNext = useRef(false); // what the next session starts with
   const [offline, setOffline] = useState(false);
+  // the song you skipped away from, until a look shows where Spotify went
+  const [skipped, setSkipped] = useState<Skip | null>(null);
+  const skips = useRef(0); // so a late answer only touches its own skip
+  const unsent = useRef<() => void>(() => {});
   const [, setSecond] = useState(0);
 
   const version = useRef(0); // anything read before your latest tap is out of date
@@ -72,10 +80,10 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
     setIntent(next);
   };
 
-  async function refresh() {
+  async function refresh(songOnly = false) {
     const at = homeRef.current;
     if (!at) return;
-    readMixes().catch(() => {});
+    if (!songOnly) readMixes().catch(() => {});
     const mine = ++version.current;
     try {
       const nextDrive = await within(server.drive(viewingRef.current ?? at.mixId));
@@ -204,6 +212,35 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
     return () => clearInterval(timer);
   }, [isPlaying]);
 
+  useEffect(() => {
+    if (!skipped) return;
+    const timer = setTimeout(() => setSkipped(null), skipped.until - Date.now());
+    return () => clearTimeout(timer);
+  }, [skipped]);
+
+  // while we wait, look often, so the new song shows as soon as it is known
+  // "previous" may only restart the song, so a fresh look showing it barely begun counts as arrived too
+  const restarted = !!skipped?.back && drive?.lookedAt !== skipped.looked && (drive?.progressMs ?? 0) <= Date.now() - skipped.tapped + 1000;
+  const changing = !!skipped && (trackId === skipped.from || trackId === skipped.was) && Date.now() < skipped.until && !restarted;
+  useEffect(() => {
+    if (!changing || !skipped?.sent) return;
+    let timer: ReturnType<typeof setTimeout>;
+    let stopped = false;
+    const look = (turn: number) => {
+      timer = setTimeout(async () => {
+        await server.tick().catch(() => {});
+        if (stopped) return;
+        await refresh(true); // a skip cannot change the list of Mixes
+        if (!stopped && turn + 1 < CHANGING_LOOKS_MS.length) look(turn + 1); // one at a time, so a slow signal never piles them up
+      }, CHANGING_LOOKS_MS[turn]);
+    };
+    look(0);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [changing && skipped?.sent]);
+
   function lookSoon() {
     for (const ms of LOOKS_MS) {
       setTimeout(async () => {
@@ -275,21 +312,45 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
     if (!at) return;
     version.current++;
     want(next);
+    const back = action === 'previous';
+    const skip: Skip | null = action !== 'next' && !back ? null
+      : { id: ++skips.current, from: trackId, was: driveRef.current?.trackId ?? null, back, sent: false, tapped: Date.now(), looked: driveRef.current?.lookedAt ?? null, until: Date.now() + CHANGING_MS };
+    if (skip) setSkipped(skip);
+    else if (action === 'play') setSkipped(null);
+    const forget = () => skip && setSkipped((now) => (now?.id === skip.id ? null : now));
+    // asking before the server has passed the skip on would only hear the old song. A slow answer finds the
+    // wait already over, so it starts again; a newer skip is left alone
+    const watch = () => skip && setSkipped((now) => (now && now.id !== skip.id ? now : { ...skip, sent: true, until: Date.now() + CHANGING_MS }));
+    const failed = (error: unknown) => {
+      forget();
+      if (next && intentRef.current === next) want(null); // a newer tap keeps its own
+      say(error);
+    };
     if (action !== 'play') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     const here = playsHere();
     if (here && action !== 'play' && action !== 'seek') { // those two need the server's say
-      await here[action === 'resume' ? 'play' : action]().catch(say);
-      return lookSoon();
+      try {
+        await here[action === 'resume' ? 'play' : action]();
+      } catch (error) {
+        return failed(error);
+      }
+      return skip ? watch() : lookSoon();
     }
+    unsent.current(); // a tap still waiting its turn is replaced, so nothing will come of it
+    unsent.current = () => void forget();
     waiting.current = async () => {
       try {
         await server.player(mixNow(), action, what);
+        // the server has already written down where "previous" went, even if that is the same song again
+        if (back) {
+          await refresh(true);
+          forget();
+        } else if (skip) return void watch();
         lookSoon();
       } catch (error) {
         if (action === 'seek') sought.current = null; // it did not move, so show where it really is
-        if (next && intentRef.current === next) want(null); // a newer tap keeps its own
         if ((error as ServerError).code === 'no_device' && at.me.service === 'spotify') await openSpotify();
-        say(error);
+        failed(error);
       }
     };
     if (sending.current) return;
@@ -297,6 +358,7 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
     while (waiting.current) {
       const send = waiting.current;
       waiting.current = null;
+      unsent.current = () => {}; // on its way now
       await send();
     }
     sending.current = false;
@@ -405,6 +467,8 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
     trackId,
     isPlaying,
     skipping: intent?.kind === 'skip',
+    changing,
+    way: skipped?.back ? (-1 as const) : (1 as const),
     seconds: Math.floor(elapsed() / 1000),
     reload: load,
     start,
@@ -456,7 +520,7 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
         say((error as ServerError).code === 'offline' ? new Error('It may have been added. Check the queue') : error);
       }
       // hand it to Spotify now rather than waiting for the timer, without making you wait for it too
-      if (added) server.tick().catch(() => {}).then(refresh);
+      if (added) server.tick().catch(() => {}).then(() => refresh());
       else refresh();
       return added;
     },

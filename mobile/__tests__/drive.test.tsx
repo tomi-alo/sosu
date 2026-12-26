@@ -187,7 +187,7 @@ test('two quick taps on next skip once', async () => {
   await openApp();
   await openPlayer();
   await fireEvent.press(screen.getByLabelText('Next'));
-  await wait(900);
+  await wait(100);
   await fireEvent.press(screen.getByLabelText('Next'));
   await looked();
   expect(called('next')).toHaveLength(1);

@@ -23,6 +23,10 @@ jest.mock('react-native-reanimated', () => {
       done?.(true);
       return to;
     },
+    withTiming: (to, _how, done) => {
+      done?.(true);
+      return to;
+    },
   };
 });
 // the phone's storage, kept in memory

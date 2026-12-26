@@ -2,33 +2,44 @@
 import { act, screen } from '@testing-library/react-native';
 import { State } from 'react-native-gesture-handler';
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
-import { drag, dragSong, looked, miniTitle, openApp, openPlayer, openQueue, server, swipe, wait } from '../test-utils/helpers';
+import { dragSong, looked, miniTitle, openApp, openPlayer, openQueue, server, swipe, wait } from '../test-utils/helpers';
 
 beforeEach(openApp);
 afterEach(() => jest.useRealTimers());
 
-const miniWords = () => screen.getByTestId('mini-title');
 const playerOpen = () => screen.queryByTestId('player-title') !== null;
 const queueOpen = () => screen.queryByLabelText('Spin to browse the queue') !== null;
 
+async function swipeMini(x: number, speed = 0) {
+  await act(async () => {
+    fireGestureHandler(getByGestureTestId('mini-swipe'), [
+      { state: State.BEGAN },
+      { state: State.ACTIVE, translationX: 0 },
+      { translationX: x },
+      { state: State.END, translationX: x, velocityX: speed },
+    ]);
+  });
+  await wait(900);
+}
+
 test('swiping the mini player left plays the next song', async () => {
-  await drag(miniWords(), [-150, 0]);
+  await swipeMini(-150);
   await looked();
   expect(miniTitle()).toBe('Dance For You');
   expect(playerOpen()).toBe(false);
 });
 
 test('swiping the mini player right goes back a song', async () => {
-  await drag(miniWords(), [-150, 0]);
+  await swipeMini(-150);
   await looked();
-  await drag(miniWords(), [150, 0]);
+  await swipeMini(150);
   await looked();
   expect(miniTitle()).toBe('Great Guy');
   expect(server.state.calls).toContain('previous');
 });
 
 test('a small swipe on the mini player changes nothing', async () => {
-  await drag(miniWords(), [-30, 0]);
+  await swipeMini(-30);
   await looked();
   expect(miniTitle()).toBe('Great Guy');
 });

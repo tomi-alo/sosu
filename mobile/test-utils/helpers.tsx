@@ -26,7 +26,10 @@ export async function openApp() {
 }
 
 // long enough for the app to ask for a fresh look at Spotify after a tap
-export const looked = () => wait(2000);
+export async function looked() {
+  await wait(2000);
+  await wait(600); // a new song slides in, which can only start once React has drawn the step above
+}
 
 // open the app with a fake song search: every song is 200 seconds (3:20) long
 export async function openAppFresh() {

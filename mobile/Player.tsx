@@ -1,11 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRef, useState } from 'react';
-import { Animated, Easing, Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { AccessibilityInfo, Animated, Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler';
 import Reanimated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { CircleQueue, clock, type QueueSong } from './CircleQueue';
 import { TimeBar } from './TimeBar';
+import { SongSwap } from './Changing';
 import { Springy } from './Motion';
 
 export type Song = { id: string; title: string; artist: string; mine: boolean };
@@ -29,6 +30,8 @@ type Props = {
   onPause: () => void;
   onNext: () => void;
   onPrevious: () => void;
+  changing?: boolean;
+  way?: 1 | -1;
   onSeek: (seconds: number) => void;
   onClose: () => void;
   startView?: 'player' | 'queue';
@@ -101,26 +104,19 @@ export function Player(props: Props) {
     },
   });
 
-  // a slide finishes later, so it must call the newest next, not the one from when it started
-  const latest = useRef({ next: props.onNext, previous: props.onPrevious });
-  latest.current = { next: props.onNext, previous: props.onPrevious };
-
-  // changing song: the old cover slides away, then the new one slides in from the other side
-  const side = useRef(new Animated.Value(0)).current;
-  const busy = useRef(false); // stops a double tap starting a second slide halfway through
-  function change(direction: 1 | -1, apply: () => void) {
-    if (busy.current) return;
-    busy.current = true;
-    Animated.timing(side, { toValue: -direction, duration: 220, easing: Easing.in(Easing.cubic), useNativeDriver: true }).start(() => {
-      apply(); // swap the song while nothing is visible
-      side.setValue(direction);
-      Animated.timing(side, { toValue: 0, duration: 420, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(() => (busy.current = false));
+  // the arrow you pressed leans the way it goes, and springs back
+  const lean = useRef({ previous: new Animated.Value(0), next: new Animated.Value(0) }).current;
+  function skip(to: 'previous' | 'next') {
+    AccessibilityInfo.isReduceMotionEnabled().then((still) => {
+      if (still) return;
+      Animated.sequence([
+        Animated.timing(lean[to], { toValue: to === 'next' ? 8 : -8, duration: 90, useNativeDriver: true }),
+        Animated.spring(lean[to], { toValue: 0, useNativeDriver: true, speed: 20, bounciness: 12 }),
+      ]).start();
     });
+    if (to === 'next') props.onNext();
+    else props.onPrevious();
   }
-  const moving = {
-    opacity: side.interpolate({ inputRange: [-1, 0, 1], outputRange: [0, 1, 0] }),
-    transform: [{ translateX: side.interpolate({ inputRange: [-1, 1], outputRange: [-120, 120] }) }],
-  };
 
   const cover = (id: string) => covers[id] && <Image source={{ uri: covers[id] }} style={styles.fill} />;
 
@@ -147,37 +143,45 @@ export function Player(props: Props) {
 
             <View style={styles.body}>
             <View style={styles.middle}>
-              <Animated.View style={[styles.group, moving]}>
+              <SongSwap song={playing} waiting={!!props.changing} way={props.way ?? 1} style={styles.group}>
+              {(shown) => (
+              <>
             {/* who picked it, in their heart colour. a long name shrinks to stay on one line */}
-            <Text testID="player-picker" style={[styles.headline, { color: accent }]} numberOfLines={1} adjustsFontSizeToFit>
-              {playing.mine ? myName : herName}
+            <Text testID="player-picker" style={[styles.headline, { color: shown.mine ? colors.me : colors.her }]} numberOfLines={1} adjustsFontSizeToFit>
+              {shown.mine ? myName : herName}
             </Text>
 
             <View style={{ height: art + 24, marginTop: 16 }}>
               {queue[0] && <View style={[styles.peek, { backgroundColor: colors.card }]}>{cover(queue[0].id)}</View>}
-              <View style={[styles.backing, { width: art, height: art, backgroundColor: accent }]} />
+              <View style={[styles.backing, { width: art, height: art, backgroundColor: shown.mine ? colors.me : colors.her }]} />
               <View style={[styles.big, { width: art, height: art }]}>
-                <View style={[styles.clip, { backgroundColor: colors.card }]}>{cover(playing.id)}</View>
+                <View style={[styles.clip, { backgroundColor: colors.card }]}>{cover(shown.id)}</View>
               </View>
             </View>
 
-            <Text testID="player-title" style={[styles.title, { color: colors.text }]} numberOfLines={1}>{playing.title}</Text>
-            <Text style={[styles.artist, { color: colors.soft }]}>{playing.artist}</Text>
+            <Text testID="player-title" style={[styles.title, { color: colors.text }]} numberOfLines={1}>{shown.title}</Text>
+            <Text style={[styles.artist, { color: colors.soft }]}>{shown.artist}</Text>
 
-              </Animated.View>
+              </>
+              )}
+              </SongSwap>
 
               {/* a new song is a new bar, so a finger still down cannot jump the next one */}
               <TimeBar key={playing.id} position={props.position} length={props.lengths[playing.id] ?? 200} colour={accent} track={colors.line} text={colors.soft} onSeek={props.lengths[playing.id] ? props.onSeek : undefined} />
 
             <View style={styles.controls}>
-              <Springy style={styles.skip} onPress={() => change(-1, () => latest.current.previous())} accessibilityLabel="Previous">
-                <Ionicons name="play-skip-back" size={32} color={colors.text} />
+              <Springy style={styles.skip} onPress={() => skip('previous')} accessibilityLabel="Previous">
+                <Animated.View style={{ transform: [{ translateX: lean.previous }] }}>
+                  <Ionicons name="play-skip-back" size={32} color={colors.text} />
+                </Animated.View>
               </Springy>
               <Springy style={[styles.pause, { backgroundColor: accent }]} onPress={props.onPause} accessibilityLabel={paused ? 'Play' : 'Pause'}>
                 <Ionicons name={paused ? 'play' : 'pause'} size={34} color={INK} />
               </Springy>
-              <Springy style={styles.skip} onPress={() => change(1, () => latest.current.next())} accessibilityLabel="Next">
-                <Ionicons name="play-skip-forward" size={32} color={colors.text} />
+              <Springy style={styles.skip} onPress={() => skip('next')} accessibilityLabel="Next">
+                <Animated.View style={{ transform: [{ translateX: lean.next }] }}>
+                  <Ionicons name="play-skip-forward" size={32} color={colors.text} />
+                </Animated.View>
               </Springy>
             </View>
 

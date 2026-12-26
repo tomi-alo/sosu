@@ -2,6 +2,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { press, wait } from '../test-utils/helpers';
+import { AccessibilityInfo, Animated } from 'react-native';
 import Root from '../Root';
 
 
@@ -104,3 +105,87 @@ test('a sign-in the server no longer accepts shows the door', async () => {
   expect(screen.getByLabelText('Sign in')).toBeTruthy();
 });
 
+
+// the server answers only when the test says so
+function slowServer() {
+  let answer: (reply: { error: object | null }) => void = () => {};
+  mockAuth.signInWithPassword.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+  return (reply: { error: object | null }) => act(async () => answer(reply));
+}
+async function fill() {
+  await fireEvent.changeText(screen.getByPlaceholderText('Email'), 'a@b.co');
+  await fireEvent.changeText(screen.getByPlaceholderText('Password'), 'right');
+}
+// the keyboard's Go key, without waiting for the answer as fireEvent would
+const go = () => void screen.getByPlaceholderText('Password').props.onSubmitEditing();
+const WRONG = { error: { status: 400 } };
+const signInPage = () => screen.queryByPlaceholderText('Email', { includeHiddenElements: true });
+async function getIn() {
+  mockAuth.signInWithPassword.mockImplementation(async () => {
+    changed('SIGNED_IN', { user: {} });
+    return { error: null };
+  });
+  await type('a@b.co', 'right');
+}
+
+test('a second tap while signing in does not ask the server twice', async () => {
+  const answer = slowServer();
+  await start();
+  await fill();
+  await act(async () => {
+    go();
+    go();
+  });
+  await answer(WRONG);
+  expect(mockAuth.signInWithPassword).toHaveBeenCalledTimes(1);
+});
+
+test('it says Signing in while the server thinks, and can be tried again after', async () => {
+  const answer = slowServer();
+  await start();
+  await fill();
+  await act(async () => go());
+  expect(screen.getByText('Signing in…')).toBeTruthy();
+  await answer(WRONG);
+  expect(screen.queryByText('Signing in…')).toBeNull();
+  expect(screen.getByLabelText('Sign in')).toBeTruthy();
+});
+
+test('the eye shows the password and hides it again', async () => {
+  await start();
+  const hidden = () => screen.getByPlaceholderText('Password').props.secureTextEntry;
+  expect(hidden()).toBe(true);
+  await press(screen.getByLabelText('Show password'));
+  expect(hidden()).toBe(false);
+  await press(screen.getByLabelText('Hide password'));
+  expect(hidden()).toBe(true);
+});
+
+test('the page leaves only after a real sign-in', async () => {
+  mockAuth.signInWithPassword.mockResolvedValue(WRONG);
+  const timing = jest.spyOn(Animated, 'timing');
+  // a signed-out door is put straight back, so looking for the page would miss a fade: count the fades
+  const fades = () => timing.mock.calls.filter(([, how]) => how.duration === 700).length;
+  await start();
+  await type('a@b.co', 'nope');
+  await wait(2000);
+  expect(fades()).toBe(0);
+  await getIn();
+  await wait(2000);
+  expect(fades()).toBeGreaterThan(0);
+  expect(signInPage()).toBeNull();
+  timing.mockRestore();
+});
+
+test.each([
+  [false, 2],
+  [true, 1],
+])('Reduce Motion %s: the page leaves with %i movements (fade, and the zoom)', async (still, movements) => {
+  jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(still);
+  await start();
+  const timing = jest.spyOn(Animated, 'timing');
+  await getIn();
+  await wait(10);
+  expect(timing.mock.calls.filter(([, how]) => how.duration === 700)).toHaveLength(movements);
+  timing.mockRestore();
+});

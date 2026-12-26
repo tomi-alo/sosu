@@ -115,6 +115,7 @@ test("he takes over from her, at the same place in the song", async () => {
   await onAux(world.tomi, { take_over: true });
   assert.equal(music.player!.item.id, songs.Two.spotify_track_id);
   assert.equal(music.player!.progress_ms, 30_000);
+  assert.equal(fake.to("PUT /spotify/me/player/play").at(-1)!.body.context_uri, "spotify:playlist:made1");
   const reply = await rpc("host_report", world.her, { p_session: before.id, p_epoch: before.epoch, p_playing: true, p_track: "x", p_progress: 0 });
   assert.equal(reply.body.host, false, "her old reports are ignored");
 });
@@ -184,4 +185,21 @@ test("she takes over but Spotify will not pause: she is told", async () => {
   await onAux(world.tomi);
   fake.on("PUT /spotify/me/player/pause", { status: 500 });
   assert.match((await onAux(world.her, { take_over: true })).warning, /still be playing/);
+});
+
+test("her phone counts as listening for 10 seconds", async () => {
+  for (const [ago, awake] of [[null, false], [5_000, true], [15_000, false]] as const) {
+    const lookedAt = () => admin.update("sessions", "ended_at=is.null", { looked_at: ago === null ? null : new Date(Date.now() - ago).toISOString() });
+
+    await onAux(world.her);
+    await lookedAt();
+    const ended = await invoke("player", world.tomi, { mix_id: world.carMix, action: "end" });
+    assert.equal(ended.body.paused, awake, `end, looked ${ago} ago: ${ended.text}`);
+
+    await onAux(world.her);
+    await lookedAt();
+    const took = await onAux(world.tomi, { take_over: true });
+    assert.equal(!!took.warning, !awake, `take over, looked ${ago} ago`);
+    await invoke("player", world.tomi, { mix_id: world.carMix, action: "end" });
+  }
 });

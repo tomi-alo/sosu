@@ -193,6 +193,7 @@ test("songs whose 'added' reply got lost are not added twice", async () => {
 test("two imports at once: one is told to wait, and there is one playlist", async () => {
   const [a, b] = await Promise.all([run(world.tomi, both), run(world.tomi, both)]);
   assert.deepEqual([a.status, b.status].sort(), [200, 409], a.text + b.text);
+  assert.equal((a.status === 409 ? a : b).body.error.code, "import_running"); // the app waits on this word
   assert.equal(Object.keys(music.made).length, 1);
 });
 
@@ -266,3 +267,14 @@ test("album covers are kept, from his playlist and from her matches", async () =
   assert.deepEqual(art, { Essence: "https://art/Essence", Halo: "https://art/Halo" });
 });
 
+test("a Spotify that is signed out or never connected stops the whole import", async () => {
+  for (const [code, breakIt] of [
+    ["reconnect_spotify", () => admin.update("spotify_login", "id=is.true", { needs_reconnect: true })],
+    ["connect_spotify", () => admin.remove("spotify_login", "id=not.is.null")],
+  ] as const) {
+    await breakIt();
+    const reply = await run(world.tomi, both);
+    assert.equal(reply.body.error?.code, code, reply.text);
+    assert.equal((await songs()).length, 0, "nothing is half saved");
+  }
+});

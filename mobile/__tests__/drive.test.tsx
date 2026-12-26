@@ -239,6 +239,7 @@ test('the song Spotify already has cannot be moved or removed', async () => {
   await openQueue();
   expect(screen.getAllByLabelText('Drag to reorder')).toHaveLength(3);
   expect(screen.getAllByLabelText('Remove')).toHaveLength(3);
+  expect(screen.getAllByLabelText(/'s song$/)).toHaveLength(4); // the held one is still listed
 });
 
 test('a song that may not have queued says so and can be removed', async () => {
@@ -375,4 +376,22 @@ test('two quick shuffle taps end where the second one left it, even on a slow fi
   await wait(8000);
   expect(server.state.drive!.shuffle).toBe(false);
   expect(screen.queryByTestId('shuffle-lit')).toBeNull();
+});
+
+test('a control with no device opens Spotify on his phone', async () => {
+  await openApp();
+  jest.mocked(Linking.openURL).mockClear();
+  jest.spyOn(server, 'player').mockRejectedValue(noDevice());
+  await press(screen.getAllByLabelText('Pause').at(-1)!);
+  expect(Linking.openURL).toHaveBeenCalledWith('spotify:');
+  expect(Alert.alert).toHaveBeenCalledWith('No device to play on.');
+});
+
+test('a control with no device only says so on her phone', async () => {
+  await open(standInServer({ service: 'apple', driving: true }));
+  jest.mocked(Linking.openURL).mockClear();
+  jest.spyOn(server, 'player').mockRejectedValue(noDevice());
+  await press(screen.getAllByLabelText('Pause').at(-1)!);
+  expect(Alert.alert).toHaveBeenCalledWith('No device to play on.');
+  expect(Linking.openURL).not.toHaveBeenCalled();
 });

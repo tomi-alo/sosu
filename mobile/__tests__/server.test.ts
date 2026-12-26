@@ -51,3 +51,20 @@ test('each call sends the names the server expects', async () => {
     ['import', { mix_id: 'm', spotify_playlist_ids: ['p'] }],
   ]);
 });
+
+test('only matched songs are asked for', async () => {
+  const asked: unknown[] = [];
+  const chain: any = { select: () => chain, eq: (...args: unknown[]) => (asked.push(args), chain), order: () => chain, range: async () => ({ data: [], error: null }) };
+  await client({ from: () => chain }).songs('m');
+  expect(asked).toContainEqual(['match_status', 'matched']);
+});
+
+test('home knows who is who', async () => {
+  const answers: Record<string, unknown> = { people: [{ user_id: 'h', service: 'apple' }, { user_id: 't', service: 'spotify' }], mixes: [{ id: 'm' }] };
+  const from = (name: string) => {
+    const chain: any = { select: () => chain, eq: () => chain, limit: () => chain, then: (done: (reply: object) => void) => done({ data: answers[name], error: null }) };
+    return chain;
+  };
+  const home = await client({ auth: { getSession: async () => ({ data: { session: { user: { id: 'h' } } }, error: null }) }, from }).home();
+  expect(home).toEqual({ me: { id: 'h', service: 'apple' }, spotifyId: 't', mixId: 'm' });
+});

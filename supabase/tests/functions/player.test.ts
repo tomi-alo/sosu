@@ -293,3 +293,21 @@ test("shuffle reaches Spotify and is remembered for both phones", async () => {
   await tick();
   assert.equal((await admin.select("sessions", "ended_at=is.null"))[0].shuffle, false);
 });
+
+test("tapping the held song in the Mix does not play it twice", async () => {
+  const item = await queued("Three");
+  await tick();
+  await does(world.tomi, "play", { song_id: songs.Three.id });
+  await settle();
+  await tick();
+  assert.equal((await items()).find((i) => i.id === item)!.status, "played");
+  assert.equal(fake.to(QUEUE).length, 1);
+});
+
+test("a lost reply to play puts the held song in doubt too", async () => {
+  const item = await queued("Four");
+  await tick();
+  fake.on(PLAY, { status: 503 });
+  assert.equal((await player(world.tomi, "play", { song_id: songs.Three.id })).status, 503);
+  assert.equal((await items()).find((i) => i.id === item)!.status, "unconfirmed");
+});

@@ -239,3 +239,10 @@ test("17: tapping End again after a failed pause really pauses", async () => {
   assert.ok(!again.body.paused || !music.player!.is_playing, "said paused while the music plays");
   assert.equal(music.player!.is_playing, false);
 });
+
+test("18: a malformed ID is refused, not a crash", async () => {
+  const song = (await admin.select("mix_songs"))[0];
+  assert.equal((await invoke("player", world.tomi, { mix_id: "nonsense", action: "pause" })).status, 400);
+  assert.equal((await invoke("remove-song", world.tomi, { song_id: "nonsense" })).status, 400);
+  assert.equal((await invoke("remove-song", world.tomi, { song_id: song.id.toUpperCase() })).status, 200);
+});

@@ -151,7 +151,7 @@ export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, 
             <Ionicons name="chevron-back" size={24} color={colors.text} />
           </Springy>
           <Text style={styles.title}>Our playlists</Text>
-          <Text style={[styles.soft, styles.under]}>Their songs go into Car Mix</Text>
+          <Text style={[styles.soft, styles.under]}>Their songs go into {importing.mixName}</Text>
 
           <Playlists {...importing} colors={colors} />
         </ScrollView>

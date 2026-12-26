@@ -10,6 +10,7 @@ type Colors = { background: string; card: string; text: string; soft: string; li
 export type Importing = {
   server: Server;
   mixId: string | undefined;
+  mixName: string;
   isTomi: boolean;
   orangeName: string;
   blueName: string;

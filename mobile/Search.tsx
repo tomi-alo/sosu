@@ -1,4 +1,4 @@
-// The Add button: find any song, put it in Car Mix or play it next.
+// The Add button: find any song, put it in the Mix on screen or play it next.
 import { Ionicons } from '@expo/vector-icons';
 import { useRef, useState } from 'react';
 import { Alert, Image, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -7,9 +7,9 @@ import type { Server, ServerError, Track } from './server';
 
 type Colors = { background: string; card: string; text: string; soft: string; line: string };
 
-type Props = { server: Server; mixId: string; queueMixId: string; driving: boolean; colors: Colors; onClose: () => void; onAdded: () => void };
+type Props = { server: Server; mixId: string; mixName: string; queueMixId: string; driving: boolean; colors: Colors; onClose: () => void; onAdded: () => void };
 
-export function Search({ server, mixId, queueMixId, driving, colors, onClose, onAdded }: Props) {
+export function Search({ server, mixId, mixName, queueMixId, driving, colors, onClose, onAdded }: Props) {
   const [q, setQ] = useState('');
   const [results, setResults] = useState<Track[] | null>(null);
   const [note, setNote] = useState('');
@@ -43,7 +43,7 @@ export function Search({ server, mixId, queueMixId, driving, colors, onClose, on
     adding.current = true;
     try {
       const reply = await server.addSong(to === 'queue' ? queueMixId : mixId, to, track);
-      Alert.alert(to === 'queue' ? 'Added to the queue' : reply.already ? 'Already in Car Mix' : 'Added to Car Mix');
+      Alert.alert(to === 'queue' ? 'Added to the queue' : reply.already ? `Already in ${mixName}` : `Added to ${mixName}`);
       onAdded();
     } catch (error) {
       const unsure = to === 'queue' && (error as ServerError).code === 'offline';
@@ -75,7 +75,7 @@ export function Search({ server, mixId, queueMixId, driving, colors, onClose, on
                 <Text style={styles.body}>Queue</Text>
               </Springy>
             )}
-            <Springy style={styles.button} onPress={() => add(track, 'mix')} accessibilityLabel={`Add ${track.title} to Car Mix`}>
+            <Springy style={styles.button} onPress={() => add(track, 'mix')} accessibilityLabel={`Add ${track.title} to ${mixName}`}>
               <Text style={styles.body}>Add</Text>
             </Springy>
           </View>

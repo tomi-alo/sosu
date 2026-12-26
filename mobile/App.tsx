@@ -586,7 +586,7 @@ export default function App({ server, player = null, onSignOut }: Props) {
       </Modal>
 
       <Modal visible={searching} animationType="slide" onRequestClose={() => setSearching(false)}>
-        {mix.mixId && <Search server={server} mixId={mix.mixId} queueMixId={mix.drive?.mixId ?? mix.mixId} driving={!!mix.drive} colors={colors} onClose={() => setSearching(false)} onAdded={mix.reload} />}
+        {mix.mixId && <Search server={server} mixId={mix.mixId} mixName={mixName} queueMixId={mix.drive?.mixId ?? mix.mixId} driving={!!mix.drive} colors={colors} onClose={() => setSearching(false)} onAdded={mix.reload} />}
       </Modal>
 
       {/* floating button that stays put while the list scrolls; does nothing yet */}
@@ -637,7 +637,7 @@ export default function App({ server, player = null, onSignOut }: Props) {
         veil={{ colour: veilColour, opacity: veil }}
         visible={menuOpen}
         startPage={menuPage}
-        importing={{ server, mixId: mix.mixId, isTomi, orangeName, blueName, run: importing }}
+        importing={{ server, mixId: mix.mixId, mixName, isTomi, orangeName, blueName, run: importing }}
         onClose={() => setMenuOpen(false)}
         myName={myName}
         herName={herName}

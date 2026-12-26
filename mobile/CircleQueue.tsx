@@ -1,9 +1,20 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import { useEffect, useRef, useState } from 'react';
-import { Animated, Image, PanResponder, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, ScrollView, usePanGesture } from 'react-native-gesture-handler';
-import Reanimated, { cancelAnimation, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import Reanimated, {
+  cancelAnimation,
+  measure,
+  scrollTo,
+  useAnimatedReaction,
+  useAnimatedRef,
+  useAnimatedStyle,
+  useFrameCallback,
+  useScrollOffset,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
 export type QueueSong = { key: string; id: string; title: string; artist: string; mine: boolean; queuedByMe: boolean; locked?: boolean; unconfirmed?: boolean };
@@ -25,6 +36,20 @@ type Props = {
 
 const RING = 20;
 const ROW = 72;
+const EDGE = 90; // holding a song this close to the top or bottom of the list scrolls it
+const FASTEST = 14; // points a frame
+const SETTLE = { damping: 30, stiffness: 300 };
+const Scroller = Reanimated.createAnimatedComponent(ScrollView);
+
+// how far to scroll this frame: faster the deeper into the edge the finger is, and still the same past it
+export function edgeSpeed(finger: number, top: number, height: number) {
+  'worklet';
+  const up = top + EDGE - finger;
+  const down = finger - (top + height - EDGE);
+  if (up > 0) return -FASTEST * Math.min(up / EDGE, 1);
+  if (down > 0) return FASTEST * Math.min(down / EDGE, 1);
+  return 0;
+}
 
 export function clock(seconds: number) {
   return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
@@ -97,26 +122,100 @@ export function CircleQueue({ queue, onMove, onRemove, covers, ringSongs, myName
   });
   const turned = useAnimatedStyle(() => ({ transform: [{ rotate: `${angle.value}rad` }] }));
 
-  const [drag, setDrag] = useState<{ key: string; to: number } | null>(null);
-  // the order as it would be if you let go now
+  // the order if you let go on slot `to`
   function preview(key: string, to: number) {
-    const held = queue.find((item) => item.key === key);
-    if (!held) return queue; // it started playing while you held it
-    const others = queue.filter((item) => item.key !== key);
-    const locked = others.filter((item) => item.locked).length; // what Spotify already has stays on top
-    others.splice(Math.max(to, locked), 0, held);
+    const item = queue.find((other) => other.key === key);
+    if (!item) return queue; // it started playing while you held it
+    const others = queue.filter((other) => other.key !== key);
+    const taken = others.filter((other) => other.locked).length; // what Spotify already has stays on top
+    others.splice(Math.max(to, taken), 0, item);
     return others;
   }
-  const shown = drag ? preview(drag.key, drag.to) : queue;
   const movable = (key: string) => queue.some((item) => item.key === key && !item.locked);
+  const locked = queue.filter((item) => item.locked).length;
+  const count = queue.length;
+  const tick = () => Haptics.selectionAsync();
+
+  // While you hold a song, everything about it lives on the animation thread, like the wheel.
+  const [held, setHeld] = useState<string | null>(null);
+  const [drops, setDrops] = useState(0); // tells every row to go back where the list says it belongs
+  const holding = useSharedValue('');
+  const from = useSharedValue(0); // where the held song is in the list now
+  const grabbed = useSharedValue(0); // where your finger took it, which the list moving does not change
+  const moved = useSharedValue(false);
+  const to = useSharedValue(0);
+  const heldY = useSharedValue(0);
+  const finger = useSharedValue(0);
+  const fingerStart = useSharedValue(0);
+  const scrollStart = useSharedValue(0);
+  const scroller = useAnimatedRef<any>();
+  const offset = useScrollOffset(scroller);
+  const listTop = useSharedValue(0); // where "Up next" rows begin inside the scrolling page
+  const viewHeight = useSharedValue(0);
+  const contentHeight = useSharedValue(0);
+
+  // the held row follows the finger AND the scrolling under it
+  const follow = () => {
+    'worklet';
+    const dragged = finger.value - fingerStart.value + (offset.value - scrollStart.value);
+    const y = Math.max(locked * ROW, Math.min(grabbed.value * ROW + dragged, (count - 1) * ROW));
+    heldY.value = y;
+    const slot = Math.round(y / ROW);
+    if (slot !== to.value) {
+      to.value = slot;
+      moved.value = true;
+      scheduleOnRN(tick);
+    }
+  };
+
+  useFrameCallback(() => {
+    'worklet';
+    if (!holding.value) return;
+    const box = measure(scroller);
+    if (!box) return;
+    let speed = edgeSpeed(finger.value, box.pageY, box.height);
+    if (!speed) return;
+    // going up stops at the top of the list, so a held song does not drag you back to the wheel
+    const lowest = Math.min(offset.value, listTop.value + locked * ROW);
+    const highest = Math.max(contentHeight.value - viewHeight.value, 0);
+    const next = Math.max(lowest, Math.min(offset.value + speed, highest));
+    if (next === offset.value) return;
+    scrollTo(scroller, 0, next, false);
+    follow();
+  });
+
+  const lift = (key: string) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setHeld(key);
+  };
+  const letGo = () => {
+    holding.value = '';
+    setHeld(null);
+    setDrops((n) => n + 1);
+  };
+  const drop = (key: string, slot: number) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    // a finger that never left its row moved nothing, even if the list moved under it
+    if (slot >= 0 && movable(key) && slot !== queue.findIndex((item) => item.key === key)) onMove(key, preview(key, slot));
+    letGo();
+  };
   // Spotify can take the song while you hold it, and then its handle goes away without ever letting go
   useEffect(() => {
-    if (drag && !movable(drag.key)) setDrag(null);
-  }, [queue, drag]);
-  const slotAt = (y: number) => Math.max(0, Math.min(queue.length - 1, Math.round(y / ROW)));
+    if (held && !movable(held)) letGo();
+  }, [queue, held]);
+
+  const drag = { holding, from, grabbed, moved, to, heldY, finger, fingerStart, scrollStart, offset, follow, lift, drop };
 
   return (
-    <ScrollView testID="queue-scroll" scrollEnabled={!drag} alwaysBounceVertical showsVerticalScrollIndicator={false}>
+    <Scroller
+      ref={scroller}
+      testID="queue-scroll"
+      scrollEnabled={!held}
+      alwaysBounceVertical
+      showsVerticalScrollIndicator={false}
+      scrollEventThrottle={16}
+      onLayout={(e) => (viewHeight.value = e.nativeEvent.layout.height)}
+      onContentSizeChange={(_, height) => (contentHeight.value = height)}>
       <GestureDetector gesture={circle}>
       <View
         accessibilityLabel="Spin to browse the queue"
@@ -156,80 +255,124 @@ export function CircleQueue({ queue, onMove, onRemove, covers, ringSongs, myName
       </Text>
 
       <Text style={[styles.heading, { color: colors.text }]}>Up next</Text>
-        <View style={{ height: queue.length * ROW }}>
-          {queue.map((item) => (
+        <View style={{ height: queue.length * ROW }} onLayout={(e) => (listTop.value = e.nativeEvent.layout.y)}>
+          {queue.map((item, place) => (
             <Row
               key={item.key}
               song={item}
-              index={shown.findIndex((other) => other.key === item.key)}
-              held={drag?.key === item.key}
+              index={place}
+              held={held === item.key}
+              drops={drops}
+              drag={drag}
               cover={covers[item.id]}
               length={lengths[item.id]}
               owner={item.mine ? myName : herName}
               queuedBy={item.queuedByMe ? myName : herName}
               colors={colors}
-              onMove={(y) => setDrag({ key: item.key, to: slotAt(y) })}
-              onDrop={(y) => {
-                if (movable(item.key)) onMove(item.key, preview(item.key, slotAt(y)));
-                setDrag(null);
-              }}
               onRemove={() => onRemove(item.key)}
             />
           ))}
         </View>
         <Text style={[styles.end, { color: colors.soft }]}>End of queue</Text>
-    </ScrollView>
+    </Scroller>
   );
 }
+
+type Shared<T> = { value: T };
+type Drag = {
+  holding: Shared<string>;
+  from: Shared<number>;
+  grabbed: Shared<number>;
+  moved: Shared<boolean>;
+  to: Shared<number>;
+  heldY: Shared<number>;
+  finger: Shared<number>;
+  fingerStart: Shared<number>;
+  scrollStart: Shared<number>;
+  offset: Shared<number>;
+  follow: () => void;
+  lift: (key: string) => void;
+  drop: (key: string, slot: number) => void;
+};
 
 type RowProps = {
   song: QueueSong;
   index: number;
   held: boolean;
+  drops: number;
+  drag: Drag;
   cover?: string;
   length?: number;
   owner: string;
   queuedBy: string;
   colors: Colors;
-  onMove: (y: number) => void;
-  onDrop: (y: number) => void;
   onRemove: () => void;
 };
 
 function Row(props: RowProps) {
-  const { song, index, held, cover, length, owner, queuedBy, colors, onRemove } = props;
-  const y = useRef(new Animated.Value(index * ROW)).current;
-  const start = useRef(0);
-  const latest = useRef(props); // the finger-follower is made once, so it reads the newest values from here
-  latest.current = props;
+  const { song, index, held, drops, drag, cover, length, owner, queuedBy, colors, onRemove } = props;
+  const { holding, from, grabbed, moved, to, heldY, finger, fingerStart, scrollStart, offset, follow, lift, drop } = drag;
+  const y = useSharedValue(index * ROW);
+  const key = song.key;
 
   useEffect(() => {
-    if (!held) Animated.spring(y, { toValue: index * ROW, useNativeDriver: true, speed: 20, bounciness: 0 }).start();
-  }, [index, held, y]);
+    if (!held) y.value = withSpring(index * ROW, SETTLE);
+    else from.value = index; // a song started while you hold this one
+  }, [index, held, drops]);
 
-  const finger = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => true, // the ≡ handle takes the touch
-      onPanResponderTerminationRequest: () => false, // and keeps it, so the list doesn't scroll instead
-      onPanResponderGrant: () => {
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-        start.current = latest.current.index * ROW;
-        latest.current.onMove(start.current);
-      },
-      onPanResponderMove: (_, g) => {
-        y.setValue(start.current + g.dy);
-        latest.current.onMove(start.current + g.dy);
-      },
-      onPanResponderRelease: (_, g) => {
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-        latest.current.onDrop(start.current + g.dy);
-      },
-      onPanResponderTerminate: (_, g) => latest.current.onDrop(start.current + g.dy),
-    }),
-  ).current;
+  // the held row sits under the finger
+  useAnimatedReaction(
+    () => (holding.value === key ? heldY.value : null),
+    (at) => {
+      if (at !== null) y.value = at;
+    },
+  );
+  // every other row steps out of its way
+  useAnimatedReaction(
+    () => {
+      if (!holding.value || holding.value === key) return null;
+      if (index > from.value && index <= to.value) return (index - 1) * ROW;
+      if (index < from.value && index >= to.value) return (index + 1) * ROW;
+      return index * ROW;
+    },
+    (at, before) => {
+      if (at !== null && at !== before) y.value = withSpring(at, SETTLE);
+    },
+  );
+
+  // the handle takes the finger at once, before the list can scroll
+  const grip = usePanGesture({
+    testID: `drag-${key}`,
+    minDistance: 0,
+    onBegin: (e) => {
+      'worklet';
+      from.value = index;
+      grabbed.value = index;
+      moved.value = false;
+      to.value = index;
+      heldY.value = index * ROW;
+      finger.value = e.absoluteY;
+      fingerStart.value = e.absoluteY;
+      scrollStart.value = offset.value;
+      holding.value = key;
+      scheduleOnRN(lift, key);
+    },
+    onUpdate: (e) => {
+      'worklet';
+      finger.value = e.absoluteY;
+      follow();
+    },
+    onFinalize: () => {
+      'worklet';
+      if (holding.value !== key) return; // it was taken from under your finger
+      holding.value = '';
+      scheduleOnRN(drop, key, moved.value ? to.value : -1);
+    },
+  });
+  const placed = useAnimatedStyle(() => ({ transform: [{ translateY: y.value }] }));
 
   return (
-    <Animated.View style={[styles.row, { transform: [{ translateY: y }] }, held && [styles.held, { backgroundColor: colors.card }]]}>
+    <Reanimated.View style={[styles.row, placed, held && [styles.held, { backgroundColor: colors.card }]]}>
       <View style={[styles.art, { backgroundColor: colors.card }]}>{cover && <Image source={{ uri: cover }} style={styles.fill} />}</View>
       <View style={{ flex: 1 }}>
         <Text style={[styles.songTitle, { color: colors.text }]} numberOfLines={1}>{song.title}</Text>
@@ -244,11 +387,13 @@ function Row(props: RowProps) {
         </Pressable>
       )}
       {!song.locked && (
-        <View {...finger.panHandlers} style={styles.tap} accessibilityLabel="Drag to reorder">
-          <Ionicons name="reorder-three" size={26} color={colors.soft} />
-        </View>
+        <GestureDetector gesture={grip}>
+          <View style={styles.tap} accessibilityLabel="Drag to reorder">
+            <Ionicons name="reorder-three" size={26} color={colors.soft} />
+          </View>
+        </GestureDetector>
       )}
-    </Animated.View>
+    </Reanimated.View>
   );
 }
 

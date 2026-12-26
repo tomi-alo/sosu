@@ -1,6 +1,7 @@
 // The aux button and the player, against a server that only changes when Spotify is looked at.
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import { Alert, AppState, Linking } from 'react-native';
+import { getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 import { ServerError } from '../server';
 import { standInServer } from '../standIn';
 import { choose, looked, miniTitle, openApp, openAppFresh, openPlayer, openQueue, playerTitle, press, server, startApp, swipe, wait } from '../test-utils/helpers';
@@ -314,9 +315,8 @@ test('a song list that never answers does not hide the drive', async () => {
 test('a song that reaches Spotify while you hold it lets go, and nothing is moved', async () => {
   await openApp();
   await openQueue();
-  const handle = screen.getAllByLabelText('Drag to reorder')[0];
-  const touch = { nativeEvent: { touches: [], changedTouches: [] }, touchHistory: { touchBank: [{ touchActive: true, startPageY: 0, currentPageX: 0, currentPageY: 0, currentTimeStamp: 1, previousPageX: 0, previousPageY: 0, previousTimeStamp: 0 }], numberActiveTouches: 1, indexOfSingleActiveTouch: 0, mostRecentTimeStamp: 1 }, persist() {} };
-  await act(async () => handle.props.onResponderGrant(touch));
+  const grip = getByGestureTestId(`drag-${server.state.queue[0].id}`);
+  await act(async () => (grip as any).config.onBegin({ absoluteY: 400 })); // finger down and still there (fireGestureHandler always lifts it)
   expect(screen.getByTestId('queue-scroll').props.scrollEnabled).toBe(false);
   server.state.queue[0].status = 'sent';
   await wait(4000);

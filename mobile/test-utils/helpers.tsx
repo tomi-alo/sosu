@@ -165,3 +165,16 @@ export async function drag(target: unknown, move: Point, options: { from?: Point
   });
   await wait(900);
 }
+
+// a finger on a queued song's handle, moved by whole rows of 72
+export async function dragSong(row: number, rows: number) {
+  const key = server.state.queue[row].id;
+  await act(async () => {
+    fireGestureHandler(getByGestureTestId(`drag-${key}`), [
+      { state: State.BEGAN, absoluteY: 400 },
+      { state: State.ACTIVE, absoluteY: 400 },
+      { absoluteY: 400 + rows * 72 },
+      { state: State.END, absoluteY: 400 + rows * 72 },
+    ]);
+  });
+}

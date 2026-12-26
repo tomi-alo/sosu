@@ -2,7 +2,7 @@
 import { act, screen } from '@testing-library/react-native';
 import { State } from 'react-native-gesture-handler';
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
-import { drag, looked, miniTitle, openApp, openPlayer, openQueue, server, swipe, wait } from '../test-utils/helpers';
+import { drag, dragSong, looked, miniTitle, openApp, openPlayer, openQueue, server, swipe, wait } from '../test-utils/helpers';
 
 beforeEach(openApp);
 afterEach(() => jest.useRealTimers());
@@ -72,8 +72,7 @@ test('pulling the top of the queue down goes back to the player, not out', async
 
 test('dragging a queued song to the top makes it play next', async () => {
   await openQueue();
-  const handles = screen.getAllByLabelText('Drag to reorder');
-  await drag(handles[2], [0, -144]); // third row, up two rows of 72
+  await dragSong(2, -2); // third row, up two rows
   expect(screen.getByTestId('circle-caption').props.children).toBe('Essence');
   expect(server.state.calls).toEqual([expect.stringMatching(/^queueMove q\d+ 1$/)]);
   expect(queueOpen()).toBe(true);

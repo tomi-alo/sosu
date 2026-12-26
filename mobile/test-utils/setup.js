@@ -9,6 +9,11 @@ jest.mock('react-native-reanimated', () => {
     default: { View, createAnimatedComponent: (component) => component },
     useSharedValue: (value) => require('react').useRef({ value }).current, // kept between redraws, as on a phone
     cancelAnimation: () => {},
+    measure: () => null, // nothing has a size in a test
+    scrollTo: () => {},
+    useAnimatedRef: () => require('react').useRef(null),
+    useScrollOffset: () => require('react').useRef({ value: 0 }).current,
+    useFrameCallback: () => ({}),
     isSharedValue: () => false,
     useAnimatedReaction: () => {},
     useEvent: () => () => {},

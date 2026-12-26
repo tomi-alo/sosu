@@ -55,6 +55,8 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
   const [, setSecond] = useState(0);
 
   const version = useRef(0); // anything read before your latest tap is out of date
+  const saving = useRef(0); // queue changes the server has not answered yet
+  const saved = useRef(Promise.resolve()); // and they go one at a time, so they arrive in the order you made them
   const mixesVersion = useRef(0);
   const songsVersion = useRef(0);
   const homeRef = useRef(home);
@@ -81,7 +83,7 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
       if (mine !== version.current || !alive.current) return;
       driveRef.current = nextDrive;
       setDrive(nextDrive);
-      setQueue(nextQueue);
+      if (!saving.current) setQueue(nextQueue); // until then the server still has the old order
       setOffline(false);
       const pending = intentRef.current;
       if (pending && (!nextDrive || agrees(pending, nextDrive) || Date.now() > pending.until)) want(null);
@@ -450,11 +452,11 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
     async queueChange(next: QueueRow[], change: () => Promise<void>) {
       version.current++;
       setQueue(next);
-      try {
-        await change();
-      } catch (error) {
-        say(error);
-      }
+      saving.current++;
+      const sent = saved.current.then(() => within(change())).catch(say);
+      saved.current = sent;
+      await sent;
+      saving.current--;
       await refresh();
     },
   };

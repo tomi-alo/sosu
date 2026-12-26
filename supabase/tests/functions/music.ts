@@ -113,6 +113,11 @@ export function musicWorld(fake: Fake) {
       world.nextSong(world.queue.shift() ?? world.context.shift() ?? "spotify:track:autoplay");
       return { status: 204 };
     }
+    if (path === "/me/player/queue" && call.method === "GET") {
+      if (!world.player) return { status: 204 };
+      const next = [...world.queue, ...world.context].map((uri) => ({ id: uri.split(":")[2], uri }));
+      return { body: { currently_playing: world.player.item, queue: next } };
+    }
     if (path === "/me/player/queue") {
       if (!world.player) return { status: 404, body: { error: { reason: "NO_ACTIVE_DEVICE" } } };
       world.queue.push(call.query.get("uri")!);

@@ -119,6 +119,11 @@ export async function spotify(method: "GET" | "POST" | "PUT" | "DELETE", path: s
   return reply;
 }
 
+// A look that may fail without consequences: one try, and no answer is not an outage.
+export async function glance(path: string): Promise<Reply | null> {
+  return await send(API + path, { method: "GET", headers: { Authorization: `Bearer ${await accessToken()}` } }, 1);
+}
+
 // For calls where anything but success is a failure.
 export async function spotifyOk(method: "GET" | "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<any> {
   const reply = await spotify(method, path, body);

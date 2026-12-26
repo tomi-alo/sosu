@@ -27,6 +27,7 @@ writeFileSync(
     "TICK_SECRET=local-test-tick-secret",
     "SPOTIFY_RETRY_MS=10",
     "SPOTIFY_TIMEOUT_MS=1000",
+    "QUEUE_RESEND=on",
   ].join("\n"),
 );
 

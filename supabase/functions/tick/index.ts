@@ -5,6 +5,7 @@ import { tick } from "../_shared/tick.ts";
 const SECRET = Deno.env.get("TICK_SECRET");
 
 serve(async (request) => {
-  if (!SECRET || request.headers.get("x-tick-secret") !== SECRET) await requirePerson(request);
-  return await tick();
+  const timer = !!SECRET && request.headers.get("x-tick-secret") === SECRET;
+  if (!timer) await requirePerson(request);
+  return await tick(timer);
 });

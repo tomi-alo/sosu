@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import App from './App';
+import { Door } from './Door';
 import { applePlayer } from './modules/apple-player';
 import { supabaseServer } from './server';
 import { SignIn } from './SignIn';
@@ -13,6 +14,9 @@ const server = supabase ? supabaseServer(supabase) : __DEV__ ? standInServer() :
 
 export default function Root() {
   const [signedIn, setSignedIn] = useState<boolean | null>(null); // null = still looking for a saved sign-in
+  // the sign-in page stays on top for a moment after you are in, so it can melt into Car Mix
+  const [door, setDoor] = useState(false);
+  if (signedIn === false && !door) setDoor(true);
 
   useEffect(() => {
     if (!supabase) return;
@@ -34,6 +38,14 @@ export default function Root() {
   }
   if (!supabase) return <App server={server} />;
   if (signedIn === null) return null;
-  if (!signedIn) return <SignIn auth={supabase.auth} />;
-  return <App server={server} player={applePlayer} onSignOut={() => supabase!.auth.signOut()} />;
+  return (
+    <View style={{ flex: 1 }}>
+      {signedIn && <App server={server} player={applePlayer} onSignOut={() => supabase!.auth.signOut()} />}
+      {door && (
+        <Door open={signedIn} onGone={() => setDoor(false)}>
+          <SignIn auth={supabase.auth} />
+        </Door>
+      )}
+    </View>
+  );
 }

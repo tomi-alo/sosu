@@ -1,5 +1,6 @@
 // A song Spotify accepted and then lost. It must come back once, and nothing may ever play twice.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { after, before, beforeEach, test } from "node:test";
 import { startFake, type Fake } from "./fake.ts";
 import { musicWorld, track } from "./music.ts";
@@ -129,4 +130,67 @@ test("a phone cannot read or write the hand-over notes", async () => {
   assert.ok(read.status === 401 || read.status === 403, read.text);
   const write = await api("POST", "/rest/v1/queue_events", { token: world.tomi.token, body: { session_id: world.carMix, item_id: world.carMix, event: "x" } });
   assert.ok(write.status === 401 || write.status === 403, write.text);
+});
+
+const sql = (query: string) =>
+  execFileSync("docker", ["exec", "supabase_db_sosu", "psql", "-U", "postgres", "-v", "ON_ERROR_STOP=1", "-qtc", query], { encoding: "utf8" });
+
+// Makes one kind of database write fail, for as long as `run` takes.
+async function whileWritesFail(trigger: string, run: () => Promise<unknown>) {
+  const off = "drop function if exists public.test_break() cascade;";
+  sql(`${off} create function public.test_break() returns trigger language plpgsql security definer as
+    $f$ begin if exists (select 1 from public.queue_items where status = 'sent' and handed_at is null)
+    or tg_table_name = 'queue_items' then raise exception 'broken on purpose'; end if; return null; end $f$;
+    create trigger test_break ${trigger} execute function public.test_break();`);
+  try {
+    await run();
+  } finally {
+    sql(off);
+  }
+}
+const inSpotify = (title: string) => music.queue.filter((uri) => uri.endsWith(songs[title].spotify_track_id)).length;
+
+test("a hiccup after Spotify accepted a song does not send it twice", async () => {
+  music.nextSong(); // "Four" starts, so "Five" is due
+  await whileWritesFail("before update on public.spotify_login for each statement", () => tick());
+  await tick();
+  assert.equal(inSpotify("Five"), 1);
+});
+
+test("a hiccup while claiming a song does not leave it stuck", async () => {
+  music.nextSong();
+  await whileWritesFail("before update of resends on public.queue_items for each row when (new.resends = 0)", () => tick());
+  await tick();
+  assert.equal(inSpotify("Five"), 1);
+});
+
+test("once a song is lost even after a resend, nothing more is resent that drive", async () => {
+  for (let i = 0; i < 2; i++) {
+    music.queue = [];
+    await tick();
+    await tenSecondsPass();
+    await tick();
+  }
+  music.nextSong(music.context.shift());
+  await tick(); // "Five" gets its turn
+  music.queue = [];
+  await tick();
+  assert.ok((await items())[1].missing_at, "the look that found it missing");
+  await tenSecondsPass();
+  await tick();
+  assert.equal(handed(), 3); // Four, Four again, Five
+});
+
+test("End tapped while the timer is reading Spotify's list resends nothing", async () => {
+  music.queue = [];
+  await tick();
+  await tenSecondsPass();
+  fake.on(LOOK, async () => {
+    await rpc("end_session", world.tomi, { p_mix: world.carMix });
+    return undefined; // then answer as usual
+  });
+  await tick();
+  const [drive] = await admin.select("sessions", "order=started_at.desc&limit=1");
+  assert.ok(drive.ended_at, "the drive did end");
+  assert.equal(handed(), 1);
 });

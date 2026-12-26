@@ -43,3 +43,43 @@ test('a song starting while you only hold another does not move the one you hold
   await act(async () => grip.config.onFinalize({}));
   expect(server.state.calls).toEqual([]);
 });
+
+// a list that has a size and can be scrolled, and a way to draw frames by hand
+function realList(offset: number) {
+  const reanimated = jest.requireMock('react-native-reanimated');
+  const scroll = { value: offset, times: 0 };
+  let frame = () => {};
+  jest.spyOn(reanimated, 'useFrameCallback').mockImplementation(((callback: () => void) => (frame = callback)) as never);
+  jest.spyOn(reanimated, 'measure').mockReturnValue({ pageY: 200, height: 600 } as never);
+  jest.spyOn(reanimated, 'useScrollOffset').mockReturnValue(scroll as never);
+  jest.spyOn(reanimated, 'scrollTo').mockImplementation(((_: unknown, _x: number, y: number) => {
+    scroll.value = y;
+    scroll.times++;
+  }) as never);
+  return { scroll, frames: () => act(async () => Array.from({ length: 10 }, () => frame())) };
+}
+
+async function holdAt(row: number, start: number, then?: number) {
+  const { scroll, frames } = realList(300);
+  await openApp();
+  await openQueue();
+  const id = `drag-${server.state.queue[row].id}`;
+  const grip = () => getByGestureTestId(id) as any;
+  await act(async () => grip().config.onBegin({ absoluteY: start }));
+  if (then !== undefined) await act(async () => grip().config.onUpdate({ absoluteY: then }));
+  await frames();
+  await act(async () => grip().config.onFinalize({}));
+  return { scrolled: scroll.times > 0, saved: server.state.calls.length > 0 };
+}
+
+test('resting a finger on a handle near the edge scrolls nothing and moves nothing', async () => {
+  expect(await holdAt(2, 210)).toEqual({ scrolled: false, saved: false });
+});
+
+test('a finger that trembles near the edge does not scroll either', async () => {
+  expect(await holdAt(2, 210, 212)).toEqual({ scrolled: false, saved: false });
+});
+
+test('dragging to the edge still scrolls the list and moves the song', async () => {
+  expect(await holdAt(2, 400, 210)).toEqual({ scrolled: true, saved: true });
+});

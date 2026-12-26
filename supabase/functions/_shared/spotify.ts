@@ -115,7 +115,9 @@ export async function spotify(method: "GET" | "POST" | "PUT" | "DELETE", path: s
     throw unreachable();
   }
   if (reply.status === 401) throw refused();
-  ok(await db.from("spotify_login").update({ unreachable: false }).eq("unreachable", true)); // the outage is over
+  // The outage is over. Not checked: Spotify has already done what was asked, and throwing here would
+  // make the caller think it had not. The next call clears it anyway.
+  await db.from("spotify_login").update({ unreachable: false }).eq("unreachable", true);
   return reply;
 }
 

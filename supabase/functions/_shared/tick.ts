@@ -44,9 +44,7 @@ export async function tick(fromTimer = false) {
 // Gives Spotify the next queued song, if it is not already holding one of ours.
 async function handOff(sessionId: string, playback: any) {
   const item: any = ok(await db.rpc("claim_next", { p_session: sessionId }));
-  if (!item) return;
-  ok(await db.from("queue_items").update({ resends: 0 }).eq("id", item.id));
-  await give(item, sessionId, playback);
+  if (item) await give(item, sessionId, playback);
 }
 
 // A note for later. Losing one must never stop the music.
@@ -114,7 +112,5 @@ async function check(sessionId: string, playback: any) {
   const verdict = ok(await db.rpc("note_missing", { p_item: item.id, p_handed_at: item.handed_at, p_resend: RESEND })) as unknown as string;
   if (verdict === "wait" || verdict === "stale") return;
   await note(sessionId, item.id, verdict, { during: current.id });
-  // Lost even after a resend: maybe the list is wrong, not the song. Send nothing until a new song starts.
-  if (verdict === "gave_up") ok(await db.from("sessions").update({ lost_in_a_row: 2 }).eq("id", sessionId));
   if (verdict === "resend") await give(item, sessionId, playback);
 }

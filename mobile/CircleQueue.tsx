@@ -36,6 +36,7 @@ type Props = {
 
 const RING = 20;
 const ROW = 72;
+const SLOP = 8; // a finger wobbles this much without meaning to drag
 const EDGE = 90; // holding a song this close to the top or bottom of the list scrolls it
 const FASTEST = 14; // points a frame
 const SETTLE = { damping: 30, stiffness: 300 };
@@ -143,6 +144,7 @@ export function CircleQueue({ queue, onMove, onRemove, covers, ringSongs, myName
   const from = useSharedValue(0); // where the held song is in the list now
   const grabbed = useSharedValue(0); // where your finger took it, which the list moving does not change
   const moved = useSharedValue(false);
+  const dragged = useSharedValue(false); // the finger itself has moved; only then may the list scroll
   const to = useSharedValue(0);
   const heldY = useSharedValue(0);
   const finger = useSharedValue(0);
@@ -157,8 +159,8 @@ export function CircleQueue({ queue, onMove, onRemove, covers, ringSongs, myName
   // the held row follows the finger AND the scrolling under it
   const follow = () => {
     'worklet';
-    const dragged = finger.value - fingerStart.value + (offset.value - scrollStart.value);
-    const y = Math.max(locked * ROW, Math.min(grabbed.value * ROW + dragged, (count - 1) * ROW));
+    const distance = finger.value - fingerStart.value + (offset.value - scrollStart.value);
+    const y = Math.max(locked * ROW, Math.min(grabbed.value * ROW + distance, (count - 1) * ROW));
     heldY.value = y;
     const slot = Math.round(y / ROW);
     if (slot !== to.value) {
@@ -170,7 +172,7 @@ export function CircleQueue({ queue, onMove, onRemove, covers, ringSongs, myName
 
   useFrameCallback(() => {
     'worklet';
-    if (!holding.value) return;
+    if (!holding.value || !dragged.value) return;
     const box = measure(scroller);
     if (!box) return;
     let speed = edgeSpeed(finger.value, box.pageY, box.height);
@@ -204,7 +206,7 @@ export function CircleQueue({ queue, onMove, onRemove, covers, ringSongs, myName
     if (held && !movable(held)) letGo();
   }, [queue, held]);
 
-  const drag = { holding, from, grabbed, moved, to, heldY, finger, fingerStart, scrollStart, offset, follow, lift, drop };
+  const drag = { holding, from, grabbed, moved, dragged, to, heldY, finger, fingerStart, scrollStart, offset, follow, lift, drop };
 
   return (
     <Scroller
@@ -284,6 +286,7 @@ type Drag = {
   from: Shared<number>;
   grabbed: Shared<number>;
   moved: Shared<boolean>;
+  dragged: Shared<boolean>;
   to: Shared<number>;
   heldY: Shared<number>;
   finger: Shared<number>;
@@ -311,7 +314,7 @@ type RowProps = {
 
 function Row(props: RowProps) {
   const { song, index, held, drops, drag, cover, length, owner, queuedBy, colors, onRemove } = props;
-  const { holding, from, grabbed, moved, to, heldY, finger, fingerStart, scrollStart, offset, follow, lift, drop } = drag;
+  const { holding, from, grabbed, moved, dragged, to, heldY, finger, fingerStart, scrollStart, offset, follow, lift, drop } = drag;
   const y = useSharedValue(index * ROW);
   const key = song.key;
 
@@ -349,6 +352,7 @@ function Row(props: RowProps) {
       from.value = index;
       grabbed.value = index;
       moved.value = false;
+      dragged.value = false;
       to.value = index;
       heldY.value = index * ROW;
       finger.value = e.absoluteY;
@@ -360,6 +364,7 @@ function Row(props: RowProps) {
     onUpdate: (e) => {
       'worklet';
       finger.value = e.absoluteY;
+      if (Math.abs(e.absoluteY - fingerStart.value) > SLOP) dragged.value = true;
       follow();
     },
     onFinalize: () => {

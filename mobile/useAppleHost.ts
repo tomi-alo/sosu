@@ -10,6 +10,10 @@ import { SERVICE } from './words';
 export const HOST_LOOP_MS = 1000;
 const SONGS_AGAIN_MS = 30000; // songs added to the Mix during the drive
 const AHEAD = 50; // loaded into the player, so music carries on if this app is asleep
+const START_MS = 30000; // a lookup that never answers must not leave her in silence
+const TRIES = 6; // songs in a row Apple Music may lack before giving up
+const FAILURES = 3; // the first ones can be a weak signal
+const FIRST_FEW = 5; // lined up at once, before anything that needs a signal
 
 type Now = { home: Home | null; drive: Drive | null; queue: QueueRow[] };
 
@@ -27,12 +31,18 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
   const latest = useRef(now);
   latest.current = now;
   const hosting = !!player && !!now.drive && now.drive.service === SERVICE.apple && now.home?.me.service === SERVICE.apple && now.drive.hostId === now.home.me.id;
+  const runs = useRef(0); // the newest hosting loop: the player is shared, so only it may silence it
   const key = hosting ? `${now.drive!.sessionId}:${now.drive!.epoch}` : null;
 
   useEffect(() => {
     if (!key || !player) return;
     const { sessionId, epoch } = latest.current.drive!;
     let running = true;
+    const mine = ++runs.current;
+    const quiet = () => (runs.current === mine ? player.pause() : Promise.resolve());
+    let sounding = false; // the last song seen was playing, not paused
+    let ranOut: string | null = null; // the song the player stopped after, until another is going
+    let empty = 0; // looks in a row that found no song: one can be the gap between two
     let timer: ReturnType<typeof setTimeout>;
     let songs: MixSong[] = [];
     let order: MixSong[] = [];
@@ -48,6 +58,9 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
     // read here, not taken from the screen: the screen stops asking when the app is put away
     let drive: Drive | null = latest.current.drive;
     let queue: QueueRow[] = latest.current.queue;
+
+    let unlined = 0;
+    const failed = (words: string, error: unknown) => tell(`${words} ${error instanceof Error ? error.message : ''}`, { bad: true, sticky: true });
 
     async function read() {
       drive = await within(server.drive(drive?.mixId ?? mixId));
@@ -80,17 +93,33 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
       return [...waiting, ...rest].slice(0, AHEAD).map(wanted);
     }
 
+    async function lineUp(next: Wanted[]) {
+      await within(player!.setUpcoming(next), START_MS);
+      ahead = next;
+    }
+
     // anyFirst: with no such song, start the Mix. Never for a song someone asked for.
     async function jump(trackId: string | null, positionMs: number, anyFirst = false) {
       const item = queue.find((row) => row.trackId === trackId && row.status === 'waiting') ?? queue.find((row) => row.trackId === trackId);
       const song = order.find((s) => s.trackId === trackId) ?? item ?? (anyFirst || !trackId ? order[0] : undefined);
       if (!song || !running) return;
-      if (item?.status === 'waiting') played.add(item.id);
-      else if (order.some((s) => s.trackId === song.trackId)) anchor = song.trackId;
-      ahead = upcoming(song.trackId);
-      // standing in for a song that is gone, it starts at its beginning
-      await player!.start([wanted(song), ...ahead], song.trackId === trackId ? positionMs : 0);
-      if (!running) await player!.pause(); // the session ended while the songs were loading
+      // moved first, so that a stand-in for a missing song is the one after it
+      if (item?.status !== 'waiting' && order.some((s) => s.trackId === song.trackId)) anchor = song.trackId;
+      // One at a time: Apple looks each song up, so sound must not wait for the fifty behind it,
+      // or be lost because one of them cannot be found. A few follow at once, and the next turn loads the rest.
+      for (const [place, one] of [wanted(song), ...upcoming(song.trackId)].slice(0, TRIES).entries()) {
+        const from = place === 0 && one.trackId === trackId ? positionMs : 0; // a stand-in starts at its beginning
+        ahead = []; // the player is about to drop what it had, even if this fails
+        const missing = await within(player!.start([one], from), START_MS);
+        if (!running) return void (await quiet()); // the session ended while the song was loading
+        const queued = queue.find((row) => row.trackId === one.trackId && row.status === 'waiting');
+        if (queued) played.add(queued.id);
+        else if (order.some((s) => s.trackId === one.trackId)) anchor = one.trackId;
+        if (missing.includes(one.trackId)) continue;
+        await lineUp(upcoming(one.trackId).slice(0, FIRST_FEW)).catch(() => {}); // the next turn tries again
+        return;
+      }
+      throw new Error('Apple Music has none of these songs.');
     }
 
     async function run(command: HostCommand) {
@@ -103,7 +132,9 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
         const state = await player!.state();
         const song = order.find((s) => s.trackId === state.trackId) ?? queue.find((row) => row.trackId === state.trackId);
         if (!song || state.trackId !== command.trackId) return;
-        await player!.start([wanted(song), ...ahead], command.positionMs!);
+        ahead = [];
+        await within(player!.start([wanted(song)], command.positionMs!), START_MS);
+        if (!running) return void (await quiet());
         if (!state.playing) await player!.pause();
       }
       if (command.action === 'play') {
@@ -137,7 +168,16 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
       await read();
       if (drive?.sessionId === sessionId) await load(drive);
       const state = await player!.state();
+      const last = playing;
       notice(state.trackId);
+      if (state.trackId) {
+        sounding = state.playing;
+        ranOut = null;
+        empty = 0;
+      } else if (!state.playing) {
+        if (last && sounding) ranOut = last;
+        empty++;
+      }
       const reply = await within(server.hostReport(sessionId, epoch, {
         playing: state.playing,
         trackId: state.trackId,
@@ -148,10 +188,21 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
       if (!reply.host) return void (await player!.pause());
       for (const command of reply.commands) await run(command);
       if (!running) return;
+      // the player ran out, so there is nothing to line songs up behind
+      if (ranOut) {
+        if (empty < 2 || reply.commands.length) return;
+        await jump(upcoming(ranOut)[0]?.trackId ?? null, 0, true); // throws if it fails, so the next turn tries again
+        ranOut = null;
+        return;
+      }
       const next = upcoming((await player!.state()).trackId);
       if (next.map((s) => s.trackId).join() !== ahead.map((s) => s.trackId).join()) {
-        await player!.setUpcoming(next);
-        ahead = next;
+        try {
+          await lineUp(next);
+          unlined = 0;
+        } catch (error) {
+          if (++unlined === FAILURES) failed('Apple Music could not load the next songs.', error);
+        }
       }
     }
 
@@ -179,16 +230,23 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
           if (!running) return;
         }
       }
+      let failures = 0;
       while (running) {
         try {
           await read();
           if (drive?.sessionId !== sessionId) break;
           await load(drive);
+        } catch {
+          await sleep(); // sosu's server, not Apple Music: nothing to tell her yet
+          continue;
+        }
+        try {
           const paused = !drive.isPlaying;
           await jump(drive.trackId ?? order[0]?.trackId ?? null, drive.progressMs, true);
           if (paused) await player.pause(); // sosu was closed and opened again on paused music
           break;
-        } catch {
+        } catch (error) {
+          if (++failures === FAILURES) failed('Apple Music could not start.', error);
           await sleep();
         }
       }

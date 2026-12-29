@@ -59,6 +59,92 @@ test('she starts a session and her phone plays the Mix', async () => {
   expect(fake.state.drive!.isPlaying).toBe(true);
 });
 
+// Apple looks every song up before it can play it, so the first one must not wait for the rest
+test('she hears the first song without waiting for the others to be found', async () => {
+  const { player } = await herPhone();
+  await onAux();
+  expect(jest.mocked(player.start).mock.calls[0][0].map((song) => song.title)).toEqual(['Great Guy']);
+  expect(player.setUpcoming).toHaveBeenCalled();
+});
+
+test('a song Apple Music does not have is passed over', async () => {
+  const pretend = pretendPlayer();
+  const real = pretend.player.start;
+  pretend.player.start = jest.fn(async (songs, ms) => (songs[0].title === 'Great Guy' ? [songs[0].trackId] : real(songs, ms)));
+  const { current } = await herPhone(undefined, pretend);
+  await onAux();
+  expect(current()).toBeTruthy();
+  expect(current()).not.toBe('Great Guy');
+  expect(pretend.at.playing).toBe(true);
+});
+
+test('a player that keeps failing says why', async () => {
+  const pretend = pretendPlayer();
+  pretend.player.start = jest.fn(async () => {
+    throw new Error('Developer token request failed');
+  });
+  await herPhone(undefined, pretend);
+  await onAux();
+  await seconds(5);
+  expect(screen.getByText(/Developer token request failed/)).toBeTruthy();
+});
+
+// a weak signal or a locked phone must not leave her with one song and then silence
+test('a few songs are lined up even when the server cannot be told', async () => {
+  const fake = standInServer({ service: 'apple' });
+  fake.hostReport = async () => {
+    throw new ServerError('offline', 'no signal');
+  };
+  const { at } = await herPhone(fake);
+  await onAux();
+  expect(at.entries.length).toBeGreaterThan(1);
+});
+
+test('if the player runs out on a weak signal, she still gets the next song', async () => {
+  const { fake, at, player } = await herPhone();
+  await onAux();
+  const real = fake.hostReport;
+  let lost = true;
+  fake.hostReport = async (...args) => {
+    if (lost && !at.entries.length) {
+      lost = false;
+      throw new ServerError('offline', 'no signal');
+    }
+    return real(...args);
+  };
+  Object.assign(at, { entries: [], index: 0, playing: false });
+  await seconds(8);
+  expect(at.playing).toBe(true);
+  expect(player.start).toHaveBeenCalledTimes(2);
+});
+
+test('a paused player that lets go of its song stays quiet', async () => {
+  const { fake, at, player } = await herPhone();
+  await onAux();
+  fake.state.commands.push({ action: 'pause', trackId: null, itemId: null });
+  await seconds(3);
+  Object.assign(at, { entries: [], index: 0 });
+  await seconds(8);
+  expect(at.playing).toBe(false);
+  expect(player.start).toHaveBeenCalledTimes(1);
+});
+
+test('ending while a drag along the bar is loading leaves nothing playing', async () => {
+  const pretend = pretendPlayer();
+  const { fake } = await herPhone(undefined, pretend);
+  await onAux();
+  let release = () => {};
+  const real = pretend.player.start;
+  pretend.player.start = jest.fn((songs, ms) => new Promise<string[]>((done) => (release = () => void real(songs, ms).then(done))));
+  fake.state.commands.push({ action: 'seek', trackId: pretend.at.entries[pretend.at.index].trackId, itemId: null, positionMs: 1000 });
+  await seconds(2);
+  fake.state.drive = null;
+  await seconds(5);
+  await act(async () => release());
+  await seconds(2);
+  expect(pretend.at.playing).toBe(false);
+});
+
 test('a song queued during her session plays next', async () => {
   const { fake, at } = await herPhone();
   await onAux();

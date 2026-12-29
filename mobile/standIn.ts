@@ -54,7 +54,7 @@ export function standInServer(options: Options = {}) {
 
   const server: Server = {
     async home() {
-      return { me, spotifyId: 'tomi', mixId: 'mix' };
+      return { me, spotifyId: 'tomi' };
     },
     async removeSong(songId) {
       log(`remove ${songId}`);

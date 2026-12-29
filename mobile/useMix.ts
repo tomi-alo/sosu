@@ -45,8 +45,9 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
   const [home, setHome] = useState<Home | null>(null);
   const [songs, setSongs] = useState<MixSong[] | null>(null); // null = not loaded yet, which is not "empty"
   const [failed, setFailed] = useState<string | null>(null);
-  const [mixes, setMixes] = useState<Mix[]>([]);
-  const [viewing, setViewing] = useState<string | null>(null); // the Mix on screen; null = Car Mix
+  const [mixes, setMixes] = useState<Mix[] | null>(null); // null = not loaded yet, which is not "none"
+  const mixesRef = useRef<Mix[] | null>(null);
+  const [viewing, setViewing] = useState<string | null>(null); // the Mix you chose; gone or null = the first one
   const viewingRef = useRef(viewing);
   viewingRef.current = viewing;
   const [driveSongs, setDriveSongs] = useState<MixSong[]>([]); // when the drive plays a different Mix
@@ -68,6 +69,7 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
   const saving = useRef(0); // queue changes the server has not answered yet
   const saved = useRef(Promise.resolve()); // and they go one at a time, so they arrive in the order you made them
   const mixesVersion = useRef(0);
+  const mixesApplied = useRef(0); // the newest read on screen; an answer only has to be newer than that
   const songsVersion = useRef(0);
   const homeRef = useRef(home);
   homeRef.current = home;
@@ -88,7 +90,7 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
     if (!songOnly) readMixes().catch(() => {});
     const mine = ++version.current;
     try {
-      const nextDrive = await within(server.drive(viewingRef.current ?? at.mixId));
+      const nextDrive = await within(server.drive(current() ?? ''));
       const nextQueue = nextDrive ? await within(server.queue(nextDrive.sessionId)) : [];
       if (mine !== version.current || !alive.current) return;
       driveRef.current = nextDrive;
@@ -103,13 +105,26 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
   }
 
   // names, descriptions and photos: asked for again and again, so the other phone's changes turn up
-  async function readMixes() {
+  async function readMixes(reload = true) {
     const mine = ++mixesVersion.current;
     const all = await within(server.mixes());
-    if (mine !== mixesVersion.current || !alive.current) return;
+    // not "newest asked": on a slow connection a newer read is always on its way, and nothing would ever show
+    if (mine <= mixesApplied.current || !alive.current) return;
+    mixesApplied.current = mine;
+    const before = current();
+    mixesRef.current = all;
     setMixes(all);
-    // the other phone deleted the Mix you are looking at
-    if (viewingRef.current && !all.some((m) => m.id === viewingRef.current)) openMix(homeRef.current!.mixId);
+    // the Mix on screen went, or the first one arrived
+    if (reload && current() !== before) {
+      setSongs(null);
+      load();
+    }
+  }
+
+  // the Mix on screen, worked out from the list so it can never be one that is gone
+  function current() {
+    const all = mixesRef.current;
+    return (all?.find((m) => m.id === viewingRef.current) ?? all?.[0])?.id;
   }
 
   async function load() {
@@ -120,8 +135,11 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
         homeRef.current = at;
         setHome(at);
       }
+      if (!mixesRef.current) await readMixes(false);
+      if (!mixesRef.current) return; // a newer read got there first, and it loads the songs itself
       const check = refresh(); // the drive matters most, so it does not wait for the songs
-      const list = await within(server.songs(viewingRef.current ?? at.mixId), SONGS_GIVE_UP_MS);
+      const id = current();
+      const list = id ? await within(server.songs(id), SONGS_GIVE_UP_MS) : [];
       if (mine === songsVersion.current && alive.current) {
         setSongs(list);
         setFailed(null);
@@ -133,14 +151,15 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
   }
 
   function openMix(id: string) {
-    if (id === (viewingRef.current ?? homeRef.current?.mixId)) return;
+    const same = id === current();
     viewingRef.current = id;
     setViewing(id);
+    if (same) return;
     setSongs(null);
     load();
   }
 
-  const viewed = viewing ?? home?.mixId;
+  const viewed = (mixes?.find((m) => m.id === viewing) ?? mixes?.[0])?.id;
   useEffect(() => {
     if (!drive || drive.mixId === viewed) return setDriveSongs([]);
     server.songs(drive.mixId).then((list) => alive.current && setDriveSongs(list), () => {});
@@ -258,7 +277,7 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
   }
 
   // taps go to the Mix that is playing; with nothing on, to the one on screen
-  const mixNow = () => driveRef.current?.mixId ?? viewingRef.current ?? homeRef.current!.mixId;
+  const mixNow = () => driveRef.current?.mixId ?? current() ?? '';
 
   async function openSpotify() {
     try {
@@ -409,13 +428,14 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
     songs,
     driveSongs,
     failed,
-    mixes,
+    mixes: mixes ?? [],
+    noMixes: mixes?.length === 0,
     mixId: viewed,
     openMix,
-    shown: mixes.find((m) => m.id === viewed),
+    shown: mixes?.find((m) => m.id === viewed),
     async describe(mixId: string, text: string) {
-      mixesVersion.current++; // a read already on its way has the old words
-      setMixes((all) => all.map((m) => (m.id === mixId ? { ...m, description: text } : m)));
+      mixesApplied.current = ++mixesVersion.current; // a read already on its way has the old words
+      setMixes((all) => all && all.map((m) => (m.id === mixId ? { ...m, description: text } : m)));
       try {
         await server.describeMix(mixId, text);
         return true;
@@ -440,7 +460,6 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
     async deleteMix(mixId: string) {
       try {
         await server.deleteMix(mixId);
-        if (viewingRef.current === mixId) openMix(homeRef.current!.mixId);
       } catch (error) {
         say(error);
       }
@@ -449,7 +468,7 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
     async createMix(name: string, then?: (mixId: string) => void) {
       try {
         const id = await server.createMix(name);
-        setMixes(await server.mixes());
+        await readMixes();
         then ? then(id) : openMix(id);
       } catch (error) {
         say(error);

@@ -123,13 +123,15 @@ export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, 
                 <Text style={[styles.soft, styles.why]}>You play on {importing.isTomi ? SERVICE_NAME.spotify : SERVICE_NAME.apple}. It can't be switched: sosu is set up for one Spotify person and one Apple Music person.</Text>
               </Appear>
             )}
-            <Springy style={[styles.card, styles.row]} onPress={() => setPage('lists')} accessibilityLabel="Our playlists">
-              <View>
-                <Text style={styles.strong}>Our playlists</Text>
-                <Text style={[styles.soft, styles.under]}>Add or resync</Text>
-              </View>
-              {chevron}
-            </Springy>
+            {importing.mixId && (
+              <Springy style={[styles.card, styles.row]} onPress={() => setPage('lists')} accessibilityLabel="Our playlists">
+                <View>
+                  <Text style={styles.strong}>Our playlists</Text>
+                  <Text style={[styles.soft, styles.under]}>Add or resync</Text>
+                </View>
+                {chevron}
+              </Springy>
+            )}
 
             <View style={styles.foot}>
               <Text style={styles.soft}>sosu {require('./app.json').expo.version}</Text>

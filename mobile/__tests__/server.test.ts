@@ -66,5 +66,14 @@ test('home knows who is who', async () => {
     return chain;
   };
   const home = await client({ auth: { getSession: async () => ({ data: { session: { user: { id: 'h' } } }, error: null }) }, from }).home();
-  expect(home).toEqual({ me: { id: 'h', service: 'apple' }, spotifyId: 't', mixId: 'm' });
+  expect(home).toEqual({ me: { id: 'h', service: 'apple' }, spotifyId: 't' });
+});
+
+test('home works when there are no Mixes at all', async () => {
+  const answers: Record<string, unknown> = { people: [{ user_id: 't', service: 'spotify' }], mixes: [] };
+  const from = (name: string) => {
+    const chain: any = { select: () => chain, eq: () => chain, limit: () => chain, then: (done: (reply: object) => void) => done({ data: answers[name], error: null }) };
+    return chain;
+  };
+  await expect(client({ auth: { getSession: async () => ({ data: { session: { user: { id: 't' } } }, error: null }) }, from }).home()).resolves.toBeTruthy();
 });

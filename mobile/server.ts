@@ -4,7 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { CODE, SERVICE } from './words';
 
 export type Service = 'spotify' | 'apple';
-export type Home = { me: { id: string; service: Service }; spotifyId: string; mixId: string };
+export type Home = { me: { id: string; service: Service }; spotifyId: string };
 export type Mix = { id: string; name: string; description?: string; photoPath?: string | null };
 export type MixSong = { id: string; trackId: string; isrc: string | null; title: string; artist: string; seconds: number; ownerId: string | null; image: string | null };
 export type Drive = {
@@ -96,9 +96,7 @@ export function supabaseServer(client: SupabaseClient): Server {
       const me = people.find((p) => p.user_id === id);
       const tomi = people.find((p) => p.service === SERVICE.spotify);
       if (!me || !tomi) throw new ServerError('not_allowed', 'This account is not part of sosu.');
-      const mixes = read(await client.from('mixes').select('id').eq('name', 'Car Mix').limit(1))!;
-      if (!mixes.length) throw new ServerError('no_such_mix', 'There is no Car Mix yet.');
-      return { me: { id, service: me.service as Service }, spotifyId: tomi.user_id, mixId: mixes[0].id };
+      return { me: { id, service: me.service as Service }, spotifyId: tomi.user_id };
     },
 
     async songs(mixId) {

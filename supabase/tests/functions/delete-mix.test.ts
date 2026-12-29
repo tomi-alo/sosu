@@ -24,9 +24,18 @@ test("a stranger, or someone signed out, cannot delete it", async () => {
   assert.equal(await there(road), true);
 });
 
-test("Car Mix cannot be deleted", async () => {
-  const reply = await remove(world.tomi, world.carMix);
-  assert.match(reply.body.message, /Car Mix/);
+test("every Mix can be deleted, Car Mix and the last one too", async () => {
+  for (const mix of [world.carMix, road]) {
+    const reply = await remove(world.tomi, mix);
+    assert.ok(reply.status < 300, reply.text);
+    assert.equal(await there(mix), false);
+  }
+  const next = (await rpc("create_mix", world.her, { p_name: "Car Mix" })).body;
+  assert.equal((await admin.select("mix_members", `mix_id=eq.${next}`)).length, 2);
+});
+
+test("a stranger cannot delete Car Mix either", async () => {
+  assert.ok((await remove(world.stranger, world.carMix)).status >= 400);
   assert.equal(await there(world.carMix), true);
 });
 

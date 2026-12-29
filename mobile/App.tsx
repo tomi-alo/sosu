@@ -47,7 +47,7 @@ export default function App({ server, player = null, onSignOut }: Props) {
   const [savedHers, setHerName] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [description, setDescription] = useState(''); // written before it was shared
-  const [editing, setEditing] = useState<string | null>(null); // the words in the edit box; null = closed
+  const [editing, setEditing] = useState<{ mixId: string; text: string } | null>(null); // the edit box, and whose words are in it
   const [shared, setShared] = useState<{ path: string; uri: string } | null>(null); // the shared photo this phone has
 
   // names, description, theme and photos stay on this phone. Saved where you change them, so the starting values never overwrite them.
@@ -120,7 +120,7 @@ export default function App({ server, player = null, onSignOut }: Props) {
     ? songs.filter((song) => words.every((word) => plain(`${song.title} ${song.artist}`).includes(word)))
     : (recent ?? []).flatMap((id) => songs.find((song) => song.trackId === id) ?? []).slice(0, 20); // 20 of this Mix's
   const byTrack = new Map([...mix.driveSongs, ...songs].map((song) => [song.trackId, song]));
-  const mixName = mix.mixes.find((m) => m.id === mix.mixId)?.name ?? 'Car Mix';
+  const mixName = mix.mixes.find((m) => m.id === mix.mixId)?.name ?? '';
   const playingMix = mix.mixes.find((m) => m.id === mix.drive?.mixId)?.name ?? mixName;
   // a song removed while it plays is still the song playing
   const seen = useRef(new Map<string, MixSong>());
@@ -172,7 +172,29 @@ export default function App({ server, player = null, onSignOut }: Props) {
   const importing = useImport(server, mix.mixId, mix.reload);
 
   // the description and photo of the Mix on screen. Until one is shared, the car Mix shows what this phone had before
-  const isCarMix = mix.mixId === mix.home?.mixId;
+  const isCarMix = mix.shown?.name === 'Car Mix';
+  // what this phone kept belongs to the first Car Mix: once that is gone, a new one starts clean
+  const carMixGone = mix.noMixes || (mix.mixes.length > 0 && !mix.mixes.some((m) => m.name === 'Car Mix'));
+  useEffect(() => {
+    if (!carMixGone) return;
+    setCover(null);
+    setDescription('');
+    AsyncStorage.multiRemove(['cover', 'description']);
+  }, [carMixGone]);
+  // what was opened for one Mix closes when another takes its place, so nothing lands on the wrong one
+  useEffect(() => {
+    setSearching(false);
+    setEditing(null);
+    if (question === 'start') setAsking(false);
+  }, [mix.mixId]);
+  useEffect(() => {
+    if (!mix.noMixes) return;
+    setMenuOpen(false);
+    setAsking(false);
+    setPlayerOpen(false);
+    dropSearch();
+  }, [mix.noMixes]);
+  const editText = editing && editing.mixId === mix.mixId ? editing.text : null;
   const about = mix.shown?.description || (isCarMix ? description : '');
   const photoPath = mix.shown?.photoPath ?? null;
   const [picked, setPicked] = useState<{ mixId: string; uri: string } | null>(null); // on its way up
@@ -225,10 +247,12 @@ export default function App({ server, player = null, onSignOut }: Props) {
   }
 
   async function saveDescription() {
-    const text = (editing ?? '').trim();
+    const mixId = mix.mixId;
+    // iOS keeps the closing box on screen for a moment: a second tap there must not save empty words
+    if (!mixId || editText === null) return;
+    const text = editText.trim();
     setEditing(null);
-    if (!mix.mixId) return;
-    if (!(await mix.describe(mix.mixId, text))) return setEditing(text); // not saved: give the words back
+    if (!(await mix.describe(mixId, text))) return setEditing({ mixId, text }); // not saved: give the words back
     if (isCarMix) {
       setDescription('');
       AsyncStorage.removeItem('description');
@@ -360,6 +384,10 @@ export default function App({ server, player = null, onSignOut }: Props) {
     mix.queueChange(mix.queue.filter((row) => row.id !== key), () => server.queueRemove(key));
   }
 
+  function makeMix() {
+    Alert.prompt('Name your Mix', undefined, (name) => name?.trim() && mix.createMix(name.trim()));
+  }
+
   function openMenu(page: 'menu' | 'lists') {
     setMenuPage(page);
     setMenuOpen(true);
@@ -437,6 +465,15 @@ export default function App({ server, player = null, onSignOut }: Props) {
         </View>
 
         {}
+        {mix.noMixes ? (
+          <View style={styles.noMixes}>
+            <Text style={styles.mixName}>No Mixes yet</Text>
+            <Springy style={styles.makeMix} onPress={makeMix} accessibilityLabel="Make a Mix">
+              <Text style={styles.auxText}>Make a Mix</Text>
+            </Springy>
+          </View>
+        ) : (
+        <>
         <View style={styles.coverShadow}>
           <Still testID="cover" style={styles.cover} onPress={pickCover}>
             {coverUri ? (
@@ -447,7 +484,7 @@ export default function App({ server, player = null, onSignOut }: Props) {
           </Still>
         </View>
         <View style={styles.titleRow}>
-          <Springy style={styles.mixButton} onPress={() => chooseMix('Your Mixes', undefined, (id) => mix.openMix(id), mix.mixId && mix.mixId !== mix.home?.mixId ? { id: mix.mixId, name: mixName } : undefined)} accessibilityLabel="Change Mix">
+          <Springy style={styles.mixButton} onPress={() => chooseMix('Your Mixes', undefined, (id) => mix.openMix(id), mix.mixId ? { id: mix.mixId, name: mixName } : undefined)} accessibilityLabel="Change Mix">
             <Text testID="mix-name" style={styles.mixName}>{mixName}</Text>
             <Ionicons name="chevron-down" size={16} color={colors.soft} />
           </Springy>
@@ -466,7 +503,7 @@ export default function App({ server, player = null, onSignOut }: Props) {
             ))}
           </View>
         </View>
-        <Still onPress={() => mix.mixId && setEditing(about)} accessibilityLabel="Edit description">
+        <Still onPress={() => mix.mixId && setEditing({ mixId: mix.mixId, text: about })} accessibilityLabel="Edit description">
           <Text style={styles.description}>{about || 'Add a description'}</Text>
         </Still>
         <View style={styles.playRow}>
@@ -511,6 +548,8 @@ export default function App({ server, player = null, onSignOut }: Props) {
           ))}
         </View>
         {songs.length > 0 && <Text style={styles.end}>End of playlist</Text>}
+        </>
+        )}
       </ScrollView>
 
       {finding && (
@@ -591,11 +630,13 @@ export default function App({ server, player = null, onSignOut }: Props) {
       </Modal>
 
       {/* floating button that stays put while the list scrolls; does nothing yet */}
+      {!mix.noMixes && (
       <Springy style={styles.aux} onPress={tapAux}>
         <BlurView style={StyleSheet.absoluteFill} intensity={40} tint={isLight ? 'dark' : 'light'} />
         {mix.drive && <View style={[styles.auxDot, { backgroundColor: orange(mix.drive.hostId) ? colors.me : colors.her }]} />}
         <Text style={styles.auxText}>{auxLabel}</Text>
       </Springy>
+      )}
       {/* the note spans the screen's width, so it must not take the touches meant for the songs under it */}
       <View testID="queued-note" pointerEvents="none" style={styles.notePlace}>
         <Pop show={queuedNote}>
@@ -605,10 +646,10 @@ export default function App({ server, player = null, onSignOut }: Props) {
           </View>
         </Pop>
       </View>
-      <Modal visible={editing !== null} animationType="fade" transparent onRequestClose={() => setEditing(null)}>
+      <Modal visible={editText !== null} animationType="fade" transparent onRequestClose={() => setEditing(null)}>
         <Pressable style={styles.editVeil} onPress={() => setEditing(null)} accessibilityLabel="Stop editing" />
         <View style={styles.editBox}>
-          <TextInput style={styles.editText} value={editing ?? ''} onChangeText={setEditing} placeholder="Add a description" placeholderTextColor={colors.soft} accessibilityLabel="Description" maxLength={120} multiline autoFocus />
+          <TextInput style={styles.editText} value={editText ?? ''} onChangeText={(text) => setEditing((box) => box && { ...box, text })} placeholder="Add a description" placeholderTextColor={colors.soft} accessibilityLabel="Description" maxLength={120} multiline autoFocus />
           <Springy style={styles.editSave} onPress={saveDescription} accessibilityLabel="Save description">
             <Ionicons name="checkmark" size={24} color={colors.text} />
           </Springy>
@@ -660,6 +701,8 @@ const isDark = (colors: typeof dark) => colors.background === dark.background; /
 const makeStyles = (colors: typeof dark) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: colors.background },
+    noMixes: { minHeight: 520, alignItems: 'center', justifyContent: 'center', gap: 20 },
+    makeMix: { height: 56, borderRadius: 16, paddingHorizontal: 32, backgroundColor: colors.aux, alignItems: 'center', justifyContent: 'center' },
     content: { paddingTop: 64, paddingHorizontal: 20, paddingBottom: 208 }, // room for the clock and the button
     header: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     headerSide: { flex: 1 },

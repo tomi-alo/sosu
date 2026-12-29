@@ -683,7 +683,7 @@ export default function App({ server, player = null, onSignOut }: Props) {
         />
       </Modal>
 
-      <Modal visible={searching} animationType="slide" onRequestClose={() => setSearching(false)}>
+      <Modal visible={searching} animationType="slide" transparent onRequestClose={() => setSearching(false)}>
         {mix.mixId && <Search server={server} mixId={mix.mixId} mixName={mixName} queueMixId={here?.mixId ?? mix.mixId} driving={!!here} colors={colors} onClose={() => setSearching(false)} onAdded={mix.reload} />}
       </Modal>
 

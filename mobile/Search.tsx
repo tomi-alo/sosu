@@ -1,7 +1,10 @@
 // The Add button: find any song, put it in the Mix on screen or play it next.
 import { Ionicons } from '@expo/vector-icons';
 import { useRef, useState } from 'react';
-import { Alert, Image, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Image, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler';
+import Reanimated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { Appear, Loading, Springy } from './Motion';
 import type { Server, ServerError, Track } from './server';
 import { CODE } from './words';
@@ -18,6 +21,28 @@ export function Search({ server, mixId, mixName, queueMixId, driving, colors, on
   const latest = useRef(0); // an older search must not overwrite a newer one
   const adding = useRef(false);
   const styles = makeStyles(colors);
+
+  // drag the top of the page down to leave, as on the Mix's search
+  const height = useWindowDimensions().height;
+  const pull = useSharedValue(0);
+  const swipe = usePanGesture({
+    testID: 'add-swipe',
+    activeOffsetY: 12,
+    onUpdate: (e) => {
+      'worklet';
+      pull.value = Math.max(e.translationY, 0);
+    },
+    onDeactivate: (e) => {
+      'worklet';
+      const out = !e.canceled && (e.translationY > 120 || e.velocityY > 800);
+      const land = { damping: 32, stiffness: 260, overshootClamping: true, velocity: e.velocityY };
+      if (out) pull.value = withSpring(height, land, (finished) => {
+        if (finished !== false) scheduleOnRN(onClose);
+      });
+      else pull.value = withSpring(0, land);
+    },
+  });
+  const pulled = useAnimatedStyle(() => ({ transform: [{ translateY: pull.value }] }));
 
   async function find() {
     const words = q.trim();
@@ -55,13 +80,27 @@ export function Search({ server, mixId, mixName, queueMixId, driving, colors, on
   }
 
   return (
-    <View style={styles.screen}>
-      <Springy style={styles.tap} onPress={onClose} accessibilityLabel="Close search">
-        <Ionicons name="chevron-down" size={24} color={colors.text} />
-      </Springy>
-      <TextInput style={styles.input} value={q} onChangeText={setQ} onSubmitEditing={() => void find()} returnKeyType="search" placeholder="Song or artist" placeholderTextColor={colors.soft} autoFocus autoCorrect={false} />
+    // a Modal is its own window, so gestures need a root of their own inside it
+    <GestureHandlerRootView style={styles.root}>
+    <Reanimated.View style={[styles.screen, pulled]}>
+      <GestureDetector gesture={swipe}>
+      <View style={styles.top}>
+        <View style={styles.field}>
+          <Ionicons name="search" size={16} color={colors.soft} />
+          <TextInput style={styles.input} value={q} onChangeText={setQ} onSubmitEditing={() => void find()} returnKeyType="search" placeholder="Song or artist" placeholderTextColor={colors.soft} autoFocus autoCorrect={false} />
+          {q !== '' && (
+            <Springy style={styles.tap} onPress={() => setQ('')} accessibilityLabel="Clear search">
+              <Ionicons name="close-circle" size={18} color={colors.soft} />
+            </Springy>
+          )}
+        </View>
+        <Springy style={styles.tap} onPress={onClose} accessibilityLabel="Close search">
+          <Ionicons name="close" size={24} color={colors.text} />
+        </Springy>
+      </View>
+      </GestureDetector>
       {note !== '' && <Text style={styles.soft}>{note}</Text>}
-      <ScrollView keyboardShouldPersistTaps="handled">
+      <ScrollView keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled">
         {searching && <Loading colour={colors.card} rows={6} />}
         {!searching && results?.map((track, place) => (
           <Appear key={track.spotify_track_id} delay={Math.min(place, 8) * 40}>
@@ -83,15 +122,19 @@ export function Search({ server, mixId, mixName, queueMixId, driving, colors, on
           </Appear>
         ))}
       </ScrollView>
-    </View>
+    </Reanimated.View>
+    </GestureHandlerRootView>
   );
 }
 
 const makeStyles = (colors: Colors) =>
   StyleSheet.create({
-    screen: { flex: 1, backgroundColor: colors.background, paddingTop: 56, paddingHorizontal: 20, gap: 12 },
-    tap: { width: 44, height: 44, marginLeft: -12, alignItems: 'center', justifyContent: 'center' },
-    input: { height: 44, borderRadius: 12, borderWidth: 1, borderColor: colors.line, color: colors.text, paddingHorizontal: 16, fontSize: 16 },
+    root: { flex: 1 },
+    screen: { flex: 1, backgroundColor: colors.background, paddingTop: 64, paddingHorizontal: 20, gap: 8 },
+    top: { flexDirection: 'row', alignItems: 'center', gap: 8, marginRight: -8 },
+    field: { flex: 1, height: 44, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 22, paddingLeft: 16, backgroundColor: colors.card },
+    tap: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+    input: { flex: 1, color: colors.text, fontSize: 16, padding: 0 },
     row: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 64 },
     art: { width: 48, height: 48, borderRadius: 4, overflow: 'hidden', backgroundColor: colors.card },
     fill: { width: '100%', height: '100%' },

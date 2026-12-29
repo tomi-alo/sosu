@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import { startFake, type Fake } from "./fake.ts";
 import { APPLE_LINK, appleSong, musicWorld, track } from "./music.ts";
-import { admin, invoke, makeWorld, type Person, type World } from "./helpers.ts";
+import { admin, api, invoke, makeWorld, type Person, type World } from "./helpers.ts";
 
 let world: World;
 let fake: Fake;
@@ -277,4 +277,75 @@ test("a Spotify that is signed out or never connected stops the whole import", a
     assert.equal(reply.body.error?.code, code, reply.text);
     assert.equal((await songs()).length, 0, "nothing is half saved");
   }
+});
+
+const RUN = "11111111-1111-4111-8111-111111111111";
+const RUN_2 = "22222222-2222-4222-8222-222222222222";
+const imports = () => admin.select("imports", "order=created_at.asc");
+const added = async (id: string, status = "matched") =>
+  (await admin.select("mix_songs", `import_id=eq.${id}&match_status=eq.${status}&order=title.asc`)).map((s) => s.title);
+
+test("an import is written down with who did it and what came in", async () => {
+  await run(world.tomi, { spotify_playlist_ids: ["road1"], run_id: RUN, name: "Road" });
+  const [row, ...rest] = await imports();
+  assert.equal(rest.length, 0);
+  assert.deepEqual([row.mix_id, row.person_id, row.kind, row.source, row.name], [world.carMix, world.tomi.id, "spotify", "road1", "Road"]);
+  assert.deepEqual(await added(row.id), ["Essence", "Peru"]);
+});
+
+test("her link keeps what was added apart from what could not be matched", async () => {
+  await run(world.her, { apple_link: APPLE_LINK, run_id: RUN, name: "Apple Music playlist" });
+  const [row] = await imports();
+  assert.deepEqual([row.person_id, row.kind, row.source], [world.her.id, "link", APPLE_LINK]);
+  assert.deepEqual(await added(row.id), ["Crazy In Love (feat. JAY-Z)", "Halo"]);
+  assert.deepEqual(await added(row.id, "unmatched"), ["Lost Song"]);
+});
+
+test("the batches of one import are one line, and importing again is another", async () => {
+  await run(world.tomi, { apple_link: APPLE_LINK, run_id: RUN, limit: 1 });
+  await run(world.tomi, { apple_link: APPLE_LINK, run_id: RUN, limit: 50 });
+  assert.equal((await imports()).length, 1);
+  await run(world.tomi, { apple_link: APPLE_LINK, run_id: RUN_2 });
+  const [first, second] = await imports();
+  assert.equal((await added(first.id)).length, 2);
+  assert.deepEqual(await added(second.id), [], "nothing new the second time");
+});
+
+test("a phone that sends no run id is imported as before and not written down", async () => {
+  const reply = await run(world.tomi, both);
+  assert.equal(reply.body.added, 5, reply.text);
+  assert.equal((await imports()).length, 0);
+});
+
+test("a source that could not be read is not written down", async () => {
+  await run(world.tomi, { apple_link: APPLE_LINK, spotify_playlist_ids: ["gone"], run_id: RUN });
+  assert.deepEqual((await imports()).map((i) => i.kind), ["link"]);
+});
+
+test("a run id that is not one is refused", async () => {
+  const reply = await run(world.tomi, { spotify_playlist_ids: ["road1"], run_id: "today" });
+  assert.equal(reply.body.error?.code, "bad_request", reply.text);
+  assert.equal((await songs()).length, 0);
+});
+
+test("a very long playlist name is cut short", async () => {
+  await run(world.tomi, { spotify_playlist_ids: ["road1"], run_id: RUN, name: "a".repeat(500) });
+  assert.equal((await imports())[0].name.length, 100);
+});
+
+test("only the two of us can read the history", async () => {
+  await run(world.tomi, { spotify_playlist_ids: ["road1"], run_id: RUN, name: "Road" });
+  const read = (who: Person) => api("GET", "/rest/v1/imports?select=name,songs:mix_songs(title)", { token: who.token });
+  assert.deepEqual((await read(world.her)).body.map((r: any) => [r.name, r.songs.length]), [["Road", 2]]);
+  assert.deepEqual((await read(world.stranger)).body, []);
+  const write = await api("POST", "/rest/v1/imports", { token: world.her.token, body: { mix_id: world.carMix, run_id: RUN_2, kind: "link", source: "x", name: "x" } });
+  assert.ok(write.status >= 400, write.text);
+});
+
+test("a song of hers the Mix already had is not counted as added by her import", async () => {
+  await run(world.tomi, { spotify_playlist_ids: ["road1"], run_id: RUN, name: "Road" });
+  music.apple = [appleSong("Essence", "Wizkid"), appleSong("Halo", "Beyoncé")];
+  await run(world.her, { apple_link: APPLE_LINK, run_id: RUN_2 });
+  const [, hers] = await imports();
+  assert.deepEqual(await added(hers.id), ["Halo"]);
 });

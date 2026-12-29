@@ -27,16 +27,17 @@ const { data, error } = await supabase.functions.invoke("on-aux", { body: { mix_
 | `spotify-login` | `{action:"status"}` | `{connected, needs_reconnect}` | |
 | `spotify-login` | `{action:"check"}` (renews if needed) | `{connected}` | `reconnect_spotify`, `spotify_unreachable` |
 | `import` | `{action:"playlists"}` (Tomi) | `{playlists:[{id,name,songs}]}` | |
-| `import` | `{mix_id, apple_link?, spotify_playlist_ids?, limit?}`; neither = resync her link | `{sources, added, matched, remaining, unmatched:[{title,artist}]}` | `no_songs`, `bad_link`, `apple_unreachable`, `playlist_closed`, `import_running` |
+| `import` | `{mix_id, apple_link?, spotify_playlist_ids?, limit?}`; neither = resync her link | `{sources, added, run_added?, matched, remaining, unmatched:[{title,artist}]}` | `no_songs`, `bad_link`, `apple_unreachable`, `playlist_closed`, `import_running` |
 | `import` | `{mix_id, run_id, name, apple_playlist:{id, songs:[{title,artist,duration_ms}]}, limit?}` (her) | the same; `source` is `"apple"` | `not_allowed`, `bad_request`, `import_running` |
-| `on-aux` | `{mix_id}` (Tomi) | `{session_id, device_name, already}` | `no_device`, `empty_mix`, `import_running`, `not_allowed` |
-| `player` | `{mix_id, action:"pause"\|"resume"\|"next"}` (either of you, during a drive) | `{done}` | `no_drive`, `no_device` |
+| `on-aux` | `{mix_id, shuffle?, take_over?, song_id?}` | `{session_id, device_name, already, started_song?, warning?}` | `no_device`, `empty_mix`, `import_running`, `taken`, `drive_ended`, `bad_request`, `not_allowed` |
+| `player` | `{mix_id, action:"pause"\|"resume"\|"next"}` (either of you, during a drive) | `{done, warning?}` | `no_drive`, `no_device` |
 | `player` | `{mix_id, action:"end"}` (either of you): pauses the music and ends the drive | `{done, paused}` | |
 | `player` | `{mix_id, action:"play", song_id \| item_id \| track}` (one of the three) | `{done}` | `no_drive`, `no_device`, `bad_request` |
 | `search` | `{q}` | `{results:[{spotify_track_id,isrc,title,artist,duration_ms,image}]}` (10 at most) | |
 | `add-song` | `{mix_id, to:"mix", track:<a search result>}` | `{already}` | |
 | `add-song` | `{mix_id, to:"queue", track:<a search result>}` | `{item_id}` | `no_drive` |
-| `remove-song` | `{song_id}` | `{removed}` | |
+| `add-song` | `{mix_id, to:"sync"}` (after `mix_add_song`) | `{synced}` | |
+| `remove-song` | `{song_id}`, or `{song_ids}` (1 to 500 songs of one Mix) | `{removed}` | |
 | `player` | `{mix_id, action:"seek", position_ms, track_id}`; ignored if the song has changed | `{done}` | `no_drive` |
 | `tick` | `{}` | `{active}` | |
 
@@ -46,6 +47,15 @@ Any of them can also answer `signed_out`, `not_allowed`, `connect_spotify`, `rec
 On `no_device`, open the Spotify app (`spotify:` link) on Tomi's phone and try again. Her phone can only show the message.
 
 - **Import:** call it again while `remaining > 0`.
+- **How many were new:** `added` counts this call only. With a `run_id`, `run_added` counts every song that run has
+  brought in (duplicates left out), so it stays right when a reply is lost. Show `run_added` when it is there.
+- **Starting on a tapped song:** send `song_id` (a matched song of that Mix) to `on-aux`. `started_song: true` means it
+  started there, so do not also send `player` `play`. It is absent when the session was already on (and from an older
+  server): then send `play` as before. On her phone the song is saved as the session's `current_track_id`.
+- **Warnings:** `player` answers `warning` when the tap is left for her phone and that phone has not reported for 10
+  seconds. The tap is stored all the same. The app has to show it.
+- **Copying a song to another Mix:** `mix_add_song` cannot reach Spotify, so call `add-song` `to:"sync"` after it. A
+  build that does not (build 8) leaves the song for that Mix's next import, add or removal.
 - **Import results:** `sources` has one row per source: `{source: "apple" | <playlist id>, ok, songs}` or
   `{source, ok:false, error:{code,message}}`. One failing does not stop the others; if all fail, the call is an error.
   For a live list (spinner, then check or cross), send **one source per call**, one after another.
@@ -54,6 +64,9 @@ On `no_device`, open the Spotify app (`spotify:` link) on Tomi's phone and try a
   characters; `duration_ms` a positive whole number; `id` up to 100 letters, digits, `.`, `_` or `-`. One bad song refuses
   the whole call. Every batch and retry sends the same full body. A song already brought in by her link or an earlier pick
   (same title and artist) is not added again. History: `imports.kind = "library"`, `source = "library:<id>"`.
+- **Removing songs** (`remove-song`): either of you. `song_ids` is all or nothing: one id that is not in that Mix and
+  nothing is removed. Songs already removed are passed over. `removed` is true even if Spotify is down: the next sync
+  takes them out of the copy, 100 at a time.
 - **`tick`:** call it right after `queue_add` so the song reaches Spotify without waiting for the timer.
 
 ### Database functions
@@ -78,7 +91,7 @@ Plain selects; the database only returns your own Mixes.
 | Table | For |
 | --- | --- |
 | `mixes` | `name`, `description`, `photo_path`, `apple_link` |
-| `mix_songs` | songs. Show `match_status = 'matched'` with no `removed_at`; "Couldn't match" is `'unmatched'`. Heart: `owner_id` |
+| `mix_songs` | songs. Show `match_status = 'matched'` with no `removed_at`; "Couldn't match" is `'unmatched'`. Heart: `owner_id`. Added by hand: `by_hand` (searched or copied in by a person; an import never changes it) |
 | `queue_items` | filter by `session_id`, `status in ('sent','waiting','unconfirmed')` (show `unconfirmed` as "may not have queued", with a remove button; `refused` = Spotify would not take it), order by `position` (`sent` = up next, locked) |
 | `people` | `user_id`, `service`, `photo_path` |
 
@@ -126,7 +139,7 @@ They use port 8765. Restart Supabase (`stop`, `start`) after changing `config.js
 
 ## Not built
 
-- Removing a song from a Mix, the Apple Music copy of a Mix, "paste a song list", stats.
+- The Apple Music copy of a Mix, "paste a song list", stats.
 
 ## Her phone as host
 

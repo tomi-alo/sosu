@@ -6,10 +6,7 @@ import { ensurePlaylist, syncPlaylistInTurn, songsFrom } from "../_shared/playli
 import { forPerson, spotify } from "../_shared/spotify.ts";
 import { tick } from "../_shared/tick.ts";
 import { readTrack } from "../_shared/track.ts";
-import { CODE, HER_PHONE_AWAKE_MS, MATCH, QUEUE, SERVICE, SYNC, UUID } from "../_shared/words.ts";
-
-// Spotify can take a moment to report a change. Looks started before this has passed are ignored.
-const SETTLE_MS = 3000;
+import { CODE, HER_PHONE_AWAKE_MS, MATCH, QUEUE, SERVICE, SETTLE_MS, SYNC, UUID } from "../_shared/words.ts";
 
 const RESTART_AFTER_MS = 3000; // further in than this, "previous" starts the song again
 
@@ -23,7 +20,7 @@ serve(async (request, body) => {
   // "End" looks before stale drives are closed: one the timer never closed may still be playing.
   if (body.action !== "end") ok(await db.rpc("end_idle_sessions"));
   // there is one speaker, so a tap reaches the live session even if it has moved to another Mix since the phone looked
-  const row = ok(await db.from("sessions").select("id, mix_id, current_track_id, service, epoch, looked_at")
+  const row = ok(await db.from("sessions").select("id, mix_id, current_track_id, service, epoch, looked_at, started_at, host_id")
     .is("ended_at", null).order("started_at", { ascending: false }).limit(1))![0];
   if (row) await requireMember(person, row.mix_id);
   if (body.action === "end") {
@@ -49,7 +46,13 @@ serve(async (request, body) => {
 
   // a song from another Mix takes the drive there
   if (body.action === "play" && body.song_id) drive.mixId = await mixOf(person, drive, body.song_id);
-  if (row.service === SERVICE.apple) return await forHerPhone(drive, body);
+  if (row.service === SERVICE.apple) {
+    const reply = await forHerPhone(drive, body);
+    // Shuffle is saved on the session, so it is not lost. A tap waits 30 seconds at most. A session just
+    // started has had no report yet, so it counts from its start.
+    const asleep = body.action !== "shuffle" && person.id !== row.host_id && !listening(row.looked_at ?? row.started_at);
+    return asleep ? { ...reply, warning: "Her phone is asleep. Open sosu on it." } : reply;
+  }
 
   try {
     if (body.action === "pause") await pause();
@@ -246,7 +249,7 @@ async function playNow(drive: Drive, body: any) {
       .eq("mix_id", drive.mixId).eq("match_status", MATCH.matched).is("removed_at", null).maybeSingle());
     if (!song) throw new SosuError("bad_request", "That song cannot be played from this Mix.");
     trackId = song.spotify_track_id;
-    await syncPlaylistInTurn(drive.mixId); // it has to be in the Spotify copy to start the Mix from it
+    await syncPlaylistInTurn(drive.mixId, 1); // not waited for: a song not in the copy yet still plays
   } else {
     trackId = readTrack(body.track).spotify_track_id;
   }

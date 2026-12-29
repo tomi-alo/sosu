@@ -3,7 +3,7 @@ import { chooseDevice, forgottenBySpotify, play, setShuffle } from "../_shared/d
 import { db, ok, type Person, requireMember, requirePerson, serve, SosuError } from "../_shared/http.ts";
 import { ensurePlaylist, songsFrom, syncPlaylistInTurn } from "../_shared/playlist.ts";
 import { forPerson, spotify } from "../_shared/spotify.ts";
-import { CODE, HER_PHONE_AWAKE_MS, MATCH, SERVICE, SYNC } from "../_shared/words.ts";
+import { CODE, HER_PHONE_AWAKE_MS, MATCH, SERVICE, SETTLE_MS, SYNC, UUID } from "../_shared/words.ts";
 
 serve(async (request, body) => {
   const person = await requirePerson(request);
@@ -13,7 +13,7 @@ serve(async (request, body) => {
   ok(await db.rpc("end_idle_sessions"));
   const taken = () => new SosuError("taken", "The other phone just started a session.", 409);
   const liveNow = async () => ok(await db.from("sessions")
-    .select("id, mix_id, device_name, device_id, started_at, host_id, service, epoch, current_track_id, progress_ms, looked_at")
+    .select("id, mix_id, device_name, device_id, started_at, host_id, service, epoch, current_track_id, progress_ms, looked_at, shuffle")
     .is("ended_at", null).order("started_at", { ascending: false }).limit(1))![0];
   // looked at again right before claiming: getting Spotify ready is slow, and they may have started meanwhile
   const claim = async (args: object) => {
@@ -57,11 +57,24 @@ serve(async (request, body) => {
   const playable = ok(await db.from("mix_songs").select("id").eq("mix_id", mixId).eq("match_status", MATCH.matched).is("removed_at", null).limit(1))!;
   if (!playable.length) throw new SosuError("empty_mix", "This Mix has no songs to play yet. Import some first.", 409);
 
+  // the song that was tapped to start the session, if one was
+  let first: string | undefined;
+  if (body.song_id !== undefined) {
+    const song = typeof body.song_id === "string" && UUID.test(body.song_id) && ok(await db.from("mix_songs").select("spotify_track_id")
+      .eq("id", body.song_id).eq("mix_id", mixId).eq("match_status", MATCH.matched).is("removed_at", null).maybeSingle());
+    if (!song) throw new SosuError("bad_request", "That song cannot be played from this Mix.");
+    first = song.spotify_track_id as string;
+  }
+  // said back, so the app knows not to ask for the song a second time
+  const started = (drive: any) => ({ ...answer(drive, false), ...(first ? { started_song: true } : {}) });
+
   // her phone plays the music itself, so there is nothing to start from here
   if (person.service === SERVICE.apple) {
     const drive = await claim({ p_device_name: "her iPhone" });
-    if (drive.created) ok(await db.from("sessions").update({ shuffle: body.shuffle === true }).eq("id", drive.id));
-    return answer(drive, !drive.created);
+    if (!drive.created) return answer(drive, true);
+    ok(await db.from("sessions").update({ shuffle: body.shuffle === true, ...(first ? { current_track_id: first } : {}) })
+      .eq("id", drive.id));
+    return started(drive);
   }
 
   try {
@@ -81,8 +94,9 @@ serve(async (request, body) => {
     const drive = await claim({ p_device_id: device.id, p_device_name: device.name });
     if (!drive.created) return answer(drive, true);
     try {
-      const shuffled = body.shuffle === true;
-      await play(device.id, { context_uri: `spotify:playlist:${playlist}`, ...(shuffled ? await anySong(mixId) : {}) });
+      const context_uri = `spotify:playlist:${playlist}`;
+      await play(device.id, first ? await startingAt(mixId, context_uri, first)
+        : { context_uri, ...(body.shuffle === true ? await anySong(mixId) : {}) });
       await forgottenBySpotify(drive.id); // something queued while it was starting
     } catch (error) {
       ok(await db.from("sessions").update({ ended_at: new Date().toISOString() }).eq("id", drive.id));
@@ -94,7 +108,13 @@ serve(async (request, body) => {
       await spotify("PUT", "/me/player/pause");
       throw new SosuError("drive_ended", "The session was ended.", 409);
     }
-    return answer(drive, false);
+    // written down as already seen, as a jump in "player" is
+    if (first) {
+      ok(await db.from("sessions").update({
+        current_track_id: first, progress_ms: 0, is_playing: true, looked_at: new Date(Date.now() + SETTLE_MS).toISOString(),
+      }).eq("id", drive.id));
+    }
+    return started(drive);
   } catch (error) {
     throw forPerson(error, person);
   }
@@ -124,17 +144,26 @@ async function takeOver(person: Person, mixId: string, drive: any): Promise<bool
 }
 
 async function playSaved(mixId: string, drive: any, device: { id: string; name: string }) {
-  await syncPlaylistInTurn(mixId);
-  const sent = ok(await db.from("mix_songs").select("spotify_track_id").eq("mix_id", mixId).eq("sync_status", SYNC.sent).is("removed_at", null).order("position"))!
-    .map((s) => s.spotify_track_id as string);
+  // With songs already in the Spotify copy there is something to play, so an import is not waited for.
+  const copied = ok(await db.from("mix_songs").select("id").eq("mix_id", mixId).eq("sync_status", SYNC.sent).is("removed_at", null).limit(1))!;
+  await syncPlaylistInTurn(mixId, copied.length ? 1 : 20);
   const track = drive.current_track_id as string | null;
   const context_uri = `spotify:playlist:${await ensurePlaylist(mixId)}`;
-  const from = { position_ms: drive.progress_ms ?? 0 };
-  await play(device.id, !track ? { context_uri }
-    : sent.includes(track) ? { context_uri, offset: { uri: `spotify:track:${track}` }, ...from }
-    : { uris: [track, ...(await songsFrom(mixId, track)).slice(0, 49)].map((id) => `spotify:track:${id}`), ...from });
+  await play(device.id, track ? await startingAt(mixId, context_uri, track, drive.progress_ms ?? 0)
+    : { context_uri, ...(drive.shuffle ? await anySong(mixId) : {}) });
   await forgottenBySpotify(drive.id);
   ok(await db.from("sessions").update({ device_id: device.id, device_name: device.name }).eq("id", drive.id));
+  await startShuffle(drive.id, drive.shuffle);
+}
+
+// The Mix from that song on. One that is not in the Spotify copy yet is followed by the rest of the Mix.
+async function startingAt(mixId: string, context_uri: string, track: string, position_ms?: number) {
+  const sent = ok(await db.from("mix_songs").select("spotify_track_id").eq("mix_id", mixId).eq("sync_status", SYNC.sent).is("removed_at", null).order("position"))!
+    .map((s) => s.spotify_track_id as string);
+  const uri = (id: string) => `spotify:track:${id}`;
+  const from = position_ms === undefined ? {} : { position_ms };
+  if (sent.includes(track)) return { context_uri, offset: { uri: uri(track) }, ...from };
+  return { uris: [track, ...(await songsFrom(mixId, track)).slice(0, 49)].map(uri), ...from };
 }
 
 // A shuffled drive starts anywhere in the Mix, not always at its first song.

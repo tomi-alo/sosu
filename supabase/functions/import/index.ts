@@ -177,7 +177,15 @@ async function run(person: Person, mixId: string, body: any) {
     ok(reply);
     return reply.count!;
   };
+  // Asked of the database, so a reply the phone never got does not turn into "0 new" on the next try.
+  const broughtIn = async () => {
+    const reply = await db.from("mix_songs").select("id, imports!inner(run_id)", { count: "exact", head: true })
+      .eq("mix_id", mixId).eq("imports.run_id", runId as string).neq("match_status", MATCH.duplicate);
+    ok(reply);
+    return reply.count!;
+  };
   return {
+    ...(runId ? { run_added: await broughtIn() } : {}),
     sources,
     added,
     matched: await count(MATCH.matched),

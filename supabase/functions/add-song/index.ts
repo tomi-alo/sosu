@@ -1,4 +1,5 @@
-// A search result, into the Mix (to: "mix") or to play next (to: "queue").
+// A search result, into the Mix (to: "mix") or to play next (to: "queue"). "sync" brings the Mix's Spotify
+// copy up to date after a song was copied in by the database, which cannot call Spotify.
 import { db, ok, type Person, requireMember, requirePerson, serve, SosuError } from "../_shared/http.ts";
 import { syncPlaylistInTurn } from "../_shared/playlist.ts";
 import { forPerson } from "../_shared/spotify.ts";
@@ -8,8 +9,12 @@ import { readTrack } from "../_shared/track.ts";
 serve(async (request, body) => {
   const person = await requirePerson(request);
   const mixId = await requireMember(person, body.mix_id);
-  const song = readTrack(body.track);
   try {
+    if (body.to === "sync") {
+      await syncPlaylistInTurn(mixId);
+      return { synced: true };
+    }
+    const song = readTrack(body.track);
     if (body.to === "mix") return await toMix(person, mixId, song);
     if (body.to === "queue") return await toQueue(person, mixId, song);
     throw new SosuError("bad_request", "Add it to the Mix or to the queue?");

@@ -1,4 +1,5 @@
-// run: her Apple Music link and/or Tomi's Spotify playlists into a Mix. Safe to repeat.
+// run: her Apple Music link and/or Tomi's Spotify playlists into a Mix, or songs she picked on her iPhone.
+// Safe to repeat.
 // playlists: Tomi's Spotify playlists, to choose from.
 import { playlistPath, playlistSongs } from "../_shared/apple.ts";
 import { db, ok, type Person, requireMember, requirePerson, serve, SosuError } from "../_shared/http.ts";
@@ -56,7 +57,37 @@ async function spotifySongs(id: string) {
   }));
 }
 
+const MAX_PICKED = 2000;
+
+const words = (text: unknown) =>
+  typeof text === "string" && text.trim() !== "" && text.length <= 300 && !/\p{Cc}/u.test(text) && text.isWellFormed(); // half a character breaks the database
+
+// Songs her iPhone read from one of her playlists. Only the fields named here go on to the database.
+function pickedPlaylist(person: Person, body: any) {
+  if (person.service !== SERVICE.apple) throw new SosuError("not_allowed", "Only she can send songs from her iPhone.", 403);
+  if (body.apple_link !== undefined || body.spotify_playlist_ids !== undefined) {
+    throw new SosuError("bad_request", "Send picked songs on their own.");
+  }
+  const { id, songs } = body.apple_playlist ?? {};
+  if (typeof id !== "string" || !/^[\w.-]{1,100}$/.test(id)) throw new SosuError("bad_request", "Which playlist?");
+  if (!Array.isArray(songs) || !songs.length || songs.length > MAX_PICKED) {
+    throw new SosuError("bad_request", `Pick 1 to ${MAX_PICKED} songs.`);
+  }
+  return {
+    id,
+    songs: songs.map((song: any) => {
+      const { title, artist, duration_ms: ms } = song ?? {};
+      if (!words(title) || !words(artist) || !Number.isInteger(ms) || ms < 1 || ms > 2_147_483_647) {
+        throw new SosuError("bad_request", "One of those songs cannot be read.");
+      }
+      return { title, artist, duration_ms: ms };
+    }),
+  };
+}
+
 async function run(person: Person, mixId: string, body: any) {
+  // first, so that a pick sent with anything else is refused for what it is
+  const picked = body.apple_playlist === undefined ? null : pickedPlaylist(person, body);
   const ids: unknown = body.spotify_playlist_ids ?? [];
   if (!Array.isArray(ids) || ids.some((id) => typeof id !== "string" || !/^\w+$/.test(id))) {
     throw new SosuError("bad_request", "Which playlists?");
@@ -67,10 +98,12 @@ async function run(person: Person, mixId: string, body: any) {
   const runId: unknown = body.run_id;
   if (runId !== undefined && (typeof runId !== "string" || !UUID.test(runId))) throw new SosuError("bad_request", "Which import?");
 
-  const mix = ok(await db.from("mixes").select("apple_link").eq("id", mixId).single())!;
-  // Nothing chosen means "resync her playlist".
-  const link: string | null = body.apple_link ?? (ids.length ? null : mix.apple_link);
-  if (!link && !ids.length) throw new SosuError("bad_request", "Paste her playlist link, or pick a playlist.");
+  // Nothing chosen means "resync her playlist". Picked songs have nothing to do with the saved link.
+  let link: string | null = null;
+  if (!picked) {
+    link = body.apple_link ?? (ids.length ? null : ok(await db.from("mixes").select("apple_link").eq("id", mixId).single())!.apple_link);
+    if (!link && !ids.length) throw new SosuError("bad_request", "Paste her playlist link, or pick a playlist.");
+  }
 
   // Each source stands alone: one that fails is reported, and the others still come in.
   const sources: Result[] = [];
@@ -89,7 +122,8 @@ async function run(person: Person, mixId: string, body: any) {
     }
   }
 
-  const hers = link ? await read("apple", () => playlistSongs(link)) : [];
+  const hers = picked ? await read("apple", async () => picked.songs)
+    : link ? await read("apple", () => playlistSongs(link)) : [];
   const his = [];
   for (const id of ids as string[]) {
     his.push({ id, songs: await read(id, () => spotifySongs(id)) });
@@ -99,9 +133,9 @@ async function run(person: Person, mixId: string, body: any) {
   const people = ok(await db.from("people").select("user_id, service"))!;
   const ownerOf = (service: string) => people.find((p) => p.service === service)?.user_id;
   // one line in the history for each source that could be read
-  async function note(kind: "link" | "spotify", source: string): Promise<string | null> {
+  async function note(kind: "link" | "spotify" | "library", source: string): Promise<string | null> {
     if (!runId) return null;
-    const name = (typeof body.name === "string" && body.name.trim()) || (kind === "link" ? "Apple Music playlist" : "Spotify playlist");
+    const name = (typeof body.name === "string" && body.name.trim()) || (kind === "spotify" ? "Spotify playlist" : "Apple Music playlist");
     return ok(await db.from("imports").upsert(
       { mix_id: mixId, run_id: runId, person_id: person.id, kind, source, name: name.slice(0, 100) },
       { onConflict: "mix_id,run_id,source" },
@@ -109,9 +143,9 @@ async function run(person: Person, mixId: string, body: any) {
   }
   let added = 0;
   if (hers.length) {
-    const p_import = await note("link", link!);
+    const p_import = picked ? await note("library", `library:${picked.id}`) : await note("link", link!);
     added += ok(await db.rpc("import_songs", { p_mix: mixId, p_owner: ownerOf(SERVICE.apple), p_source: "apple_playlist", p_songs: hers, p_import }))!;
-    ok(await db.from("mixes").update({ apple_link: link }).eq("id", mixId));
+    if (link) ok(await db.from("mixes").update({ apple_link: link }).eq("id", mixId));
   }
   for (const { id, songs } of his) {
     if (!songs.length) continue; // it could not be read

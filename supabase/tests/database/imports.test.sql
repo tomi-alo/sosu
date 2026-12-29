@@ -1,7 +1,7 @@
 -- Import history: read by members, written only by the server.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(6);
+select plan(8);
 
 delete from public.mixes;
 delete from public.people;
@@ -15,6 +15,11 @@ insert into public.imports (mix_id, run_id, kind, source, name)
   select id, '30000000-0000-0000-0000-000000000001', 'spotify', 'road1', 'Road' from public.mixes;
 select lives_ok($$ select public.import_songs((select id from public.mixes), null, 'search',
   '[{"title":"T","artist":"A","spotify_track_id":"abc"}]') $$, 'the four-argument call still works');
+
+select lives_ok($$ insert into public.imports (mix_id, run_id, kind, source, name)
+  select id, '30000000-0000-0000-0000-000000000002', 'library', 'library:p1', 'Gym' from public.mixes $$, 'songs picked on an iPhone have their own kind');
+select throws_ok($$ insert into public.imports (mix_id, run_id, kind, source, name)
+  select id, '30000000-0000-0000-0000-000000000003', 'other', 'x', 'x' from public.mixes $$, '23514', null, 'other kinds are still refused');
 
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"10000000-0000-0000-0000-000000000002","role":"authenticated"}', true);

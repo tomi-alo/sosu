@@ -349,3 +349,119 @@ test("a song of hers the Mix already had is not counted as added by her import",
   const [, hers] = await imports();
   assert.deepEqual(await added(hers.id), ["Halo"]);
 });
+
+// Songs she picked from a playlist read on her iPhone.
+const pick = (title: string, artist = "Beyoncé") => ({ title, artist, duration_ms: 200_000 });
+const picked = (list: unknown = [pick("Halo"), pick("Lost Song", "Nobody")], id: unknown = "p.Road-1") =>
+  ({ apple_playlist: { id, songs: list }, run_id: RUN, name: "Gym" });
+const savedLink = async () => (await admin.select("mixes", `id=eq.${world.carMix}`))[0].apple_link;
+
+test("songs she picked come in as hers and are written down", async () => {
+  const reply = await run(world.her, picked());
+  assert.equal(reply.status, 200, reply.text);
+  assert.deepEqual(reply.body.sources, [{ source: "apple", ok: true, songs: 2 }]);
+  assert.deepEqual([reply.body.added, reply.body.matched, reply.body.remaining], [2, 1, 0]);
+  assert.deepEqual((await songs()).map((s) => [s.title, s.source, s.owner_id, s.isrc === null || s.match_status === "matched"]),
+    [["Halo", "apple_playlist", world.her.id, true], ["Lost Song", "apple_playlist", world.her.id, true]]);
+  const [row] = await imports();
+  assert.deepEqual([row.person_id, row.kind, row.source, row.name], [world.her.id, "library", "library:p.Road-1", "Gym"]);
+  assert.deepEqual(await added(row.id), ["Halo"]);
+});
+
+test("her picked songs with no name are written down under a default one", async () => {
+  await run(world.her, { ...picked(), name: undefined });
+  assert.equal((await imports())[0].name, "Apple Music playlist");
+});
+
+test("picking songs leaves an empty saved link empty", async () => {
+  const reply = await run(world.her, picked());
+  assert.equal(reply.status, 200, reply.text);
+  assert.equal(await savedLink(), null);
+});
+
+test("picking songs neither reads nor replaces the saved link", async () => {
+  await run(world.tomi, { apple_link: APPLE_LINK });
+  music.apple.push(appleSong("Love On Top", "Beyoncé"));
+  fake.calls.length = 0;
+  const reply = await run(world.her, picked([pick("Peru", "Fireboy DML")]));
+  assert.equal(reply.status, 200, reply.text);
+  assert.equal(reply.body.added, 1);
+  assert.equal(fake.calls.filter((c) => c.path.startsWith("/apple")).length, 0);
+  assert.equal(await savedLink(), APPLE_LINK);
+});
+
+test("a song is not added twice by the link and the picker", async () => {
+  await run(world.her, { apple_link: APPLE_LINK });
+  const reply = await run(world.her, picked([pick("halo"), pick("Halo"), pick("Peru", "Fireboy DML"), pick("peru", "fireboy dml")]));
+  assert.equal(reply.body.added, 1, reply.text);
+  assert.equal((await songs()).length, 4);
+});
+
+test("the batches of her picked songs are one line of history", async () => {
+  const body = { ...picked(), limit: 1 };
+  assert.equal((await run(world.her, body)).body.remaining, 1);
+  const second = await run(world.her, body);
+  assert.deepEqual([second.body.added, second.body.remaining], [0, 0], second.text);
+  assert.equal((await imports()).length, 1);
+  assert.equal((await songs()).length, 2);
+});
+
+test("only she can send songs picked on an iPhone", async () => {
+  const reply = await run(world.tomi, picked());
+  assert.equal(reply.status, 403, reply.text);
+  assert.equal(reply.body.error.code, "not_allowed");
+  await nothing();
+  assert.equal((await imports()).length, 0);
+});
+
+test("picked songs cannot be sent together with a link or Spotify playlists", async () => {
+  for (const extra of [{ apple_link: APPLE_LINK }, { spotify_playlist_ids: ["road1"] }, { spotify_playlist_ids: [] }]) {
+    const reply = await run(world.her, { ...picked(), ...extra });
+    assert.equal(reply.status, 400, reply.text);
+    assert.equal(reply.body.error.code, "bad_request");
+  }
+  await nothing();
+});
+
+test("bad picked songs are refused and nothing is written", async () => {
+  const good = pick("Halo");
+  const bad: [string, object][] = [
+    ["no songs", picked([])],
+    ["too many", picked(Array.from({ length: 2001 }, (_, i) => pick(`Tune${i}`)))],
+    ["not a list", picked("Halo")],
+    ["not a song", picked([good, null])],
+    ...["", "   ", 7, "a".repeat(301), "a\u0000b", "a\nb", "a\u0085b", "a\ud800"].flatMap((text): [string, object][] => [
+      [`title ${JSON.stringify(text)}`, picked([good, { ...good, title: text }])],
+      [`artist ${JSON.stringify(text)}`, picked([good, { ...good, artist: text }])],
+    ]),
+    ...[0, -1, 1.5, "200000", null, 2_147_483_648].map((ms): [string, object] =>
+      [`duration ${ms}`, picked([good, { ...good, duration_ms: ms }])]),
+    ...["", "a b", "a/b", "x".repeat(101), 7, null].map((id): [string, object] => [`id ${id}`, picked([good], id)]),
+    ["no playlist", { apple_playlist: null }],
+  ];
+  // with a link saved, an ignored pick would fall back to reading it
+  await admin.update("mixes", `id=eq.${world.carMix}`, { apple_link: APPLE_LINK });
+  for (const [what, body] of bad) {
+    const reply = await run(world.her, body);
+    assert.equal(reply.status, 400, `${what}: ${reply.text}`);
+    assert.equal(reply.body.error.code, "bad_request", what);
+  }
+  await nothing();
+  assert.equal((await imports()).length, 0);
+  assert.equal(await savedLink(), APPLE_LINK);
+});
+
+test("only the name, artist and length of a picked song are kept", async () => {
+  music.catalog = [];
+  const reply = await run(world.her, picked([{ ...pick("Halo"), isrc: "X", spotify_track_id: "forced", image_url: "https://evil" }]));
+  assert.equal(reply.status, 200, reply.text);
+  const [song] = await songs();
+  assert.deepEqual([song.isrc, song.spotify_track_id, song.image_url, song.match_status], [null, null, null, "unmatched"]);
+});
+
+test("the biggest pick allowed, with the longest names, comes in", async () => {
+  const list = Array.from({ length: 2000 }, (_, i) => ({ title: `${i} `.padEnd(300, "é"), artist: "a".repeat(300), duration_ms: 2_147_483_647 }));
+  const reply = await run(world.her, { ...picked(list), limit: 1 });
+  assert.equal(reply.status, 200, reply.text);
+  assert.deepEqual([reply.body.added, reply.body.remaining], [2000, 1999]);
+});

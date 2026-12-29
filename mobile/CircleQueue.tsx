@@ -416,8 +416,8 @@ const styles = StyleSheet.create({
   small: { fontSize: 14 },
   tiny: { fontSize: 9 },
   end: { textAlign: 'center', fontSize: 13, paddingVertical: 16 },
-  scroller: { marginHorizontal: -12 }, // so the card under a held song can reach past the words
-  scrolled: { paddingHorizontal: 12, paddingBottom: 32 },
+  scroller: { marginHorizontal: -24 }, // so the card under a held song can reach past the words with its shadow
+  scrolled: { paddingHorizontal: 24, paddingBottom: 32 },
   row: { position: 'absolute', left: -12, right: -12, paddingHorizontal: 12, top: 0, height: ROW, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: RADIUS.medium },
   held: { zIndex: 1, ...FLOATING },
   art: { width: 48, height: 48, borderRadius: RADIUS.small, overflow: 'hidden' },

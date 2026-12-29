@@ -27,5 +27,5 @@ test('corners are one of the four, or fully round', () => {
 });
 
 test('red, dark ink and the dimming are each named in one place', () => {
-  expect(lines.filter(({ line }) => /#b3372f|#ff8a80|#161513|#00000080|rgba\(0,0,0/.test(line)).map(({ at }) => at)).toEqual([]);
+  expect(lines.filter(({ line }) => /#b3372f|#ff8a80|#161513|#00000080|#00000099|rgba\(0,0,0/.test(line)).map(({ at }) => at)).toEqual([]);
 });

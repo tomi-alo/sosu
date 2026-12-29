@@ -127,7 +127,7 @@ const makeStyles = (colors: Colors) =>
     link: { height: 44, marginTop: 12, paddingHorizontal: 16, borderRadius: 22, backgroundColor: colors.card, justifyContent: 'center' },
     linkText: { color: colors.herText, fontSize: 14 },
     label: { color: colors.soft, fontSize: 14, marginTop: 32, marginBottom: 8 },
-    song: { height: 60, flexDirection: 'row', alignItems: 'center', gap: 12 },
+    song: { height: 64, flexDirection: 'row', alignItems: 'center', gap: 12 },
     cover: { width: 48, height: 48, borderRadius: RADIUS.small, backgroundColor: colors.card },
     more: { minHeight: 44, justifyContent: 'center' },
     strong: { color: colors.text, fontSize: 16, fontWeight: '600' },

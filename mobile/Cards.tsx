@@ -395,7 +395,7 @@ const styles = StyleSheet.create({
   art: { width: 48, height: 48, borderRadius: RADIUS.small, overflow: 'hidden' },
   scroll: { flexGrow: 0, marginHorizontal: -12 }, // room for the ticked row to reach past the words
   options: { paddingHorizontal: 12 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, height: 64, paddingHorizontal: 12, borderRadius: RADIUS.large },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, height: 64, paddingHorizontal: 12, borderRadius: RADIUS.medium },
   gap: { marginTop: 12 },
   drop: { position: 'absolute', left: 12, right: 12, top: 116 }, // under the top bar: its X and Cancel stay free
   notice: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, paddingHorizontal: 16, borderRadius: RADIUS.large, borderWidth: 1, ...FLOATING },

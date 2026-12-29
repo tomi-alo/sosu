@@ -44,7 +44,7 @@ export function FindPage({ amount, words, onWords, onClose, onGone, colors, chil
           <TextInput style={[styles.text, { color: colors.text }]} value={words} onChangeText={onWords} placeholder="Search this Mix" placeholderTextColor={colors.soft} accessibilityLabel="Search this Mix" autoCorrect={false} autoFocus returnKeyType="search" />
           {words !== '' && (
             <Springy style={styles.button} onPress={() => onWords('')} accessibilityLabel="Clear search">
-              <Ionicons name="close-circle" size={18} color={colors.soft} />
+              <Ionicons name="close-circle" size={16} color={colors.soft} />
             </Springy>
           )}
         </View>

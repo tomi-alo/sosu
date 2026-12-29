@@ -25,10 +25,11 @@ import { JoinSheet, LiveBar } from './JoinSession';
 import { MakeMix, NoMixes } from './NoMixes';
 import { NoSongs } from './NoSongs';
 import { useMix } from './useMix';
-import { dark, light } from './colors';
+import { dark, light, RED, RED_ON_DARK, VEIL } from './colors';
 import { EmptyCard, FadeIn, MiniSwipe } from './MiniSwipe';
 import { Player, type Song } from './Player';
 import { SERVICE, SERVICE_NAME } from './words';
+import { CONTROL, RADIUS, FLOATING } from './sizes';
 
 const COVER_LOOKUPS = 30; // Apple's free search allows only so many a minute
 const MOST_REMOVED = 500; // what one call to the server takes
@@ -612,7 +613,7 @@ export default function App({ server, player = null, library = null, onSignOut }
           <Text style={[styles.title, styles.headerSide]}>sosu</Text>
           {songs.length > 0 && (
             <Springy style={styles.toggle} onPress={openSearch} accessibilityLabel="Open search">
-              <Ionicons name="search" size={22} color={colors.text} />
+              <Ionicons name="search" size={24} color={colors.text} />
             </Springy>
           )}
           <Springy style={styles.avatar} onPress={() => openMenu('menu')} accessibilityLabel="Open menu">
@@ -676,7 +677,7 @@ export default function App({ server, player = null, library = null, onSignOut }
           <View style={styles.playSide}>
           <ShuffleButton on={mix.shuffle} colours={[colors.me, colors.her]} off={colors.soft} style={styles.toggle} onPress={() => (mix.drive && !join.joined ? askToJoin({}) : mix.toggleShuffle())} />
           <Springy style={styles.playButton} onPress={playMix} accessibilityLabel={audible ? `Pause ${mixName}` : `Play ${mixName}`}>
-            <Ionicons name={audible ? 'pause' : 'play'} size={22} color={colors.onAux} style={!audible && styles.nudge} />
+            <Ionicons name={audible ? 'pause' : 'play'} size={24} color={colors.onAux} style={!audible && styles.nudge} />
           </Springy>
           </View>
         </View>
@@ -733,7 +734,7 @@ export default function App({ server, player = null, library = null, onSignOut }
                 <>
                   <View style={styles.art}>{covers[playing.id] && <Image source={{ uri: covers[playing.id] }} style={styles.coverImage} />}</View>
                   <View style={styles.rowWords}>
-                    <Text testID="mini-title" style={styles.body} numberOfLines={1}>{playing.title}</Text>
+                    <Text testID="mini-title" style={styles.songTitle} numberOfLines={1}>{playing.title}</Text>
                     <Text style={styles.upNextSmall} numberOfLines={1}>{playing.artist} · {playing.mine ? '🧡' : '🩵'}</Text>
                   </View>
                 </>
@@ -743,10 +744,10 @@ export default function App({ server, player = null, library = null, onSignOut }
         </View>
         {}
         <Springy style={styles.toggle} onPress={() => { setStartView('queue'); setPlayerOpen(true); }} accessibilityLabel="Open queue">
-          <Ionicons name="list" size={22} color={colors.text} />
+          <Ionicons name="list" size={24} color={colors.text} />
         </Springy>
         <Springy style={styles.toggle} onPress={mix.togglePause} accessibilityLabel={mix.isPlaying ? 'Pause' : 'Play'}>
-          <Ionicons name={mix.isPlaying ? 'pause' : 'play'} size={22} color={colors.text} />
+          <Ionicons name={mix.isPlaying ? 'pause' : 'play'} size={24} color={colors.text} />
         </Springy>
         {/* how far into the song you are */}
         <View style={styles.track}>
@@ -800,8 +801,8 @@ export default function App({ server, player = null, library = null, onSignOut }
       {chosen.length > 0 && (
         <View testID="remove-place" pointerEvents="box-none" style={[styles.removePlace, { bottom: here ? 188 : 104 }]}>
           <Springy style={styles.removeChosen} onPress={() => void askRemoveChosen()} accessibilityRole="button" accessibilityLabel={`Remove ${chosen.length}`}>
-            <Ionicons name="trash-outline" size={20} color={isLight ? '#b3372f' : '#ff8a80'} />
-            <Text style={[styles.removeText, { color: isLight ? '#b3372f' : '#ff8a80' }]}>Remove {chosen.length}</Text>
+            <Ionicons name="trash-outline" size={20} color={isLight ? RED : RED_ON_DARK} />
+            <Text style={[styles.removeText, { color: isLight ? RED : RED_ON_DARK }]}>Remove {chosen.length}</Text>
           </Springy>
         </View>
       )}
@@ -889,17 +890,17 @@ const makeStyles = (colors: typeof dark) =>
     pickMix: { flex: 1, textAlign: 'center', color: colors.text, fontSize: 16, fontWeight: '600' },
     pickCount: { color: colors.text, fontSize: 32, fontWeight: '800', letterSpacing: -0.5, marginTop: 20, marginBottom: 16 },
     removePlace: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
-    removeChosen: { height: 52, paddingHorizontal: 28, borderRadius: 26, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.card, flexDirection: 'row', alignItems: 'center', gap: 10, shadowColor: '#000', shadowOpacity: 0.4, shadowRadius: 12, shadowOffset: { width: 0, height: 8 } },
+    removeChosen: { height: 56, paddingHorizontal: 24, borderRadius: 28, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.card, flexDirection: 'row', alignItems: 'center', gap: 8, ...FLOATING },
     removeText: { fontSize: 16, fontWeight: '600' },
     headerSide: { flex: 1 },
     title: { color: colors.text, fontSize: 40, fontWeight: '800', letterSpacing: -1 },
     toggle: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
     avatar: { overflow: 'hidden', width: 44, height: 44, borderRadius: 22, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
-    avatarLetter: { color: colors.text, fontSize: 18, fontWeight: '600' },
+    avatarLetter: { color: colors.text, fontSize: 17, fontWeight: '600' },
     body: { color: colors.text, fontSize: 15 },
     soft: { color: colors.soft, fontSize: 14, marginTop: 4 },
-    coverShadow: { marginTop: 24, borderRadius: 16, backgroundColor: colors.card, shadowColor: '#000', shadowOpacity: isDark(colors) ? 0.6 : 0.22, shadowRadius: 16, shadowOffset: { width: 0, height: 10 } },
-    cover: { width: '100%', aspectRatio: 4 / 3, borderRadius: 16, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
+    coverShadow: { marginTop: 24, borderRadius: RADIUS.large, backgroundColor: colors.card, shadowColor: '#000', shadowOpacity: isDark(colors) ? 0.6 : 0.22, shadowRadius: 16, shadowOffset: { width: 0, height: 10 } },
+    cover: { width: '100%', aspectRatio: 4 / 3, borderRadius: RADIUS.large, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
     coverImage: { width: '100%', height: '100%' },
     titleRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 16 },
     mixName: { color: colors.text, fontSize: 24, fontWeight: '600', flexShrink: 1 },
@@ -916,29 +917,29 @@ const makeStyles = (colors: typeof dark) =>
     playSide: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     playButton: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.aux, alignItems: 'center', justifyContent: 'center' },
     end: { color: colors.soft, fontSize: 13, textAlign: 'center', paddingVertical: 16 },
-    art: { width: 48, height: 48, borderRadius: 4, overflow: 'hidden', backgroundColor: colors.card },
+    art: { width: 48, height: 48, borderRadius: RADIUS.small, overflow: 'hidden', backgroundColor: colors.card },
     rowWords: { flex: 1 },
     songTitle: { color: colors.text, fontSize: 16 },
-    aux: { position: 'absolute', left: 20, right: 20, bottom: 40, height: 56, borderRadius: 16, overflow: 'hidden', backgroundColor: colors.aux, flexDirection: 'row', gap: 10, alignItems: 'center', justifyContent: 'center' },
+    aux: { position: 'absolute', left: 20, right: 20, bottom: 40, height: CONTROL.main, borderRadius: RADIUS.large, overflow: 'hidden', backgroundColor: colors.aux, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' },
     auxDot: { width: 10, height: 10, borderRadius: 5 },
     notePlace: { position: 'absolute', left: 0, right: 0, bottom: 184, alignItems: 'center' },
     noteLow: { bottom: 112 }, // no mini player under it
     note: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 40, paddingHorizontal: 16, borderRadius: 20, backgroundColor: colors.card },
-    askVeil: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: '#00000099' },
+    askVeil: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: VEIL },
     askPlace: { position: 'absolute', left: 12, right: 12, bottom: 24 },
-    ask: { padding: 24, borderRadius: 24, backgroundColor: colors.card, gap: 12 },
-    editVeil: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(0,0,0,0.55)' },
-    editBox: { marginTop: 140, marginHorizontal: 24, flexDirection: 'row', alignItems: 'flex-end', gap: 8, padding: 16, borderRadius: 20, backgroundColor: colors.card }, // high up, clear of the keyboard
+    ask: { padding: 24, borderRadius: RADIUS.sheet, backgroundColor: colors.card, gap: 12 },
+    editVeil: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: VEIL },
+    editBox: { marginTop: 140, marginHorizontal: 24, flexDirection: 'row', alignItems: 'flex-end', gap: 8, padding: 16, borderRadius: RADIUS.sheet, backgroundColor: colors.card }, // high up, clear of the keyboard
     editText: { flex: 1, color: colors.text, fontSize: 17, minHeight: 66, padding: 0 },
     editSave: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
     askTitle: { color: colors.text, fontSize: 20, fontWeight: '600' },
-    askNo: { height: 48, alignItems: 'center', justifyContent: 'center' },
-    askYes: { height: 56, borderRadius: 16, backgroundColor: colors.aux, alignItems: 'center', justifyContent: 'center' },
+    askNo: { height: CONTROL.quiet, alignItems: 'center', justifyContent: 'center' },
+    askYes: { height: CONTROL.main, borderRadius: RADIUS.large, backgroundColor: colors.aux, alignItems: 'center', justifyContent: 'center' },
     miniPlace: { position: 'absolute', left: 20, right: 20, bottom: 104 },
-    mini: { height: 68, borderRadius: 16, overflow: 'hidden', backgroundColor: colors.card + '99', paddingLeft: 10, paddingRight: 8, flexDirection: 'row', alignItems: 'center', gap: 12 },
+    mini: { height: 68, borderRadius: RADIUS.large, overflow: 'hidden', backgroundColor: colors.card + '99', paddingLeft: 12, paddingRight: 8, flexDirection: 'row', alignItems: 'center', gap: 12 },
     track: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 3, backgroundColor: colors.line },
     miniClip: { flex: 1, overflow: 'hidden' }, // a dragged song must not cover the buttons
     miniSong: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-    upNextSmall: { color: colors.soft, fontSize: 13, marginTop: 2 },
+    upNextSmall: { color: colors.soft, fontSize: 14, marginTop: 4 },
     auxText: { color: colors.onAux, fontSize: 17, fontWeight: '600' },
   });

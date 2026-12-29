@@ -9,6 +9,7 @@ import { notice, problem } from './Cards';
 import { Appear, Loading, Springy } from './Motion';
 import type { Server, ServerError, Track } from './server';
 import { CODE } from './words';
+import { RADIUS } from './sizes';
 
 type Colors = { background: string; card: string; text: string; soft: string; line: string };
 
@@ -96,7 +97,7 @@ export function Search({ server, mixId, mixName, queueMixId, driving, colors, on
           <TextInput style={styles.input} value={q} onChangeText={setQ} onSubmitEditing={() => void find()} returnKeyType="search" placeholder="Song or artist" placeholderTextColor={colors.soft} autoFocus autoCorrect={false} />
           {q !== '' && (
             <Springy style={styles.tap} onPress={() => setQ('')} accessibilityLabel="Clear search">
-              <Ionicons name="close-circle" size={18} color={colors.soft} />
+              <Ionicons name="close-circle" size={16} color={colors.soft} />
             </Springy>
           )}
         </View>
@@ -113,7 +114,7 @@ export function Search({ server, mixId, mixName, queueMixId, driving, colors, on
           <View style={styles.row}>
             <View style={styles.art}>{track.image && <Image source={{ uri: track.image }} style={styles.fill} />}</View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.body} numberOfLines={1}>{track.title}</Text>
+              <Text style={styles.name} numberOfLines={1}>{track.title}</Text>
               <Text style={styles.soft} numberOfLines={1}>{track.artist}</Text>
             </View>
             {driving && (
@@ -143,9 +144,10 @@ const makeStyles = (colors: Colors) =>
     tap: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
     input: { flex: 1, color: colors.text, fontSize: 16, padding: 0 },
     row: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 64 },
-    art: { width: 48, height: 48, borderRadius: 4, overflow: 'hidden', backgroundColor: colors.card },
+    art: { width: 48, height: 48, borderRadius: RADIUS.small, overflow: 'hidden', backgroundColor: colors.card },
     fill: { width: '100%', height: '100%' },
     body: { color: colors.text, fontSize: 15 },
-    soft: { color: colors.soft, fontSize: 14 },
-    button: { height: 40, paddingHorizontal: 12, borderRadius: 20, backgroundColor: colors.card, justifyContent: 'center' },
+    name: { color: colors.text, fontSize: 16 },
+    soft: { color: colors.soft, fontSize: 14, marginTop: 4 },
+    button: { height: 44, paddingHorizontal: 12, borderRadius: 22, backgroundColor: colors.card, justifyContent: 'center' },
   });

@@ -6,6 +6,7 @@ import { dark } from './colors';
 import { NowPlaying, Still } from './Motion';
 import type { MixSong } from './server';
 import { SwipeToQueue } from './SwipeToQueue';
+import { RADIUS } from './sizes';
 
 type Call = (song: MixSong) => void;
 type Props = {
@@ -70,15 +71,15 @@ const makeStyles = (colors: typeof dark) =>
   StyleSheet.create({
     row: { flexDirection: 'row', alignItems: 'center', gap: 12, height: 64 },
     // the card reaches past the words, so they do not move when picking starts
-    card: { marginHorizontal: -12, paddingHorizontal: 12, borderRadius: 12 },
+    card: { marginHorizontal: -12, paddingHorizontal: 12, borderRadius: RADIUS.medium },
     picked: { backgroundColor: colors.card },
-    art: { width: 48, height: 48, borderRadius: 4, overflow: 'hidden', backgroundColor: colors.card },
+    art: { width: 48, height: 48, borderRadius: RADIUS.small, overflow: 'hidden', backgroundColor: colors.card },
     coverImage: { width: '100%', height: '100%' },
     playingVeil: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: '#000000a0', alignItems: 'center', justifyContent: 'center' },
     words: { flex: 1 },
     title: { color: colors.text, fontSize: 16 },
     artist: { color: colors.soft, fontSize: 14, marginTop: 4 },
-    byHand: { color: colors.soft, fontSize: 12 },
+    byHand: { color: colors.soft, fontSize: 13 },
     tick: { width: 26, height: 26, borderRadius: 13, borderWidth: 1, borderColor: colors.line, alignItems: 'center', justifyContent: 'center' },
     ticked: { borderWidth: 0, backgroundColor: colors.text },
   });

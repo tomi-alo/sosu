@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Animated, Pressable, View, type PressableProps, type StyleProp, type ViewStyle } from 'react-native';
+import { RADIUS } from './sizes';
 
 // sosu's way of moving: things give a little under your finger, and new things spring into place.
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
@@ -87,7 +88,7 @@ export function Loading({ colour, rows = 4 }: { colour: string; rows?: number })
     return () => loop.stop();
   }, [glow]);
 
-  const block = { backgroundColor: colour, borderRadius: 4 };
+  const block = { backgroundColor: colour, borderRadius: RADIUS.small };
   return (
     <Animated.View testID="loading" accessibilityLabel="Loading" style={{ opacity: glow }}>
       {Array.from({ length: rows }, (_, i) => (

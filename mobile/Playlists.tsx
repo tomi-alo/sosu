@@ -7,11 +7,12 @@ import { Appear, Loading, Springy } from './Motion';
 import type { Server } from './server';
 import type { useImport } from './useImport';
 import { within } from './useMix';
+import { CONTROL, RADIUS } from './sizes';
 
 const FIRST = 5; // playlists shown before "Show more"
 const LIST_GIVE_UP_MS = 20000;
 
-type Colors = { background: string; card: string; text: string; soft: string; line: string; me: string; her: string; meText: string; herText: string };
+type Colors = { background: string; card: string; text: string; soft: string; line: string; me: string; her: string; meText: string; herText: string; aux: string; onAux: string };
 
 export type Importing = {
   server: Server;
@@ -119,7 +120,7 @@ export function Playlists({ server, mixId, isTomi, blueName, library, run, color
                     <Ionicons name="musical-notes" size={20} color={colors.soft} />
                   </View>
                   <View style={styles.name}>
-                    <Text style={styles.body} numberOfLines={1}>{list.name}</Text>
+                    <Text style={styles.listName} numberOfLines={1}>{list.name}</Text>
                     <Text style={styles.soft}>{list.songs} songs</Text>
                   </View>
                   <View testID={`tick-${list.id}`} style={[styles.tick, on && { backgroundColor: tint, borderColor: tint }]}>
@@ -170,10 +171,10 @@ const makeStyles = (colors: Colors) =>
   StyleSheet.create({
     label: { fontSize: 14, marginTop: 32, marginBottom: 8 },
     entry: { flexDirection: 'row', gap: 8 },
-    input: { flex: 1, height: 44, borderRadius: 12, borderWidth: 1, borderColor: colors.line, color: colors.text, paddingHorizontal: 16, fontSize: 16 },
-    add: { height: 44, paddingHorizontal: 16, borderRadius: 12, backgroundColor: colors.text, alignItems: 'center', justifyContent: 'center' },
-    addText: { color: colors.background, fontSize: 15, fontWeight: '600' },
-    go: { marginTop: 16, borderRadius: 22 },
+    input: { flex: 1, height: 44, borderRadius: RADIUS.medium, borderWidth: 1, borderColor: colors.line, color: colors.text, paddingHorizontal: 16, fontSize: 16 },
+    add: { height: 44, paddingHorizontal: 16, borderRadius: 22, backgroundColor: colors.aux, alignItems: 'center', justifyContent: 'center' },
+    addText: { color: colors.onAux, fontSize: 15, fontWeight: '600' },
+    go: { marginTop: 16, height: CONTROL.main, borderRadius: RADIUS.large },
     off: { opacity: 0.4 },
     sides: { flexDirection: 'row', backgroundColor: colors.card, borderRadius: 22, padding: 4, marginTop: 16 },
     side: { flex: 1, height: 36, borderRadius: 18, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
@@ -183,12 +184,13 @@ const makeStyles = (colors: Colors) =>
     below: { marginTop: 16 },
     lists: { marginTop: 8 },
     row: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 12 },
-    cover: { width: 48, height: 48, borderRadius: 6, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
+    cover: { width: 48, height: 48, borderRadius: RADIUS.small, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
     name: { flex: 1 },
     tick: { width: 26, height: 26, borderRadius: 13, borderWidth: 1, borderColor: colors.line, alignItems: 'center', justifyContent: 'center' },
     more: { minHeight: 44, justifyContent: 'center' },
     line: { marginTop: 16 },
     strong: { color: colors.text, fontSize: 16, fontWeight: '600' },
     body: { color: colors.text, fontSize: 15, flexShrink: 1 },
+    listName: { color: colors.text, fontSize: 16 },
     soft: { color: colors.soft, fontSize: 14 },
   });

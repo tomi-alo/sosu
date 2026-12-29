@@ -16,6 +16,7 @@ import Reanimated, {
   withSpring,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
+import { RADIUS, FLOATING } from './sizes';
 
 export type QueueSong = { key: string; id: string; title: string; artist: string; mine: boolean; queuedByMe: boolean; locked?: boolean; unconfirmed?: boolean };
 
@@ -390,13 +391,13 @@ function Row(props: RowProps) {
       {/* Spotify already has a locked song, so it cannot be taken back */}
       {(!song.locked || song.unconfirmed) && (
         <Pressable style={styles.tap} onPress={onRemove} accessibilityLabel="Remove">
-          <Ionicons name="close" size={18} color={colors.soft} />
+          <Ionicons name="close" size={20} color={colors.soft} />
         </Pressable>
       )}
       {!song.locked && (
         <GestureDetector gesture={grip}>
           <View style={styles.tap} accessibilityLabel="Drag to reorder">
-            <Ionicons name="reorder-three" size={26} color={colors.soft} />
+            <Ionicons name="reorder-three" size={24} color={colors.soft} />
           </View>
         </GestureDetector>
       )}
@@ -405,7 +406,7 @@ function Row(props: RowProps) {
 }
 
 const styles = StyleSheet.create({
-  caption: { textAlign: 'center', fontSize: 16, fontWeight: '600', marginTop: 2 },
+  caption: { textAlign: 'center', fontSize: 16, fontWeight: '600', marginTop: 4 },
   heading: { fontSize: 20, fontWeight: '600', marginTop: 16, marginBottom: 8 },
   floating: { position: 'absolute', shadowColor: '#000', shadowOpacity: 0.55, shadowRadius: 20, shadowOffset: { width: 0, height: 12 } }, // lifts the middle cover above the ring
   clip: { overflow: 'hidden' },
@@ -417,9 +418,9 @@ const styles = StyleSheet.create({
   end: { textAlign: 'center', fontSize: 13, paddingVertical: 16 },
   scroller: { marginHorizontal: -12 }, // so the card under a held song can reach past the words
   scrolled: { paddingHorizontal: 12, paddingBottom: 32 },
-  row: { position: 'absolute', left: -12, right: -12, paddingHorizontal: 12, top: 0, height: ROW, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 12 },
-  held: { zIndex: 1, shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 12, shadowOffset: { width: 0, height: 8 } },
-  art: { width: 52, height: 52, borderRadius: 4, overflow: 'hidden' },
+  row: { position: 'absolute', left: -12, right: -12, paddingHorizontal: 12, top: 0, height: ROW, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: RADIUS.medium },
+  held: { zIndex: 1, ...FLOATING },
+  art: { width: 48, height: 48, borderRadius: RADIUS.small, overflow: 'hidden' },
   songTitle: { fontSize: 16 },
   tap: { width: 36, height: 44, alignItems: 'center', justifyContent: 'center' },
 });

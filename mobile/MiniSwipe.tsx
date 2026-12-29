@@ -4,6 +4,7 @@ import { Animated, StyleSheet, useWindowDimensions, View, type StyleProp, type V
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Reanimated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
+import { RADIUS } from './sizes';
 
 const FAR = 60; // drag this far and letting go changes the song
 const FLICK = 700; // or flick this fast, however short
@@ -88,7 +89,7 @@ export function EmptyCard({ colour }: { colour: string }) {
 }
 
 const styles = StyleSheet.create({
-  art: { width: 48, height: 48, borderRadius: 4 },
+  art: { width: 48, height: 48, borderRadius: RADIUS.small },
   words: { gap: 8 },
-  line: { height: 11, borderRadius: 4 },
+  line: { height: 11, borderRadius: RADIUS.small },
 });

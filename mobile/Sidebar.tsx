@@ -5,13 +5,14 @@ import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-na
 import Reanimated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { CardHost, notice } from './Cards';
-import type { dark } from './colors';
+import { VEIL, type dark } from './colors';
 import { SpotifyCard } from './ConnectSpotify';
 import { ImportDetail, ImportHistory } from './ImportHistory';
 import { Appear, Springy } from './Motion';
 import { Playlists, type Importing } from './Playlists';
 import type { Imported } from './server';
 import { SERVICE_NAME } from './words';
+import { RADIUS } from './sizes';
 
 export type Mode = 'Auto' | 'Light' | 'Dark';
 
@@ -218,13 +219,13 @@ export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, 
 const makeStyles = (colors: Colors) =>
   StyleSheet.create({
     fill: { flex: 1 },
-    dim: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: '#00000080' },
-    panel: { position: 'absolute', top: 0, right: 0, bottom: 0, width: WIDTH, backgroundColor: colors.panel, borderTopLeftRadius: 24, borderBottomLeftRadius: 24 },
+    dim: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: VEIL },
+    panel: { position: 'absolute', top: 0, right: 0, bottom: 0, width: WIDTH, backgroundColor: colors.panel, borderTopLeftRadius: RADIUS.sheet, borderBottomLeftRadius: RADIUS.sheet },
     panelContent: { flexGrow: 1, paddingTop: 64, paddingHorizontal: 24, paddingBottom: 40 },
     who: { flexDirection: 'row', alignItems: 'center', gap: 16 },
     photo: { width: 72, height: 72, borderRadius: 36, overflow: 'hidden', backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
     image: { width: '100%', height: '100%' },
-    letter: { color: colors.text, fontSize: 28, fontWeight: '600' },
+    letter: { color: colors.text, fontSize: 32, fontWeight: '600' },
     tall: { minHeight: 44, justifyContent: 'center' },
     low: { justifyContent: 'flex-end' },
     high: { justifyContent: 'flex-start', paddingTop: 4 },
@@ -235,10 +236,10 @@ const makeStyles = (colors: Colors) =>
     under: { marginTop: 4 },
     why: { marginBottom: 12 },
     label: { color: colors.soft, fontSize: 14, marginTop: 32, marginBottom: 8 },
-    segments: { flexDirection: 'row', gap: 4, padding: 4, borderRadius: 14, backgroundColor: colors.background },
-    segment: { flex: 1, height: 44, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+    segments: { flexDirection: 'row', gap: 4, padding: 4, borderRadius: RADIUS.large, backgroundColor: colors.background },
+    segment: { flex: 1, height: 44, borderRadius: RADIUS.medium, alignItems: 'center', justifyContent: 'center' },
     chosen: { backgroundColor: colors.line },
-    card: { padding: 16, borderRadius: 16, backgroundColor: colors.card },
+    card: { padding: 16, borderRadius: RADIUS.large, backgroundColor: colors.card },
     past: { marginTop: 20, minHeight: 56 },
     row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
     line: { height: 44, marginVertical: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },

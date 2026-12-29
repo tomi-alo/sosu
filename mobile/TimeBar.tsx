@@ -59,5 +59,5 @@ const styles = StyleSheet.create({
   filled: { height: 6 },
   knob: { position: 'absolute', width: 16, height: 16, borderRadius: 8, marginLeft: -8 },
   times: { flexDirection: 'row', justifyContent: 'space-between' },
-  time: { fontSize: 12, fontVariant: ['tabular-nums'] }, // every digit the same width, so it doesn't wiggle
+  time: { fontSize: 13, fontVariant: ['tabular-nums'] }, // every digit the same width, so it doesn't wiggle
 });

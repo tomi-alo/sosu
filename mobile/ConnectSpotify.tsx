@@ -8,6 +8,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Appear, Springy } from './Motion';
 import { supabase } from './supabase';
 import { SERVICE, SERVICE_NAME } from './words';
+import { RADIUS } from './sizes';
 
 // must match the Spotify dashboard and docs/BACKEND.md letter for letter
 const BACK = 'sosu://callback';
@@ -46,7 +47,7 @@ async function connect() {
   return true;
 }
 
-type Colors = { card: string; text: string; soft: string; background: string };
+type Colors = { card: string; text: string; soft: string; background: string; aux: string; onAux: string };
 type Status = 'checking' | 'off' | 'on' | 'dead';
 
 // Tomi's phone connects Spotify here. Hers plays Apple Music, and only hears of Spotify when his link needs him.
@@ -123,8 +124,8 @@ export function SpotifyCard({ colors, hers = false }: { colors: Colors; hers?: b
       <Text style={[styles.soft, { color: colors.soft }]}>{words}</Text>
       {!!problem && <Text style={[styles.soft, { color: colors.text }]} accessibilityLiveRegion="polite">{problem}</Text>}
       {canConnect && (status === 'off' || status === 'dead') && (
-        <Springy style={[styles.button, { backgroundColor: colors.text }]} onPress={tap} accessibilityLabel="Connect Spotify">
-          <Text style={[styles.strong, { color: colors.background }]}>{busy ? 'Connecting…' : 'Connect Spotify'}</Text>
+        <Springy style={[styles.button, { backgroundColor: colors.aux }]} onPress={tap} accessibilityLabel="Connect Spotify">
+          <Text style={[styles.strong, { color: colors.onAux }]}>{busy ? 'Connecting…' : 'Connect Spotify'}</Text>
         </Springy>
       )}
     </Springy>
@@ -132,9 +133,9 @@ export function SpotifyCard({ colors, hers = false }: { colors: Colors; hers?: b
 }
 
 const styles = StyleSheet.create({
-  card: { padding: 16, borderRadius: 16 },
+  card: { padding: 16, borderRadius: RADIUS.large },
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   strong: { fontSize: 16, fontWeight: '600' },
   soft: { fontSize: 14, marginTop: 4 },
-  button: { height: 44, marginTop: 12, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  button: { height: 44, marginTop: 12, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
 });

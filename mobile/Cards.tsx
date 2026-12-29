@@ -1,14 +1,16 @@
 // sosu's own popups: questions, lists, names and notices, in place of the iPhone's grey ones.
 // Ask from anywhere; a <CardHost> draws it. The state lives here and not in App, so a card does not redraw the app.
+import { Ionicons } from '@expo/vector-icons';
 import { memo, useEffect, useId, useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AccessibilityInfo, Image, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
-import { dark } from './colors';
+import { dark, RED, RED_ON_DARK, VEIL } from './colors';
 import { Springy } from './Motion';
 import type { ServerError } from './server';
 import { useReduceMotion } from './useReduceMotion';
 import { CODE } from './words';
+import { CONTROL, RADIUS, FLOATING } from './sizes';
 
 export type AskRequest = { title: string; message?: string; yes: string; no?: string; destructive?: boolean };
 export type PickOption = { label: string; detail?: string; image?: string; checked?: boolean; destructive?: boolean; primary?: boolean };
@@ -23,8 +25,6 @@ type Card = { id: number; answer: (value: any) => void; none: false | null; show
 );
 type Notice = NoticeOptions & { id: number; words: string; shown: boolean };
 
-const RED = '#b3372f';
-const RED_WORDS_ON_DARK = '#ff8a80'; // the plain red is too dim to read on the dark card
 const NOTICE_MS = 2200;
 const LONG_NOTICE_MS = 3500; // bad news, or two lines to read
 const LAND = { damping: 20, stiffness: 240, mass: 0.9 };
@@ -230,7 +230,7 @@ type ButtonProps = { label: string; kind: 'main' | 'danger' | 'other' | 'red' | 
 function Button({ label, kind, colors, disabled, onPress }: ButtonProps) {
   const tall = kind === 'main' || kind === 'danger';
   const fill = kind === 'main' ? colors.aux : kind === 'danger' ? RED : kind === 'other' ? colors.line : 'transparent';
-  const ink = kind === 'main' ? colors.onAux : kind === 'danger' ? '#ffffff' : kind === 'red' ? (colors.background === dark.background ? RED_WORDS_ON_DARK : RED) : kind === 'quiet' ? colors.soft : colors.text;
+  const ink = kind === 'main' ? colors.onAux : kind === 'danger' ? '#ffffff' : kind === 'red' ? (colors.background === dark.background ? RED_ON_DARK : RED) : kind === 'quiet' ? colors.soft : colors.text;
   return (
     <Springy
       style={[styles.button, tall && styles.tall, { backgroundColor: fill }, disabled && styles.off]}
@@ -298,7 +298,7 @@ function List({ card, request, colors }: { card: Card; request: PickRequest; col
                 <Text style={[styles.words, { color: colors.text }]} numberOfLines={1}>{option.label}</Text>
                 {!!option.detail && <Text style={[styles.soft, { color: colors.soft }]} numberOfLines={1}>{option.detail}</Text>}
               </View>
-              {option.checked && <Text style={[styles.tick, { color: colors.text }]}>✓</Text>}
+              {option.checked && <Ionicons name="checkmark" size={20} color={colors.text} />}
             </Springy>
           ) : (
             <View key={i} style={i > 0 && styles.gap}>
@@ -376,29 +376,28 @@ function Drop({ notice, colors, still, leaving, onGone }: { notice: Notice; colo
 
 // only shapes and sizes here; every colour that follows the theme is given where it is drawn
 const styles = StyleSheet.create({
-  veil: { backgroundColor: '#00000099' },
+  veil: { backgroundColor: VEIL },
   place: { position: 'absolute', left: 12, right: 12, bottom: 24 },
-  sheet: { padding: 24, borderRadius: 24, gap: 12 },
+  sheet: { padding: 24, borderRadius: RADIUS.sheet, gap: 12 },
   title: { fontSize: 20, fontWeight: '600' },
   words: { fontSize: 16 },
   strong: { fontSize: 17, fontWeight: '600' },
   bold: { fontWeight: '600' },
   soft: { fontSize: 14 },
   under: { marginTop: 4 },
-  button: { height: 48, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
-  tall: { height: 56 },
+  button: { height: CONTROL.quiet, borderRadius: RADIUS.large, alignItems: 'center', justifyContent: 'center' },
+  tall: { height: CONTROL.main },
   off: { opacity: 0.4 },
-  field: { height: 56, borderRadius: 16, borderWidth: 1, paddingHorizontal: 16, fontSize: 17 },
+  field: { height: CONTROL.main, borderRadius: RADIUS.medium, borderWidth: 1, paddingHorizontal: 16, fontSize: 17 },
   song: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   flex: { flex: 1 },
   fill: { width: '100%', height: '100%' },
-  art: { width: 48, height: 48, borderRadius: 6, overflow: 'hidden' },
+  art: { width: 48, height: 48, borderRadius: RADIUS.small, overflow: 'hidden' },
   scroll: { flexGrow: 0, marginHorizontal: -12 }, // room for the ticked row to reach past the words
   options: { paddingHorizontal: 12 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, height: 64, paddingHorizontal: 12, borderRadius: 16 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, height: 64, paddingHorizontal: 12, borderRadius: RADIUS.large },
   gap: { marginTop: 12 },
-  tick: { fontSize: 18 },
   drop: { position: 'absolute', left: 12, right: 12, top: 116 }, // under the top bar: its X and Cancel stay free
-  notice: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, paddingHorizontal: 16, borderRadius: 20, borderWidth: 1, shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 12, shadowOffset: { width: 0, height: 10 } },
+  notice: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, paddingHorizontal: 16, borderRadius: RADIUS.large, borderWidth: 1, ...FLOATING },
   badge: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
 });

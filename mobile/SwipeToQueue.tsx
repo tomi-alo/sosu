@@ -5,11 +5,11 @@ import { StyleSheet, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Reanimated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
+import { INK, RED } from './colors';
+import { RADIUS } from './sizes';
 
 const FAR = 72; // how far counts, either way
 const MOST = 120;
-const INK = '#161513'; // reads well on orange and blue
-const RED = '#b3372f';
 const LAND = { damping: 30, stiffness: 300, overshootClamping: true }; // back into place, with no bounce past it
 
 const click = () => void Haptics.selectionAsync();
@@ -84,10 +84,10 @@ export function SwipeToQueue({ id, onQueue, onRemove, off = false, colour, child
 }
 
 const styles = StyleSheet.create({
-  window: { position: 'absolute', top: 6, bottom: 6, width: MOST, borderRadius: 8, overflow: 'hidden' },
+  window: { position: 'absolute', top: 6, bottom: 6, width: MOST, borderRadius: RADIUS.medium, overflow: 'hidden' },
   left: { left: 0 },
   right: { right: 0 },
-  strip: { width: MOST, height: '100%', borderRadius: 8, justifyContent: 'center' },
+  strip: { width: MOST, height: '100%', borderRadius: RADIUS.medium, justifyContent: 'center' },
   red: { backgroundColor: RED, alignItems: 'flex-end' },
   icon: { marginHorizontal: 16, width: 24 },
 });

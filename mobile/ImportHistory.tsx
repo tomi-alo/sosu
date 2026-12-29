@@ -5,6 +5,7 @@ import { Image, StyleSheet, Text, View } from 'react-native';
 import { Appear, Loading, Springy } from './Motion';
 import type { Imported, ImportedSong, Server } from './server';
 import { within } from './useMix';
+import { RADIUS } from './sizes';
 
 const FIRST = 5; // added songs shown before "Show all"
 const GIVE_UP_MS = 20000;
@@ -96,7 +97,7 @@ export function ImportDetail({ one, colors }: { one: Imported; colors: Colors })
         <View key={place} style={styles.song}>
           {song.image ? <Image source={{ uri: song.image }} style={styles.cover} /> : <View style={styles.cover} />}
           <View style={styles.words}>
-            <Text style={styles.body} numberOfLines={1}>{song.title}</Text>
+            <Text style={styles.name} numberOfLines={1}>{song.title}</Text>
             <Text style={styles.soft} numberOfLines={1}>{song.artist}</Text>
           </View>
         </View>
@@ -125,11 +126,11 @@ const makeStyles = (colors: Colors) =>
     under: { marginTop: 4 },
     link: { height: 44, marginTop: 12, paddingHorizontal: 16, borderRadius: 22, backgroundColor: colors.card, justifyContent: 'center' },
     linkText: { color: colors.herText, fontSize: 14 },
-    label: { color: colors.soft, fontSize: 14, marginTop: 24, marginBottom: 4 },
+    label: { color: colors.soft, fontSize: 14, marginTop: 32, marginBottom: 8 },
     song: { height: 60, flexDirection: 'row', alignItems: 'center', gap: 12 },
-    cover: { width: 48, height: 48, borderRadius: 4, backgroundColor: colors.card },
+    cover: { width: 48, height: 48, borderRadius: RADIUS.small, backgroundColor: colors.card },
     more: { minHeight: 44, justifyContent: 'center' },
-    strong: { color: colors.text, fontSize: 15, fontWeight: '600' },
+    strong: { color: colors.text, fontSize: 16, fontWeight: '600' },
     body: { color: colors.text, fontSize: 15 },
     soft: { color: colors.soft, fontSize: 14 },
   });

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AccessibilityInfo, Animated, Easing, StyleSheet, Text, View } from 'react-native';
 import type { dark } from './colors';
 import { Springy } from './Motion';
+import { CONTROL, RADIUS } from './sizes';
 
 const BEAT_MS = 2400;
 
@@ -80,18 +81,18 @@ export function LiveBar({ name, tint, colors, onJoin }: Props) {
 }
 
 const styles = StyleSheet.create({
-  ring: { borderWidth: 2, borderRadius: 16 },
-  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, padding: 20, paddingBottom: 40, borderTopWidth: 1, borderTopLeftRadius: 24, borderTopRightRadius: 24, gap: 12 },
+  ring: { borderWidth: 2, borderRadius: RADIUS.large },
+  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, padding: 20, paddingBottom: 40, borderTopWidth: 1, borderTopLeftRadius: RADIUS.sheet, borderTopRightRadius: RADIUS.sheet, gap: 12 },
   who: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 4 },
   face: { width: 48, height: 48, borderRadius: 24, borderWidth: 3, alignItems: 'center', justifyContent: 'center' },
   words: { flex: 1 },
   strong: { fontSize: 17, fontWeight: '600' },
-  soft: { fontSize: 15 },
-  button: { height: 56, borderRadius: 16, flexDirection: 'row', gap: 10, alignItems: 'center', justifyContent: 'center' },
+  soft: { fontSize: 14 },
+  button: { height: CONTROL.main, borderRadius: RADIUS.large, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' },
   dot: { width: 10, height: 10, borderRadius: 5 },
-  notNow: { height: 44, alignItems: 'center', justifyContent: 'center' },
+  notNow: { height: CONTROL.quiet, alignItems: 'center', justifyContent: 'center' },
   barPlace: { position: 'absolute', left: 20, right: 20, bottom: 40 },
-  bar: { height: 56, borderRadius: 16, borderWidth: 1, paddingLeft: 16, paddingRight: 8, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  bar: { height: CONTROL.main, borderRadius: RADIUS.large, borderWidth: 1, paddingLeft: 16, paddingRight: 8, flexDirection: 'row', alignItems: 'center', gap: 8 },
   barText: { fontSize: 15, fontWeight: '600' },
-  join: { height: 40, borderRadius: 12, paddingHorizontal: 20, alignItems: 'center', justifyContent: 'center' },
+  join: { height: 44, borderRadius: RADIUS.medium, paddingHorizontal: 20, alignItems: 'center', justifyContent: 'center' },
 });

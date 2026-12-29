@@ -8,6 +8,8 @@ import { CircleQueue, clock, type QueueSong } from './CircleQueue';
 import { TimeBar } from './TimeBar';
 import { SongSwap } from './Changing';
 import { Springy } from './Motion';
+import { INK } from './colors';
+import { CONTROL, RADIUS } from './sizes';
 
 export type Song = { id: string; title: string; artist: string; mine: boolean };
 
@@ -36,8 +38,6 @@ type Props = {
   onClose: () => void;
   startView?: 'player' | 'queue';
 };
-
-const INK = '#161513'; // dark words that read well on orange and blue
 
 // no overshoot: the sheets should land, not wobble
 const LAND = { damping: 32, stiffness: 260, overshootClamping: true };
@@ -255,19 +255,19 @@ const styles = StyleSheet.create({
   middle: { flex: 1, justifyContent: 'center', gap: 8 },
   group: { gap: 8 },
   headline: { fontSize: 32, fontWeight: '900', letterSpacing: -0.5 },
-  clip: { flex: 1, borderRadius: 16, overflow: 'hidden' },
+  clip: { flex: 1, borderRadius: RADIUS.large, overflow: 'hidden' },
   fill: { width: '100%', height: '100%' },
-  peek: { position: 'absolute', right: 0, top: -16, width: 136, height: 136, borderRadius: 12, overflow: 'hidden', transform: [{ rotate: '9deg' }] },
-  backing: { position: 'absolute', left: 8, top: 14, borderRadius: 16, transform: [{ rotate: '3deg' }] },
+  peek: { position: 'absolute', right: 0, top: -16, width: 136, height: 136, borderRadius: RADIUS.medium, overflow: 'hidden', transform: [{ rotate: '9deg' }] },
+  backing: { position: 'absolute', left: 8, top: 14, borderRadius: RADIUS.large, transform: [{ rotate: '3deg' }] },
   big: { position: 'absolute', left: 8, top: 8, transform: [{ rotate: '-4deg' }], shadowColor: '#000', shadowOpacity: 0.5, shadowRadius: 24, shadowOffset: { width: 0, height: 16 } },
   title: { fontSize: 30, fontWeight: '800', marginTop: 8 },
   artist: { fontSize: 16 },
   controls: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 32, marginTop: 8 },
   skip: { width: 56, height: 56, alignItems: 'center', justifyContent: 'center' },
   pause: { width: 80, height: 80, borderRadius: 40, alignItems: 'center', justifyContent: 'center' },
-  upNext: { height: 56, borderRadius: 16, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  upNext: { height: CONTROL.main, borderRadius: RADIUS.large, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 12 },
   mini: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingBottom: 12 },
   track: { height: 3, overflow: 'hidden' },
   played: { height: 3 },
-  miniArt: { width: 56, height: 56, borderRadius: 8, overflow: 'hidden' },
+  miniArt: { width: 56, height: 56, borderRadius: RADIUS.small, overflow: 'hidden' },
 });

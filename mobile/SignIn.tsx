@@ -6,6 +6,7 @@ import { KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInpu
 import { dark, light } from './colors';
 import { Springy } from './Motion';
 import { Ripple } from './Ripple';
+import { CONTROL, RADIUS } from './sizes';
 
 const UNREACHABLE = "Couldn't reach sosu. Try again";
 
@@ -88,10 +89,10 @@ const makeStyles = (colors: typeof dark) =>
     title: { color: colors.text, fontSize: 48, fontWeight: '600', letterSpacing: -1 },
     line: { color: colors.soft, fontSize: 13, letterSpacing: 0.3, marginTop: -8 },
     form: { gap: 12 },
-    input: { height: 52, borderRadius: 12, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.panel, color: colors.text, paddingHorizontal: 16, fontSize: 16 },
+    input: { height: CONTROL.main, borderRadius: RADIUS.medium, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.panel, color: colors.text, paddingHorizontal: 16, fontSize: 16 },
     roomForEye: { paddingRight: 56 },
-    eye: { position: 'absolute', right: 4, top: 4, width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-    button: { height: 52, marginTop: 12, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.aux },
-    buttonText: { color: colors.onAux, fontSize: 16, fontWeight: '600' },
+    eye: { position: 'absolute', right: 4, top: 6, width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+    button: { height: CONTROL.main, marginTop: 12, borderRadius: RADIUS.large, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.aux },
+    buttonText: { color: colors.onAux, fontSize: 17, fontWeight: '600' },
     problem: { color: colors.text, fontSize: 14, minHeight: 20, textAlign: 'center' },
   });

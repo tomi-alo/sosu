@@ -4,6 +4,7 @@ import { AccessibilityInfo, Animated, Easing, Image, StyleSheet, Text, View } fr
 import type { dark } from './colors';
 import { Breathing } from './JoinSession';
 import { Springy } from './Motion';
+import { CONTROL, RADIUS } from './sizes';
 
 const SWAY_MS = 1600; // one way
 
@@ -65,15 +66,15 @@ export function MakeMix({ people, colors, onPress }: { people: Person[]; colors:
 }
 
 const styles = StyleSheet.create({
-  card: { marginTop: 24, width: '100%', aspectRatio: 4 / 3, borderRadius: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
+  card: { marginTop: 24, width: '100%', aspectRatio: 4 / 3, borderRadius: RADIUS.large, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
   face: { width: 96, height: 96, borderRadius: 48, borderWidth: 3, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   overlap: { marginLeft: -18 },
   photo: { width: '100%', height: '100%' },
-  letter: { fontSize: 34, fontWeight: '600' },
+  letter: { fontSize: 32, fontWeight: '600' },
   title: { marginTop: 16, fontSize: 24, fontWeight: '600' },
-  line: { marginTop: 6, fontSize: 14 },
+  line: { marginTop: 8, fontSize: 14 },
   buttonPlace: { position: 'absolute', left: 20, right: 20, bottom: 40 },
-  button: { height: 56, borderRadius: 16, flexDirection: 'row', gap: 10, alignItems: 'center', justifyContent: 'center' },
+  button: { height: CONTROL.main, borderRadius: RADIUS.large, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' },
   buttonWords: { fontSize: 17, fontWeight: '600' },
   dot: { width: 10, height: 10, borderRadius: 5 },
 });

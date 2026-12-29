@@ -12,6 +12,12 @@ export const dark = {
   meText: '#f5943a',
   herText: '#8ad4f5',
 };
+// the same in light and dark
+export const RED = '#b3372f';
+export const RED_ON_DARK = '#ff8a80'; // the plain red is too dim to read on the dark card
+export const INK = '#161513'; // dark words that read well on orange and blue
+export const VEIL = '#00000099'; // the dimming behind anything that pops up
+
 export const light = {
   background: '#f7f4ee',
   card: '#ede7dc',

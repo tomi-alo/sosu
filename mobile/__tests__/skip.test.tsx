@@ -1,6 +1,6 @@
 // What the bottom player shows between your swipe and hearing which song it is now.
 import { act, fireEvent, screen } from '@testing-library/react-native';
-import { Alert, Animated } from 'react-native';
+import { Animated } from 'react-native';
 import { State } from 'react-native-gesture-handler';
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 import type { ApplePlayer, Wanted } from '../modules/apple-player';
@@ -44,7 +44,6 @@ test('an older tap that fails does not stop us waiting for the skip that came af
     await new Promise((done) => setTimeout(done, 500));
     throw new ServerError('x', 'No.');
   });
-  jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   await swipe(150);
   await swipe(-150);
   for (let i = 0; i < 4; i++) await wait(600); // one step at a time, so the screen redraws in between
@@ -52,7 +51,6 @@ test('an older tap that fails does not stop us waiting for the skip that came af
 });
 
 test('on her own phone, a next that fails puts the song back and lets her try again', async () => {
-  jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   let entries: Wanted[] = [];
   const player: ApplePlayer = {
     authorize: async () => true,

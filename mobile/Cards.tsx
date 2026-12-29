@@ -1,0 +1,404 @@
+// sosu's own popups: questions, lists, names and notices, in place of the iPhone's grey ones.
+// Ask from anywhere; a <CardHost> draws it. The state lives here and not in App, so a card does not redraw the app.
+import { memo, useEffect, useId, useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { AccessibilityInfo, Image, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
+import { dark } from './colors';
+import { Springy } from './Motion';
+import type { ServerError } from './server';
+import { useReduceMotion } from './useReduceMotion';
+import { CODE } from './words';
+
+export type AskRequest = { title: string; message?: string; yes: string; no?: string; destructive?: boolean };
+export type PickOption = { label: string; detail?: string; image?: string; checked?: boolean; destructive?: boolean; primary?: boolean };
+export type PickRequest = { title: string; song?: { title: string; artist: string; image?: string }; options: PickOption[] };
+export type NameRequest = { title: string; initial?: string; yes: string; max?: number };
+export type NoticeOptions = { under?: string; bad?: boolean; sticky?: boolean };
+
+type Card = { id: number; answer: (value: any) => void; none: false | null; shown: boolean; text: string } & (
+  | { kind: 'ask'; request: AskRequest }
+  | { kind: 'pick'; request: PickRequest }
+  | { kind: 'name'; request: NameRequest }
+);
+type Notice = NoticeOptions & { id: number; words: string; shown: boolean };
+
+const RED = '#b3372f';
+const RED_WORDS_ON_DARK = '#ff8a80'; // the plain red is too dim to read on the dark card
+const NOTICE_MS = 2200;
+const LONG_NOTICE_MS = 3500; // bad news, or two lines to read
+const LAND = { damping: 20, stiffness: 240, mass: 0.9 };
+const LEAVE = { duration: 180 };
+
+let state: { card: Card | null; notices: Notice[]; hosts: string[] } = { card: null, notices: [], hosts: [] };
+const listeners = new Set<() => void>();
+let count = 0;
+let timer: ReturnType<typeof setTimeout> | undefined;
+
+function set(change: Partial<typeof state>) {
+  state = { ...state, ...change };
+  listeners.forEach((tell) => tell());
+}
+const subscribe = (tell: () => void) => {
+  listeners.add(tell);
+  return () => void listeners.delete(tell);
+};
+const snapshot = () => state;
+
+type Wanted = { kind: 'ask'; request: AskRequest } | { kind: 'pick'; request: PickRequest } | { kind: 'name'; request: NameRequest };
+
+function open<T>(wanted: Wanted, none: false | null, text = ''): Promise<T> {
+  // refused, not queued: a question that turns up later may be about something that has changed
+  if (state.card) return Promise.resolve(none as T);
+  return new Promise<T>((answer) => set({ card: { ...wanted, id: ++count, answer, none, shown: false, text } }));
+}
+
+// a second tap, or a tap on a card that is leaving, finds another card (or none) and does nothing
+function settle(card: Card, value: unknown) {
+  if (state.card !== card) return;
+  if (card.kind === 'name') Keyboard.dismiss();
+  set({ card: null });
+  card.answer(value);
+}
+
+export const ask = (request: AskRequest) => open<boolean>({ kind: 'ask', request }, false);
+export const pick = (request: PickRequest) => open<number | null>({ kind: 'pick', request }, null);
+export const askName = (request: NameRequest) => open<string | null>({ kind: 'name', request }, null, request.initial);
+
+export function dismissCard() {
+  if (state.card) settle(state.card, state.card.none);
+}
+
+export const cardOpen = () => !!state.card;
+
+// for the sheets that are not cards: the two are never on screen together. It listens here, so the app is not redrawn
+export function UnlessCard({ children }: { children: ReactNode }) {
+  return useSyncExternalStore(subscribe, cardOpen) ? null : children;
+}
+
+function startNotice() {
+  clearTimeout(timer);
+  const next = state.notices[0];
+  if (!next) return;
+  AccessibilityInfo.announceForAccessibility(next.under ? `${next.words}. ${next.under}` : next.words);
+  if (!next.sticky) timer = setTimeout(() => endNotice(next.id), next.bad || next.under ? LONG_NOTICE_MS : NOTICE_MS);
+}
+
+function endNotice(id: number) {
+  if (state.notices[0]?.id !== id) return;
+  set({ notices: state.notices.slice(1) });
+  startNotice();
+}
+
+export function notice(words: string, options: NoticeOptions = {}) {
+  // a failure that repeats is said once, not stacked up to be tapped away one by one
+  if (state.notices.some((other) => other.words === words && other.under === options.under)) return;
+  set({ notices: [...state.notices, { ...options, words, id: ++count, shown: false }] });
+  if (state.notices.length === 1) startNotice();
+}
+
+// Most errors say what to do, so they wait to be read. No signal mends by itself
+export function problem(error: unknown) {
+  notice((error as Error).message, { bad: true, sticky: (error as ServerError).code !== CODE.offline });
+}
+
+function join(host: string) {
+  set({ hosts: [...state.hosts, host] });
+  return () => {
+    set({ hosts: state.hosts.filter((other) => other !== host) });
+    if (state.hosts.length) return;
+    // nowhere left to draw, and nobody must be left waiting for an answer
+    dismissCard();
+    clearTimeout(timer);
+    set({ notices: [] });
+  };
+}
+
+// Put one at the root and one at the end of every Modal, which is its own window. Only the newest draws.
+export const CardHost = memo(function CardHost({ colors }: { colors: typeof dark }) {
+  const host = useId();
+  const { card, notices, hosts } = useSyncExternalStore(subscribe, snapshot);
+  const still = useReduceMotion(); // asked here so the answer is in before the first card
+  useLayoutEffect(() => join(host), [host]);
+  if (hosts[hosts.length - 1] !== host) return null;
+  return (
+    <>
+      <CardLayer card={card} colors={colors} still={still} />
+      <NoticeLayer notice={notices[0] ?? null} colors={colors} still={still} />
+    </>
+  );
+});
+
+// holds on to the last one so it can be seen leaving
+function useLeaving<T>(now: T | null) {
+  const [kept, setKept] = useState(now);
+  if (now && now !== kept) setKept(now);
+  return { shown: now ?? kept, leaving: !now, gone: () => setKept(null) };
+}
+
+function CardLayer({ card, colors, still }: { card: Card | null; colors: typeof dark; still: boolean }) {
+  const { shown, leaving, gone } = useLeaving(card);
+  if (!shown) return null;
+  return (
+    <View
+      testID="card"
+      style={StyleSheet.absoluteFill}
+      pointerEvents={leaving ? 'none' : 'auto'}
+      accessibilityViewIsModal={!leaving}
+      accessibilityElementsHidden={leaving}
+      importantForAccessibility={leaving ? 'no-hide-descendants' : 'auto'}
+      onAccessibilityEscape={dismissCard}>
+      <Veil leaving={leaving} carried={shown.shown} />
+      <Sheet key={shown.id} card={shown} colors={colors} still={still} leaving={leaving} onGone={gone} />
+    </View>
+  );
+}
+
+// stays put when one card follows another, so the dimming does not blink
+function Veil({ leaving, carried }: { leaving: boolean; carried: boolean }) {
+  const amount = useSharedValue(carried ? 1 : 0);
+  useEffect(() => {
+    amount.value = withTiming(leaving ? 0 : 1, leaving ? LEAVE : { duration: 250 });
+  }, [leaving]);
+  const faded = useAnimatedStyle(() => ({ opacity: amount.value }));
+  return (
+    <Animated.View style={[StyleSheet.absoluteFill, styles.veil, faded]}>
+      <Pressable style={StyleSheet.absoluteFill} onPress={dismissCard} accessibilityRole="button" accessibilityLabel="Close card" />
+    </Animated.View>
+  );
+}
+
+// 0 is away, 1 is in place. One that has been seen already, carried over from another host, does not come in again.
+function useArrival(item: { shown: boolean }, leaving: boolean, still: boolean, onGone: () => void) {
+  const amount = useSharedValue(item.shown ? 1 : 0);
+  useEffect(() => {
+    if (leaving) {
+      amount.value = withTiming(0, LEAVE, (finished) => {
+        'worklet';
+        if (finished) scheduleOnRN(onGone);
+      });
+      return;
+    }
+    item.shown = true;
+    amount.value = still ? withTiming(1, { duration: 200 }) : withSpring(1, LAND);
+  }, [leaving, still]);
+  return amount;
+}
+
+// how far the keyboard pushes a card up: it rests 24 from the bottom, and 12 above the keys
+function useKeyboardLift(wanted: boolean) {
+  const lift = useSharedValue(0);
+  useEffect(() => {
+    if (!wanted) return Keyboard.dismiss(); // the card sits where the keyboard would be
+    const to = (height: number, duration = 250) => (lift.value = withTiming(Math.max(0, height - 12), { duration }));
+    const up = Keyboard.metrics?.()?.height;
+    if (up) to(up);
+    const early = Platform.OS === 'ios' ? 'Will' : 'Did'; // only the iPhone says beforehand
+    const shows = Keyboard.addListener(`keyboard${early}Show`, (event) => to(event.endCoordinates.height, event.duration));
+    const hides = Keyboard.addListener(`keyboard${early}Hide`, (event) => to(0, event?.duration));
+    return () => {
+      shows.remove();
+      hides.remove();
+    };
+  }, []);
+  return lift;
+}
+
+type SheetProps = { card: Card; colors: typeof dark; still: boolean; leaving: boolean; onGone: () => void };
+
+function Sheet({ card, colors, still, leaving, onGone }: SheetProps) {
+  const { height } = useWindowDimensions();
+  const amount = useArrival(card, leaving, still, onGone);
+  const lift = useKeyboardLift(card.kind === 'name');
+  const placed = useAnimatedStyle(() => ({
+    opacity: still ? amount.value : 1,
+    transform: [{ translateY: (still ? 0 : (1 - amount.value) * height) - lift.value }],
+  }));
+  return (
+    <Animated.View testID="card-place" style={[styles.place, placed]}>
+      <View testID="card-sheet" style={[styles.sheet, { backgroundColor: colors.card }]}>
+        {card.kind === 'ask' && <Question card={card} request={card.request} colors={colors} />}
+        {card.kind === 'pick' && <List card={card} request={card.request} colors={colors} />}
+        {card.kind === 'name' && <Name card={card} request={card.request} colors={colors} />}
+      </View>
+    </Animated.View>
+  );
+}
+
+type ButtonProps = { label: string; kind: 'main' | 'danger' | 'other' | 'red' | 'plain' | 'quiet'; colors: typeof dark; disabled?: boolean; onPress: () => void };
+
+function Button({ label, kind, colors, disabled, onPress }: ButtonProps) {
+  const tall = kind === 'main' || kind === 'danger';
+  const fill = kind === 'main' ? colors.aux : kind === 'danger' ? RED : kind === 'other' ? colors.line : 'transparent';
+  const ink = kind === 'main' ? colors.onAux : kind === 'danger' ? '#ffffff' : kind === 'red' ? (colors.background === dark.background ? RED_WORDS_ON_DARK : RED) : kind === 'quiet' ? colors.soft : colors.text;
+  return (
+    <Springy
+      style={[styles.button, tall && styles.tall, { backgroundColor: fill }, disabled && styles.off]}
+      disabled={disabled}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={{ disabled: !!disabled }}>
+      <Text style={[tall ? styles.strong : styles.words, { color: ink }]}>{label}</Text>
+    </Springy>
+  );
+}
+
+const Title = ({ words, colors }: { words: string; colors: typeof dark }) => (
+  <Text style={[styles.title, { color: colors.text }]} accessibilityRole="header">
+    {words}
+  </Text>
+);
+
+const Art = ({ uri, colors }: { uri?: string; colors: typeof dark }) => (
+  <View style={[styles.art, { backgroundColor: colors.line }]}>{uri && <Image source={{ uri }} style={styles.fill} />}</View>
+);
+
+function Question({ card, request, colors }: { card: Card; request: AskRequest; colors: typeof dark }) {
+  return (
+    <>
+      <Title words={request.title} colors={colors} />
+      {!!request.message && <Text style={[styles.soft, { color: colors.soft }]}>{request.message}</Text>}
+      <Button label={request.yes} kind={request.destructive ? 'danger' : 'main'} colors={colors} onPress={() => settle(card, true)} />
+      <Button label={request.no ?? 'Cancel'} kind="plain" colors={colors} onPress={() => settle(card, false)} />
+    </>
+  );
+}
+
+// an option with a picture, a second line or a tick is a row in a list; the rest are buttons
+const isRow = (option: PickOption) => !option.primary && !option.destructive && (!!option.image || !!option.detail || option.checked !== undefined);
+
+function List({ card, request, colors }: { card: Card; request: PickRequest; colors: typeof dark }) {
+  const { height } = useWindowDimensions();
+  const { title, song, options } = request;
+  const rows = options.some(isRow);
+  return (
+    <>
+      {song && (
+        <View style={styles.song}>
+          <Art uri={song.image} colors={colors} />
+          <View style={styles.flex}>
+            <Title words={song.title} colors={colors} />
+            <Text style={[styles.soft, styles.under, { color: colors.soft }]}>{song.artist}</Text>
+          </View>
+        </View>
+      )}
+      {title !== song?.title && <Title words={title} colors={colors} />}
+      <ScrollView style={[styles.scroll, { maxHeight: height * 0.55 }]} contentContainerStyle={styles.options} alwaysBounceVertical={false}>
+        {options.map((option, i) =>
+          isRow(option) ? (
+            <Springy
+              key={i}
+              style={[styles.row, option.checked && { backgroundColor: colors.line }]}
+              onPress={() => settle(card, i)}
+              accessibilityRole="button"
+              accessibilityLabel={option.detail ? `${option.label}, ${option.detail}` : option.label}
+              accessibilityState={{ selected: !!option.checked }}>
+              <Art uri={option.image} colors={colors} />
+              <View style={styles.flex}>
+                <Text style={[styles.words, { color: colors.text }]} numberOfLines={1}>{option.label}</Text>
+                {!!option.detail && <Text style={[styles.soft, { color: colors.soft }]} numberOfLines={1}>{option.detail}</Text>}
+              </View>
+              {option.checked && <Text style={[styles.tick, { color: colors.text }]}>✓</Text>}
+            </Springy>
+          ) : (
+            <View key={i} style={i > 0 && styles.gap}>
+              <Button label={option.label} kind={option.primary ? 'main' : option.destructive ? 'red' : 'other'} colors={colors} onPress={() => settle(card, i)} />
+            </View>
+          ),
+        )}
+      </ScrollView>
+      {/* a list closes by tapping outside it; a menu says so */}
+      {!rows && <Button label="Cancel" kind="quiet" colors={colors} onPress={() => settle(card, null)} />}
+    </>
+  );
+}
+
+function Name({ card, request, colors }: { card: Card; request: NameRequest; colors: typeof dark }) {
+  const [text, setText] = useState(card.text);
+  const name = text.trim();
+  const save = () => name && settle(card, name);
+  return (
+    <>
+      <Title words={request.title} colors={colors} />
+      <TextInput
+        style={[styles.field, { color: colors.text, backgroundColor: colors.background, borderColor: colors.line }]}
+        value={text}
+        onChangeText={(next) => {
+          card.text = next; // so the words move with the card to another host
+          setText(next);
+        }}
+        onSubmitEditing={save}
+        submitBehavior="submit"
+        returnKeyType="done"
+        selectionColor={colors.me}
+        keyboardAppearance={colors.background === dark.background ? 'dark' : 'light'}
+        accessibilityLabel={request.title}
+        maxLength={request.max}
+        autoFocus
+      />
+      <Button label={request.yes} kind="main" colors={colors} disabled={!name} onPress={save} />
+      <Button label="Cancel" kind="plain" colors={colors} onPress={() => settle(card, null)} />
+    </>
+  );
+}
+
+function NoticeLayer({ notice, colors, still }: { notice: Notice | null; colors: typeof dark; still: boolean }) {
+  const { shown, leaving, gone } = useLeaving(notice);
+  if (!shown) return null;
+  return <Drop key={shown.id} notice={shown} colors={colors} still={still} leaving={leaving} onGone={gone} />;
+}
+
+function Drop({ notice, colors, still, leaving, onGone }: { notice: Notice; colors: typeof dark; still: boolean; leaving: boolean; onGone: () => void }) {
+  const amount = useArrival(notice, leaving, still, onGone);
+  const placed = useAnimatedStyle(() => ({
+    opacity: amount.value,
+    transform: [{ translateY: still ? 0 : (1 - amount.value) * -140 }],
+  }));
+  return (
+    <Animated.View style={[styles.drop, placed]} pointerEvents={leaving ? 'none' : 'auto'}>
+      <Pressable
+        style={[styles.notice, { backgroundColor: colors.card, borderColor: colors.line }]}
+        onPress={() => endNotice(notice.id)}
+        accessibilityRole="alert"
+        accessibilityHint="Tap to dismiss"
+        accessibilityLiveRegion="polite">
+        <View style={[styles.badge, { backgroundColor: notice.bad ? RED : colors.aux }]}>
+          <Text style={[styles.strong, { color: notice.bad ? '#ffffff' : colors.onAux }]}>{notice.bad ? '!' : '✓'}</Text>
+        </View>
+        <View style={styles.flex}>
+          <Text style={[styles.words, styles.bold, { color: colors.text }]}>{notice.words}</Text>
+          {!!notice.under && <Text style={[styles.soft, { color: colors.soft }]}>{notice.under}</Text>}
+        </View>
+      </Pressable>
+    </Animated.View>
+  );
+}
+
+// only shapes and sizes here; every colour that follows the theme is given where it is drawn
+const styles = StyleSheet.create({
+  veil: { backgroundColor: '#00000099' },
+  place: { position: 'absolute', left: 12, right: 12, bottom: 24 },
+  sheet: { padding: 24, borderRadius: 24, gap: 12 },
+  title: { fontSize: 20, fontWeight: '600' },
+  words: { fontSize: 16 },
+  strong: { fontSize: 17, fontWeight: '600' },
+  bold: { fontWeight: '600' },
+  soft: { fontSize: 14 },
+  under: { marginTop: 4 },
+  button: { height: 48, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  tall: { height: 56 },
+  off: { opacity: 0.4 },
+  field: { height: 56, borderRadius: 16, borderWidth: 1, paddingHorizontal: 16, fontSize: 17 },
+  song: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  flex: { flex: 1 },
+  fill: { width: '100%', height: '100%' },
+  art: { width: 48, height: 48, borderRadius: 6, overflow: 'hidden' },
+  scroll: { flexGrow: 0, marginHorizontal: -12 }, // room for the ticked row to reach past the words
+  options: { paddingHorizontal: 12 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, height: 64, paddingHorizontal: 12, borderRadius: 16 },
+  gap: { marginTop: 12 },
+  tick: { fontSize: 18 },
+  drop: { position: 'absolute', left: 12, right: 12, top: 54 },
+  notice: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, paddingHorizontal: 16, borderRadius: 20, borderWidth: 1, shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 12, shadowOffset: { width: 0, height: 10 } },
+  badge: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+});

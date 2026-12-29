@@ -6,13 +6,14 @@ import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { Appear, Loading, NowPlaying, Pop, Springy, Still } from './Motion';
-import { SwipeToQueue } from './SwipeToQueue';
+import { Appear, Loading, Pop, Springy, Still } from './Motion';
+import { SongRow } from './SongRow';
+import { ask, askName, CardHost, cardOpen, dismissCard, notice, pick, UnlessCard } from './Cards';
 import { ShuffleButton } from './ShuffleButton';
 import { Sidebar, type Mode } from './Sidebar';
 import { useEffect, useRef, useState } from 'react';
-import { ActionSheetIOS, Alert, Animated, AppState, Easing, Image, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View } from 'react-native';
-import { clock, type QueueSong } from './CircleQueue';
+import { Animated, AppState, Easing, Image, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View } from 'react-native';
+import type { QueueSong } from './CircleQueue';
 import { Search } from './Search';
 import { FindPage } from './FindPage';
 import type { AppleLibrary, ApplePlayer } from './modules/apple-player';
@@ -30,6 +31,7 @@ import { Player, type Song } from './Player';
 import { SERVICE, SERVICE_NAME } from './words';
 
 const COVER_LOOKUPS = 30; // Apple's free search allows only so many a minute
+const MOST_REMOVED = 500; // what one call to the server takes
 
 type Props = { server: Server; player?: ApplePlayer | null; library?: AppleLibrary | null; onSignOut?: () => void };
 type Question = 'start' | 'end' | 'take' | 'join';
@@ -86,6 +88,16 @@ export default function App({ server, player = null, library = null, onSignOut }
   const orange = (id: string | null) => id === mix.home?.spotifyId;
 
   const songs = mix.songs ?? [];
+  const [selection, setSelection] = useState<ReadonlySet<string> | null>(null); // null = not picking
+  const selecting = selection !== null;
+  const chosen = selection ? songs.filter((song) => selection.has(song.id)).map((song) => song.id) : [];
+  useEffect(() => {
+    if (!mix.songs) return;
+    setSelection((now) => {
+      const left = now && mix.songs!.filter((song) => now.has(song.id)).map((song) => song.id);
+      return !left || left.length === now!.size ? now : new Set(left);
+    });
+  }, [mix.songs]);
   const [filter, setFilter] = useState('');
   const [finding, setFinding] = useState(false);
   const opened = useRef(new Animated.Value(0)).current;
@@ -194,6 +206,7 @@ export default function App({ server, player = null, library = null, onSignOut }
   useEffect(() => {
     setSearching(false);
     setEditing(null);
+    setSelection(null);
     if (question === 'start') setAsking(false);
   }, [mix.mixId]);
   // the other phone took over while you were being asked: ending it would stop their music
@@ -275,7 +288,7 @@ export default function App({ server, player = null, library = null, onSignOut }
   // the Apple Music phone needs the native player, which only a newer build has
   function canPlayHere() {
     if (isTomi || player) return true;
-    Alert.alert('Update sosu in TestFlight to play on your phone.');
+    notice('Update sosu in TestFlight to play on your phone.', { bad: true, sticky: true });
     return false;
   }
 
@@ -336,24 +349,52 @@ export default function App({ server, player = null, library = null, onSignOut }
     else if (!mix.drive) mix.start(asked.current); // someone may have started while you were deciding
   }
 
-  function confirmDelete(mixId: string, name: string) {
-    Alert.alert('Are you sure?', `${name} and its songs will be gone from both phones.`, [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: () => void mix.deleteMix(mixId) },
-    ]);
+  // what the open card is about. If that goes, the card goes with it
+  const subject = useRef<{ mixId?: string; songs?: string[] } | null>(null);
+  function cardAbout<T>(about: { mixId?: string; songs?: string[] }, open: () => Promise<T>) {
+    if (cardOpen()) return open(); // refused: the card already there keeps its own
+    const thing = about.songs ? { ...about, mixId: mix.mixId } : about; // a song is on the Mix it was picked from
+    subject.current = thing;
+    return open().finally(() => subject.current === thing && (subject.current = null));
+  }
+  useEffect(() => {
+    const thing = subject.current;
+    if (!thing) return;
+    const mixGone = !!thing.mixId && !mix.mixes.some((m) => m.id === thing.mixId);
+    // another Mix on screen, or the song is off this one
+    const songGone = !!thing.songs && !!mix.songs && thing.songs.some((id) => !mix.songs!.some((song) => song.id === id));
+    if (mixGone || songGone) dismissCard();
+  }, [mix.songs, mix.mixes]);
+
+  async function confirmDelete(mixId: string, name: string) {
+    const request = { title: `Delete ${name}?`, message: `${name} and its songs will be gone from both phones.`, yes: 'Delete', no: 'Keep it', destructive: true };
+    if (await cardAbout({ mixId }, () => ask(request))) mix.deleteMix(mixId);
+  }
+
+  // a name that could not be saved is asked for again, with what you typed still there
+  async function nameMix(then?: (id: string, name: string) => void) {
+    let typed = '';
+    for (;;) {
+      const name = await askName({ title: 'Name your Mix', initial: typed, yes: 'Create' });
+      if (!name || (await mix.createMix(name, then && ((id) => then(id, name))))) return;
+      if (askingNow.current) return; // never over a question you have since opened
+      typed = name;
+    }
   }
 
   // one list of Mixes, used to open one or to copy a song into one
-  function chooseMix(title: string, skip: string | undefined, chosen: (id: string, name: string) => void, deletable?: { id: string; name: string }) {
+  async function chooseMix(title: string, skip: string | undefined, chosen: (id: string, name: string) => void, deletable?: { id: string; name: string }, song?: MixSong) {
     const others = mix.mixes.filter((m) => m.id !== skip);
-    const options = [...others.map((m) => m.name), 'New Mix…', ...(deletable ? ['Delete this Mix'] : []), 'Cancel'];
-    ActionSheetIOS.showActionSheetWithOptions({ title, options, cancelButtonIndex: options.length - 1, destructiveButtonIndex: deletable ? options.length - 2 : undefined }, (i) => {
-      if (i < others.length) return chosen(others[i].id, others[i].name);
-      if (deletable && i === options.length - 2) return confirmDelete(deletable.id, deletable.name);
-      if (i === others.length) {
-        Alert.prompt('Name your Mix', undefined, (name) => name?.trim() && mix.createMix(name.trim(), (id) => chosen(id, name.trim())));
-      }
-    });
+    const options = [
+      ...others.map((m) => ({ label: m.name, checked: m.id === mix.mixId })),
+      { label: '+ New Mix', primary: true },
+      ...(deletable ? [{ label: 'Delete this Mix', destructive: true }] : []),
+    ];
+    const i = await cardAbout(song ? { songs: [song.id] } : { mixId: deletable?.id }, () => pick({ title, options }));
+    if (i === null) return;
+    if (i < others.length) return chosen(others[i].id, others[i].name);
+    if (i === others.length) return nameMix(chosen);
+    if (deletable) confirmDelete(deletable.id, deletable.name);
   }
 
   const veil = useRef(new Animated.Value(0)).current;
@@ -373,8 +414,9 @@ export default function App({ server, player = null, library = null, onSignOut }
     if (next === 'Auto') AsyncStorage.removeItem('theme');
     else AsyncStorage.setItem('theme', next);
   }
-  function askName(who: 'myName' | 'herName') {
-    Alert.prompt('Name', undefined, (name) => name?.trim() && rename(who, name.trim().slice(0, 16)), 'plain-text', who === 'myName' ? myName : herName);
+  async function askForName(who: 'myName' | 'herName') {
+    const name = await askName({ title: who === 'myName' ? 'Your name' : `${herName}'s name`, initial: who === 'myName' ? myName : herName, yes: 'Save', max: 16 });
+    if (name) rename(who, name.slice(0, 16));
   }
 
   const [note, setNote] = useState('');
@@ -409,7 +451,7 @@ export default function App({ server, player = null, library = null, onSignOut }
   }, [mix.drive?.sessionId]);
 
   function addToQueue(song: MixSong) {
-    if (!mix.drive) return Alert.alert('Nobody is on aux yet.');
+    if (!mix.drive) return notice('Nobody is on aux yet.', { bad: true });
     if (!join.joined) return askToJoin({ queue: song });
     sendToQueue(song);
   }
@@ -421,21 +463,43 @@ export default function App({ server, player = null, library = null, onSignOut }
     say('Added to the queue');
   }
 
-  function songMenu(song: MixSong) {
+  const removeRequest = (title: string) => ({ title, message: `It leaves ${mixName} for both of you.`, yes: 'Remove', no: 'Keep it', destructive: true });
+
+  async function askRemove(song: MixSong) {
+    if (await cardAbout({ songs: [song.id] }, () => ask(removeRequest(`Remove ${song.title}?`)))) mix.removeSong(song);
+  }
+
+  async function askRemoveChosen() {
+    const ids = chosen;
+    if (!(await cardAbout({ songs: ids }, () => ask(removeRequest(`Remove ${ids.length} ${ids.length === 1 ? 'song' : 'songs'}?`))))) return;
+    setSelection(null);
+    mix.removeSongs(ids);
+  }
+
+  const tooMany = () => notice(`You can remove ${MOST_REMOVED} songs at a time`, { bad: true });
+  function toggle(song: MixSong) {
+    if (!selection) return;
+    const next = new Set(chosen);
+    if (!next.delete(song.id)) {
+      if (next.size >= MOST_REMOVED) return tooMany();
+      next.add(song.id);
+    }
+    setSelection(next);
+  }
+  function selectAll() {
+    if (songs.length > MOST_REMOVED) tooMany();
+    setSelection(new Set(songs.slice(0, MOST_REMOVED).map((song) => song.id)));
+  }
+
+  async function songMenu(song: MixSong) {
     Haptics.impactAsync();
-    ActionSheetIOS.showActionSheetWithOptions(
-      { title: `${song.title} · ${song.artist}`, options: ['Add to queue', 'Add to another Mix', 'Remove from this Mix', 'Cancel'], destructiveButtonIndex: 2, cancelButtonIndex: 3 },
-      (choice) => {
-        if (choice === 2) {
-          return Alert.alert(`Remove ${song.title}?`, 'It leaves this Mix for both of you, and its Spotify copy.', [
-            { text: 'Cancel', style: 'cancel' },
-            { text: 'Remove', style: 'destructive', onPress: () => mix.removeSong(song) },
-          ]);
-        }
-        if (choice === 1) return chooseMix('Add to which Mix?', mix.mixId, (id, name) => mix.addToMix(song, id, name));
-        if (choice === 0) addToQueue(song);
-      },
-    );
+    const options = [{ label: 'Add to queue', primary: true }, { label: 'Add to another Mix' }, { label: `Remove from ${mixName}`, destructive: true }];
+    const choice = await cardAbout({ songs: [song.id] }, () => pick({ title: song.title, song: { title: song.title, artist: song.artist, image: covers[song.trackId] }, options }));
+    // read again: the card may have been open a while
+    const now = latest.current;
+    if (choice === 0) now.addToQueue(song);
+    if (choice === 1) now.chooseMix('Add to which Mix?', mix.mixId, (id, name) => mix.addToMix(song, id, name), undefined, song);
+    if (choice === 2) now.askRemove(song);
   }
 
   function moveInQueue(key: string, order: QueueSong[]) {
@@ -449,10 +513,6 @@ export default function App({ server, player = null, library = null, onSignOut }
     mix.queueChange(mix.queue.filter((row) => row.id !== key), () => server.queueRemove(key));
   }
 
-  function makeMix() {
-    Alert.prompt('Name your Mix', undefined, (name) => name?.trim() && mix.createMix(name.trim()));
-  }
-
   function openMenu(page: 'menu' | 'lists') {
     setMenuPage(page);
     setMenuOpen(true);
@@ -460,7 +520,9 @@ export default function App({ server, player = null, library = null, onSignOut }
 
   const auxLabel = mix.starting ? 'Starting…' : !mix.drive ? "I'm on aux" : mix.drive.hostId === mix.home?.me.id ? "You're on aux" : `${herName} is on aux`;
 
-  const offering = join.unanswered && !mix.noMixes && !searching && !finding && !menuOpen && editText === null && !asking && !playerOpen;
+  const offering = join.unanswered && !mix.noMixes && !searching && !finding && !menuOpen && editText === null && !asking && !playerOpen && !selecting;
+  const askingNow = useRef(asking);
+  askingNow.current = asking;
   const colors = isLight ? light : dark;
   const styles = makeStyles(colors);
   const hostColour = orange(mix.drive?.hostId ?? null) ? colors.me : colors.her;
@@ -469,28 +531,37 @@ export default function App({ server, player = null, library = null, onSignOut }
     { name: blueName, photo: isTomi ? null : myPhoto, ring: colors.her }, // the other photo is not synced yet
   ];
 
+  // the rows are memoised, so they get functions that never change and still reach what is on screen now
+  const latest = useRef({ tapSong, songMenu, addToQueue, askRemove, chooseMix, toggle });
+  latest.current = { tapSong, songMenu, addToQueue, askRemove, chooseMix, toggle };
+  const [rowCalls] = useState(() => ({
+    onPress: (song: MixSong) => latest.current.tapSong(song),
+    onLongPress: (song: MixSong) => void latest.current.songMenu(song), // nothing returned: a card may stay open for ever
+    onQueue: (song: MixSong) => latest.current.addToQueue(song),
+    onRemove: (song: MixSong) => void latest.current.askRemove(song),
+    onToggle: (song: MixSong) => latest.current.toggle(song),
+  }));
+
   // `where` keeps the search page's rows apart from the Mix's own
   function songRow(song: MixSong, where: '' | 'found-') {
     const now = !!here && mix.trackId === song.trackId;
     const warm = orange(song.ownerId);
     return (
-      <SwipeToQueue id={where + song.id} colour={isTomi ? colors.me : colors.her} onQueue={() => addToQueue(song)}>
-        <Still testID={`${where || 'row-'}${song.title}`} style={styles.row} onPress={() => tapSong(song)} onLongPress={() => songMenu(song)}>
-          <View style={styles.art}>
-            {covers[song.trackId] && <Image source={{ uri: covers[song.trackId] }} style={styles.coverImage} />}
-            {now && (
-              <View style={styles.playingVeil}>
-                <NowPlaying paused={!mix.isPlaying} colour={warm ? dark.me : dark.her} />
-              </View>
-            )}
-          </View>
-          <View style={styles.rowWords}>
-            <Text style={[styles.songTitle, now && { color: warm ? colors.meText : colors.herText, fontWeight: '700' }]}>{song.title}</Text>
-            <Text style={styles.soft}>{song.artist}{song.seconds ? ` · ${clock(song.seconds)}` : ''}</Text>
-          </View>
-          <Text accessibilityLabel={`added by ${warm ? orangeName : blueName}`}>{warm ? '🧡' : '🩵'}</Text>
-        </Still>
-      </SwipeToQueue>
+      <SongRow
+        song={song}
+        where={where}
+        colors={colors}
+        cover={covers[song.trackId]}
+        warm={warm}
+        owner={warm ? orangeName : blueName}
+        now={now}
+        paused={now && !mix.isPlaying}
+        queueColour={isTomi ? colors.me : colors.her}
+        selecting={selecting && where === ''}
+        selected={!!selection?.has(song.id)}
+        byHand={song.byHand}
+        {...rowCalls}
+      />
     );
   }
 
@@ -518,7 +589,20 @@ export default function App({ server, player = null, library = null, onSignOut }
     <GestureHandlerRootView style={styles.screen}>
     <View testID="screen" style={styles.screen}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        {}
+        {selecting ? (
+        <View>
+          <View style={styles.header}>
+            <Springy style={styles.pickSide} onPress={() => setSelection(null)} accessibilityRole="button">
+              <Text style={styles.pickCancel}>Cancel</Text>
+            </Springy>
+            <Text style={styles.pickMix} numberOfLines={1}>{mixName}</Text>
+            <Springy style={[styles.pickSide, styles.pickEnd]} onPress={selectAll} accessibilityRole="button">
+              <Text style={styles.pickAll}>All</Text>
+            </Springy>
+          </View>
+          <Text style={styles.pickCount}>{chosen.length} selected</Text>
+        </View>
+        ) : (
         <View style={styles.header}>
           <Text style={[styles.title, styles.headerSide]}>sosu</Text>
           {songs.length > 0 && (
@@ -534,11 +618,14 @@ export default function App({ server, player = null, library = null, onSignOut }
             )}
           </Springy>
         </View>
+        )}
 
         {}
         {mix.noMixes ? (
           <NoMixes people={people} colors={colors} />
         ) : (
+        <>
+        {!selecting && (
         <>
         <View style={styles.coverShadow}>
           <Still testID="cover" style={styles.cover} onPress={pickCover}>
@@ -550,7 +637,7 @@ export default function App({ server, player = null, library = null, onSignOut }
           </Still>
         </View>
         <View style={styles.titleRow}>
-          <Springy style={styles.mixButton} onPress={() => chooseMix('Your Mixes', undefined, (id) => mix.openMix(id), mix.mixId ? { id: mix.mixId, name: mixName } : undefined)} accessibilityLabel="Change Mix">
+          <Springy style={styles.mixButton} onPress={() => void chooseMix('Your Mixes', undefined, (id) => mix.openMix(id), mix.mixId ? { id: mix.mixId, name: mixName } : undefined)} accessibilityLabel="Change Mix">
             <Text testID="mix-name" style={styles.mixName}>{mixName}</Text>
             <Ionicons name="chevron-down" size={16} color={colors.soft} />
           </Springy>
@@ -570,10 +657,17 @@ export default function App({ server, player = null, library = null, onSignOut }
           <Text style={styles.description}>{about || 'Add a description'}</Text>
         </Still>
         <View style={styles.playRow}>
+          <View style={styles.playSide}>
           <Springy style={styles.add} onPress={() => mix.home && setSearching(true)} accessibilityLabel="Add songs">
             <Ionicons name="add" size={20} color={colors.text} />
             <Text style={styles.addText}>Add</Text>
           </Springy>
+          {songs.length > 0 && (
+            <Springy style={styles.add} onPress={() => setSelection(new Set())} accessibilityRole="button">
+              <Text style={styles.addText}>Select</Text>
+            </Springy>
+          )}
+          </View>
           <View style={styles.playSide}>
           <ShuffleButton on={mix.shuffle} colours={[colors.me, colors.her]} off={colors.soft} style={styles.toggle} onPress={() => (mix.drive && !join.joined ? askToJoin({}) : mix.toggleShuffle())} />
           <Springy style={styles.playButton} onPress={playMix} accessibilityLabel={audible ? `Pause ${mixName}` : `Play ${mixName}`}>
@@ -581,6 +675,8 @@ export default function App({ server, player = null, library = null, onSignOut }
           </Springy>
           </View>
         </View>
+        </>
+        )}
 
         {mix.offline && <Text style={styles.soft}>Reconnecting…</Text>}
         {here?.device && <Text style={styles.soft}>Playing on {here.device}</Text>}
@@ -619,7 +715,7 @@ export default function App({ server, player = null, library = null, onSignOut }
       )}
 
       {}
-      {here && (
+      {here && !selecting && (
       <View style={styles.miniPlace}>
       <Pressable style={styles.mini} onPress={() => { setStartView('player'); setPlayerOpen(true); }}>
         <BlurView style={StyleSheet.absoluteFill} intensity={60} tint={isLight ? 'light' : 'dark'} />
@@ -679,25 +775,37 @@ export default function App({ server, player = null, library = null, onSignOut }
           onSeek={mix.seek}
           onClose={() => setPlayerOpen(false)}
         />
+        {playerOpen && !!here && <CardHost colors={colors} />}
       </Modal>
 
       <Modal visible={searching} animationType="slide" transparent onRequestClose={() => setSearching(false)}>
         {mix.mixId && <Search server={server} mixId={mix.mixId} mixName={mixName} queueMixId={here?.mixId ?? mix.mixId} driving={!!here} colors={colors} onClose={() => setSearching(false)} onAdded={mix.reload} />}
+        {searching && <CardHost colors={colors} />}
       </Modal>
 
       {/* floating button that stays put while the list scrolls; does nothing yet */}
-      {!mix.noMixes && !join.live && (
+      {!mix.noMixes && !join.live && !selecting && (
       <Springy style={styles.aux} onPress={tapAux}>
         <BlurView style={StyleSheet.absoluteFill} intensity={40} tint={isLight ? 'dark' : 'light'} />
         {mix.drive && <View style={[styles.auxDot, { backgroundColor: orange(mix.drive.hostId) ? colors.me : colors.her }]} />}
         <Text style={styles.auxText}>{auxLabel}</Text>
       </Springy>
       )}
-      {mix.noMixes && <MakeMix people={people} colors={colors} onPress={makeMix} />}
-      {!mix.noMixes && join.live && !offering && <LiveBar key={mix.drive!.sessionId} name={herName} tint={hostColour} colors={colors} onJoin={join.join} />}
+      {mix.noMixes && <MakeMix people={people} colors={colors} onPress={() => void nameMix()} />}
+      {chosen.length > 0 && (
+        <View pointerEvents="box-none" style={styles.removePlace}>
+          <Springy style={styles.removeChosen} onPress={() => void askRemoveChosen()} accessibilityRole="button" accessibilityLabel={`Remove ${chosen.length}`}>
+            <Ionicons name="trash-outline" size={20} color={isLight ? '#b3372f' : '#ff8a80'} />
+            <Text style={[styles.removeText, { color: isLight ? '#b3372f' : '#ff8a80' }]}>Remove {chosen.length}</Text>
+          </Springy>
+        </View>
+      )}
+      {!mix.noMixes && join.live && !offering && !selecting && <LiveBar key={mix.drive!.sessionId} name={herName} tint={hostColour} colors={colors} onJoin={join.join} />}
       {/* offered once per session, and not over something you are in the middle of */}
       {offering && (
-        <JoinSheet name={herName} tint={hostColour} colors={colors} onJoin={join.join} onNotNow={join.notNow} />
+        <UnlessCard>
+          <JoinSheet name={herName} tint={hostColour} colors={colors} onJoin={join.join} onNotNow={join.notNow} />
+        </UnlessCard>
       )}
       {/* the note spans the screen's width, so it must not take the touches meant for the songs under it */}
       <View testID="queued-note" pointerEvents="none" style={styles.notePlace}>
@@ -716,6 +824,7 @@ export default function App({ server, player = null, library = null, onSignOut }
             <Ionicons name="checkmark" size={24} color={colors.text} />
           </Springy>
         </View>
+        {editText !== null && <CardHost colors={colors} />}
       </Modal>
       {asking && <View style={styles.askVeil} />}
       <Pop show={asking} style={styles.askPlace}>
@@ -746,7 +855,7 @@ export default function App({ server, player = null, library = null, onSignOut }
         onClose={() => setMenuOpen(false)}
         myName={myName}
         herName={herName}
-        onRename={askName}
+        onRename={(who) => void askForName(who)}
         myPhoto={myPhoto}
         onPhoto={() => pickPhoto('myPhoto', setMyPhoto)}
         mode={mode}
@@ -754,6 +863,7 @@ export default function App({ server, player = null, library = null, onSignOut }
         colors={colors}
       />
       <StatusBar style={isLight ? 'dark' : 'light'} />
+      <CardHost colors={colors} />
     </View>
     </GestureHandlerRootView>
   );
@@ -766,6 +876,15 @@ const makeStyles = (colors: typeof dark) =>
     screen: { flex: 1, backgroundColor: colors.background },
     content: { paddingTop: 64, paddingHorizontal: 20, paddingBottom: 208 }, // room for the clock and the button
     header: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    pickSide: { width: 64, height: 44, justifyContent: 'center' },
+    pickEnd: { alignItems: 'flex-end' },
+    pickCancel: { color: colors.soft, fontSize: 16 },
+    pickAll: { color: colors.text, fontSize: 16, fontWeight: '600' },
+    pickMix: { flex: 1, textAlign: 'center', color: colors.text, fontSize: 16, fontWeight: '600' },
+    pickCount: { color: colors.text, fontSize: 32, fontWeight: '800', letterSpacing: -0.5, marginTop: 20, marginBottom: 16 },
+    removePlace: { position: 'absolute', left: 0, right: 0, bottom: 40, alignItems: 'center' },
+    removeChosen: { height: 52, paddingHorizontal: 28, borderRadius: 26, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.card, flexDirection: 'row', alignItems: 'center', gap: 10, shadowColor: '#000', shadowOpacity: 0.4, shadowRadius: 12, shadowOffset: { width: 0, height: 8 } },
+    removeText: { fontSize: 16, fontWeight: '600' },
     headerSide: { flex: 1 },
     title: { color: colors.text, fontSize: 40, fontWeight: '800', letterSpacing: -1 },
     toggle: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
@@ -791,10 +910,8 @@ const makeStyles = (colors: typeof dark) =>
     playSide: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     playButton: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.aux, alignItems: 'center', justifyContent: 'center' },
     end: { color: colors.soft, fontSize: 13, textAlign: 'center', paddingVertical: 16 },
-    row: { flexDirection: 'row', alignItems: 'center', gap: 12, height: 64 },
     art: { width: 48, height: 48, borderRadius: 4, overflow: 'hidden', backgroundColor: colors.card },
     rowWords: { flex: 1 },
-    playingVeil: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: '#000000a0', alignItems: 'center', justifyContent: 'center' },
     songTitle: { color: colors.text, fontSize: 16 },
     aux: { position: 'absolute', left: 20, right: 20, bottom: 40, height: 56, borderRadius: 16, overflow: 'hidden', backgroundColor: colors.aux, flexDirection: 'row', gap: 10, alignItems: 'center', justifyContent: 'center' },
     auxDot: { width: 10, height: 10, borderRadius: 5 },

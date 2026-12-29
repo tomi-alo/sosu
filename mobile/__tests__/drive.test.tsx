@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 // The aux button and the player, against a server that only changes when Spotify is looked at.
 import { act, fireEvent, screen } from '@testing-library/react-native';
-import { Alert, AppState, Linking } from 'react-native';
+import { AppState, Linking } from 'react-native';
 import { getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 import { ServerError } from '../server';
 import { standInServer } from '../standIn';
@@ -26,7 +26,6 @@ const called = (name: string) => server.state.calls.filter((c) => c.split(' ')[0
 const noDevice = () => new ServerError('no_device', 'No device to play on.');
 const open = async (fake: ReturnType<typeof standInServer>) => {
   jest.useFakeTimers();
-  jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   global.fetch = jest.fn(async () => ({ json: async () => ({ results: [] }) })) as unknown as typeof fetch;
   await startApp(fake);
 };
@@ -60,7 +59,7 @@ test('tapping a song with nobody on aux asks first, then starts and plays that s
   expect(server.state.calls).toEqual([]);
   await press(screen.getByText('Start'));
   await looked();
-  expect(server.state.calls.slice(0, 2)).toEqual(['onAux', 'play s6']);
+  expect(server.state.calls.filter((call) => call !== 'tick')).toEqual(['onAux s6']); // the server started it, so it is not asked for twice
   expect(miniTitle()).toBe('Calm Down');
 });
 
@@ -68,7 +67,7 @@ test('a build that cannot play Apple Music never starts a session from her phone
   await open(standInServer({ service: 'apple' }));
   await press(screen.getByText("I'm on aux"));
   await press(screen.getByLabelText('Play Car Mix'));
-  expect(Alert.alert).toHaveBeenCalledWith('Update sosu in TestFlight to play on your phone.');
+  expect(screen.getByText('Update sosu in TestFlight to play on your phone.')).toBeTruthy();
   expect(server.state.calls).toEqual([]);
 });
 
@@ -97,7 +96,7 @@ test('still no device after coming back gives up and says what to do', async () 
   await goTo('active');
   await wait(10000);
   expect(onAux).toHaveBeenCalledTimes(4); // the tap, then three tries
-  expect(Alert.alert).toHaveBeenCalledWith("Press play in Spotify, then come back and tap I'm on aux.");
+  expect(screen.getByText("Press play in Spotify, then come back and tap I'm on aux.")).toBeTruthy();
   expect(screen.getByText("I'm on aux")).toBeTruthy();
 });
 
@@ -223,14 +222,14 @@ test('ending when Spotify will not pause says so', async () => {
   jest.spyOn(server, 'player').mockResolvedValue({ paused: false });
   await press(screen.getByText("You're on aux"));
   await press(screen.getByText('End session'));
-  expect(Alert.alert).toHaveBeenCalledWith('Session ended, but Spotify may still be playing');
+  expect(screen.getByText('Session ended, but Spotify may still be playing')).toBeTruthy();
 });
 
 test('a refused control says why', async () => {
   await openApp();
   jest.spyOn(server, 'player').mockRejectedValue(new ServerError('reconnect_spotify', 'Spotify signed you out. Connect it again.'));
   await press(screen.getByLabelText('Pause'));
-  expect(Alert.alert).toHaveBeenCalledWith('Spotify signed you out. Connect it again.');
+  expect(screen.getByText('Spotify signed you out. Connect it again.')).toBeTruthy();
   expect(screen.getByLabelText('Pause')).toBeTruthy();
 });
 
@@ -386,7 +385,7 @@ test('a control with no device opens Spotify on his phone', async () => {
   jest.spyOn(server, 'player').mockRejectedValue(noDevice());
   await press(screen.getAllByLabelText('Pause').at(-1)!);
   expect(Linking.openURL).toHaveBeenCalledWith('spotify:');
-  expect(Alert.alert).toHaveBeenCalledWith('No device to play on.');
+  expect(screen.getByText('No device to play on.')).toBeTruthy();
 });
 
 test('a control with no device only says so on her phone', async () => {
@@ -395,6 +394,27 @@ test('a control with no device only says so on her phone', async () => {
   jest.mocked(Linking.openURL).mockClear();
   jest.spyOn(server, 'player').mockRejectedValue(noDevice());
   await press(screen.getAllByLabelText('Pause').at(-1)!);
-  expect(Alert.alert).toHaveBeenCalledWith('No device to play on.');
+  expect(screen.getByText('No device to play on.')).toBeTruthy();
   expect(Linking.openURL).not.toHaveBeenCalled();
+});
+
+test('a server that did not start the tapped song is asked to play it', async () => {
+  await openAppFresh();
+  const real = server.onAux.bind(server);
+  server.onAux = async (mixId, shuffle, takeOver) => void (await real(mixId, shuffle, takeOver));
+  await press(screen.getByText('Calm Down'));
+  await press(screen.getByText('Start'));
+  await looked();
+  expect(server.state.calls.slice(0, 2)).toEqual(['onAux', 'play s6']);
+  expect(miniTitle()).toBe('Calm Down');
+});
+
+test('a warning from a control is shown once and waits to be read', async () => {
+  await openApp();
+  jest.spyOn(server, 'player').mockResolvedValue({ warning: 'Her phone is asleep.' });
+  await press(screen.getByLabelText('Pause'));
+  await press(screen.getByLabelText('Play'));
+  await wait(30000);
+  await press(screen.getByText('Her phone is asleep.'));
+  expect(screen.queryByText('Her phone is asleep.')).toBeNull();
 });

@@ -1,6 +1,5 @@
 // A Mix with nothing in it yet.
 import { screen } from '@testing-library/react-native';
-import { Alert } from 'react-native';
 import { standInServer } from '../standIn';
 import { startApp, wait } from '../test-utils/helpers';
 
@@ -8,7 +7,6 @@ afterEach(() => jest.useRealTimers());
 
 const open = async (fake: ReturnType<typeof standInServer>) => {
   jest.useFakeTimers();
-  jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   global.fetch = jest.fn(async () => ({ json: async () => ({ results: [] }) })) as unknown as typeof fetch;
   await startApp(fake);
 };

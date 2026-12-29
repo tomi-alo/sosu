@@ -1,8 +1,8 @@
 // The queue page, names, the photo and the theme.
 import { screen, fireEvent } from '@testing-library/react-native';
 import * as ImagePicker from 'expo-image-picker';
-import { Alert, StyleSheet } from 'react-native';
-import { looked, openApp, openPlayer, openQueue, press, reopenApp } from '../test-utils/helpers';
+import { StyleSheet } from 'react-native';
+import { looked, nameIt, openApp, openPlayer, openQueue, press, reopenApp } from '../test-utils/helpers';
 
 beforeEach(openApp);
 afterEach(() => jest.useRealTimers());
@@ -22,11 +22,11 @@ test('an empty queue still shows the playing song in the middle', async () => {
 });
 
 async function rename(mine: string, hers: string) {
-  const answers = [mine, hers];
-  jest.spyOn(Alert, 'prompt').mockImplementation((_t, _m, done) => (done as (name: string) => void)(answers.shift()!));
   await press(screen.getByLabelText('Open menu'));
   await press(screen.getByLabelText('Change your name'));
+  await nameIt('Your name', mine, 'Save');
   await press(screen.getByLabelText("Change Her's name"));
+  await nameIt("Her's name", hers, 'Save');
   await press(screen.getByLabelText('Close menu'));
 }
 

@@ -1,15 +1,13 @@
 // The real songs: showing them, importing playlists and searching.
 import { act, fireEvent, screen } from '@testing-library/react-native';
-import { ActionSheetIOS, Alert } from 'react-native';
 import { type ImportReply, ServerError, type Track } from '../server';
 import { standInServer } from '../standIn';
-import { openAppFresh, press, server, startApp, wait } from '../test-utils/helpers';
+import { choose, openAppFresh, press, server, startApp, wait } from '../test-utils/helpers';
 
 afterEach(() => jest.useRealTimers());
 
 const open = async (fake: ReturnType<typeof standInServer>) => {
   jest.useFakeTimers();
-  jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   global.fetch = jest.fn(async () => ({ json: async () => ({ results: [] }) })) as unknown as typeof fetch;
   await startApp(fake);
 };
@@ -179,7 +177,7 @@ test('search adds to the Mix, and offers Queue only during a drive', async () =>
   expect(screen.queryByLabelText('Queue essence song')).toBeNull();
   await press(screen.getByLabelText('Add essence song to Car Mix'));
   expect(server.state.calls).toContain('addSong mix found');
-  expect(Alert.alert).toHaveBeenCalledWith('Added to Car Mix');
+  expect(screen.getByText('Added to Car Mix')).toBeTruthy();
 });
 
 test('an older search cannot replace a newer one', async () => {
@@ -222,7 +220,7 @@ test('during a drive search can queue a song, and says where it went', async () 
   await press(screen.getByLabelText('Add songs'));
   await search('essence');
   await press(screen.getByLabelText('Queue essence song'));
-  expect(Alert.alert).toHaveBeenCalledWith('Added to the queue');
+  expect(screen.getByText('Added to the queue')).toBeTruthy();
 });
 
 test('a queue add that gets no answer does not invite a second one', async () => {
@@ -232,22 +230,23 @@ test('a queue add that gets no answer does not invite a second one', async () =>
   await press(screen.getByLabelText('Add songs'));
   await search('essence');
   await press(screen.getByLabelText('Queue essence song'));
-  expect(Alert.alert).toHaveBeenCalledWith('It may have been added. Check the queue');
+  expect(screen.getByText('It may have been added. Check the queue')).toBeTruthy();
 });
 
 test('adding while another Mix is on screen names that Mix', async () => {
   await open(standInServer({ driving: true }));
   await server.createMix('Chill');
   await wait(4000); // the list of Mixes is read again
-  jest.spyOn(ActionSheetIOS, 'showActionSheetWithOptions').mockImplementation((options, chosen) => chosen(options.options.indexOf('Chill')));
   await press(screen.getByLabelText('Change Mix'));
+  await choose('Chill');
   await press(screen.getByLabelText('Add songs'));
   await search('essence');
   await press(screen.getByLabelText('Add essence song to Chill'));
-  expect(Alert.alert).toHaveBeenCalledWith('Added to Chill');
+  expect(screen.getByText('Added to Chill')).toBeTruthy();
   jest.spyOn(server, 'addSong').mockResolvedValueOnce({ already: true } as never);
   await press(screen.getByLabelText('Add essence song to Chill'));
-  expect(Alert.alert).toHaveBeenCalledWith('Already in Chill');
+  await wait(2000); // notices take turns
+  expect(screen.getByText('Already in Chill')).toBeTruthy();
   await press(screen.getByLabelText('Close search'));
   await press(screen.getByLabelText('Open menu'));
   await press(screen.getByLabelText('Our playlists'));

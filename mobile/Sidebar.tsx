@@ -1,9 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Animated, Easing, Image, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Animated, Easing, Image, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler';
 import Reanimated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
+import { CardHost, notice } from './Cards';
+import type { dark } from './colors';
 import { SpotifyCard } from './ConnectSpotify';
 import { ImportDetail, ImportHistory } from './ImportHistory';
 import { Appear, Springy } from './Motion';
@@ -13,7 +15,7 @@ import { SERVICE_NAME } from './words';
 
 export type Mode = 'Auto' | 'Light' | 'Dark';
 
-type Colors = { background: string; panel: string; card: string; text: string; soft: string; line: string; me: string; her: string; meText: string; herText: string };
+type Colors = typeof dark;
 
 type Props = {
   visible: boolean;
@@ -150,7 +152,7 @@ export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, 
 
             <View style={styles.foot}>
               <Text style={styles.soft}>sosu {require('./app.json').expo.version}</Text>
-              <Springy style={styles.tall} onPress={onSignOut ?? (() => Alert.alert('Sign-in is not set up yet'))} accessibilityLabel="Sign out">
+              <Springy style={styles.tall} onPress={onSignOut ?? (() => notice('Sign-in is not set up yet', { bad: true }))} accessibilityLabel="Sign out">
                 <Text style={styles.body}>Sign out</Text>
               </Springy>
             </View>
@@ -203,6 +205,7 @@ export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, 
         </View>
         </GestureDetector>
       )}
+      {visible && <CardHost colors={colors} />}
       </GestureHandlerRootView>
       {/* the menu is its own window, above the page, so it needs its own copy of the fade */}
       <Animated.View testID="theme-veil" pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: veil.colour, opacity: veil.opacity }]} />

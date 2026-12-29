@@ -1,7 +1,8 @@
 // The app is a remote control: this keeps what the server says, and what you just tapped.
 import * as Haptics from 'expo-haptics';
-import { useEffect, useRef, useState } from 'react';
-import { Alert, AppState, Linking } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AppState, Linking } from 'react-native';
+import { notice, problem } from './Cards';
 import type { ApplePlayer } from './modules/apple-player';
 import { type Drive, type Home, type Mix, type MixSong, type QueueRow, type Server, ServerError } from './server';
 import { CODE, SERVICE } from './words';
@@ -9,6 +10,7 @@ import { CODE, SERVICE } from './words';
 export const DRIVE_POLL_MS = 3000;
 const GIVE_UP_MS = 10000; // a read with no answer
 const SONGS_GIVE_UP_MS = 30000; // the whole list, page by page
+const SONGS_AGAIN_MS = 10000; // the other phone adds and removes songs too; a long list is too much to read every poll
 const INTENT_MS = 12000; // the server's timer looks every 10s; after this, believe the server
 const LOOKS_MS = [1500, 4000]; // when to ask for a fresh look after a tap
 // from: the song on screen when you skipped. was: the one the server last named, if a tap had moved the screen on
@@ -39,14 +41,27 @@ export const within = <T,>(work: Promise<T>, ms = GIVE_UP_MS) =>
 
 const say = (error: unknown) => {
   Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-  Alert.alert((error as Error).message);
+  problem(error);
 };
+const warn = (words: string) => notice(words, { bad: true, sticky: true });
+
+// a list read again keeps the songs that have not changed, so their rows are not drawn again
+function keep(old: MixSong[] | null, list: MixSong[]) {
+  if (!old) return list;
+  const had = new Map(old.map((song) => [song.id, song]));
+  const next = list.map((song) => {
+    const was = had.get(song.id);
+    return was && (Object.keys(song) as (keyof MixSong)[]).every((key) => was[key] === song[key]) ? was : song;
+  });
+  return next.length === old.length && next.every((song, i) => song === old[i]) ? old : next;
+}
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 export function useMix(server: Server, player: ApplePlayer | null = null) {
   const [home, setHome] = useState<Home | null>(null);
   const [songs, setSongs] = useState<MixSong[] | null>(null); // null = not loaded yet, which is not "empty"
   const [failed, setFailed] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<ReadonlySet<string>>(new Set()); // gone from the screen before the server says so
   const [mixes, setMixes] = useState<Mix[] | null>(null); // null = not loaded yet, which is not "none"
   const mixesRef = useRef<Mix[] | null>(null);
   const [viewing, setViewing] = useState<string | null>(null); // the Mix you chose; gone or null = the first one
@@ -76,8 +91,9 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
   // an import elsewhere fills an empty Mix a few songs at a time, so it is read until it stops growing
   const filling = useRef(false);
   if (songs?.length === 0) filling.current = true;
-  const count = useRef(0);
-  count.current = songs?.length ?? 0;
+  const songsRef = useRef(songs);
+  songsRef.current = songs;
+  const songsReadAt = useRef(0);
   const grewAt = useRef(0);
   const reading = useRef(false); // one at a time, so an older, shorter list never lands last
   const homeRef = useRef(home);
@@ -97,7 +113,8 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
     const at = homeRef.current;
     if (!at) return;
     if (!songOnly) readMixes().catch(() => {});
-    if (!songOnly && filling.current) readFilling(); // the other phone may be adding songs right now
+    // every poll while an import is filling the Mix, and now and then for what the other phone changes
+    if (!songOnly && (filling.current || Date.now() - songsReadAt.current >= SONGS_AGAIN_MS)) readAgain();
     const mine = ++version.current;
     try {
       const nextDrive = await within(server.drive(current() ?? ''));
@@ -114,18 +131,19 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
     }
   }
 
-  async function readFilling() {
+  async function readAgain() {
     const id = current();
     const mine = songsVersion.current;
-    if (!id || reading.current) return;
+    if (!id || reading.current || !songsRef.current) return; // the first read is load's
     reading.current = true;
+    songsReadAt.current = Date.now();
     const list = await within(server.songs(id), SONGS_GIVE_UP_MS).catch(() => null);
     reading.current = false;
-    if (!list?.length || mine !== songsVersion.current || !alive.current) return;
-    if (list.length !== count.current) {
-      grewAt.current = Date.now();
-      setSongs(list);
-    } else if (Date.now() - grewAt.current > FILLED_MS) filling.current = false;
+    const had = songsRef.current;
+    if (!list || !had || mine !== songsVersion.current || !alive.current) return;
+    if (list.length !== had.length) grewAt.current = Date.now();
+    else if (Date.now() - grewAt.current > FILLED_MS) filling.current = false;
+    setSongs(keep(had, list));
   }
 
   // names, descriptions and photos: asked for again and again, so the other phone's changes turn up
@@ -166,7 +184,8 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
       const id = current();
       const list = id ? await within(server.songs(id), SONGS_GIVE_UP_MS) : [];
       if (mine === songsVersion.current && alive.current) {
-        setSongs(list);
+        songsReadAt.current = Date.now();
+        setSongs((had) => keep(had, list));
         setFailed(null);
       }
       await check;
@@ -322,12 +341,14 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
     try {
       // asked first: a refusal after the server has moved the session would end it for both of us
       if (player && at.me.service === SERVICE.apple && !(await player.authorize())) {
-        return Alert.alert('sosu needs your permission and an Apple Music subscription to play.');
+        return warn('sosu needs your permission and an Apple Music subscription to play.');
       }
+      let started = false; // the server can begin on the tapped song itself
       for (let attempt = 1; ; attempt++) {
         try {
-          const reply = await server.onAux(mixNow(), shuffleNext.current, takeOver);
-          if (reply?.warning) Alert.alert(reply.warning);
+          const reply = await server.onAux(mixNow(), shuffleNext.current, takeOver, songId);
+          started = !!reply?.started_song;
+          if (reply?.warning) warn(reply.warning);
           break;
         } catch (error) {
           const noDevice = (error as ServerError).code === CODE.noDevice;
@@ -344,7 +365,7 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
           throw error;
         }
       }
-      if (songId) await server.player(mixNow(), 'play', { song_id: songId });
+      if (songId && !started) await server.player(mixNow(), 'play', { song_id: songId });
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       lookSoon();
     } catch (error) {
@@ -401,7 +422,8 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
     unsent.current = () => void forget();
     waiting.current = async () => {
       try {
-        await within(server.player(mixNow(), action, what), TAP_GIVE_UP_MS);
+        const reply = await within(server.player(mixNow(), action, what), TAP_GIVE_UP_MS);
+        if (reply?.warning) warn(reply.warning); // the same words still on screen are not said again
         // the server has already written down where "previous" went, even if that is the same song again
         if (back) {
           await refresh(true);
@@ -425,6 +447,32 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
     sending.current = false;
     await refresh();
   }
+
+  // a tap made with no session on has done its work once one starts: from then on the server says
+  useEffect(() => {
+    if (drive) setShuffleChoice(null);
+  }, [drive?.sessionId]);
+
+  // the songs go from the screen at once, and come back if the server would not take them
+  async function remove(ids: string[], send: () => Promise<void>) {
+    const gone = new Set(ids);
+    const back = () => setRemoving((now) => new Set([...now].filter((id) => !gone.has(id))));
+    songsVersion.current++; // a read already on its way still has them
+    setRemoving((now) => new Set([...now, ...ids]));
+    try {
+      await within(send(), TAP_GIVE_UP_MS);
+      setSongs((had) => had && had.filter((song) => !gone.has(song.id)));
+      await refresh();
+    } catch (error) {
+      say(error);
+      back();
+    }
+    await load(); // either way: a lost answer may still have removed them
+    back();
+  }
+
+  // the same list until something changes, for whoever watches it
+  const shownSongs = useMemo(() => (removing.size && songs ? songs.filter((song) => !removing.has(song.id)) : songs), [songs, removing]);
 
   const until = () => Date.now() + INTENT_MS;
   const shuffle = shuffleChoice ?? (drive ? drive.shuffle : shuffleNext.current);
@@ -454,7 +502,7 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
 
   return {
     home,
-    songs,
+    songs: shownSongs,
     driveSongs,
     failed,
     mixes: mixes ?? [],
@@ -494,28 +542,29 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
       }
       await readMixes().catch(() => {});
     },
+    // false = no Mix was made, so the name is worth asking for again
     async createMix(name: string, then?: (mixId: string) => void) {
+      let id: string;
       try {
-        const id = await server.createMix(name);
+        id = await server.createMix(name);
+      } catch (error) {
+        say(error);
+        return false;
+      }
+      try {
         await readMixes();
         then ? then(id) : openMix(id);
       } catch (error) {
         say(error);
       }
+      return true;
     },
-    async removeSong(song: MixSong) {
-      try {
-        await server.removeSong(song.id);
-        await refresh();
-      } catch (error) {
-        say(error);
-      }
-      await load(); // either way: a lost answer may still have removed it
-    },
+    removeSong: (song: MixSong) => remove([song.id], () => server.removeSong(song.id)),
+    removeSongs: (ids: string[]) => remove(ids, () => server.removeSongs(ids)),
     async addToMix(song: MixSong, mixId: string, mixName: string) {
       try {
         const added = await server.addToMix(song.id, mixId);
-        Alert.alert(added ? `Added to ${mixName}` : `Already in ${mixName}`);
+        notice(added ? `Added to ${mixName}` : `Already in ${mixName}`);
       } catch (error) {
         say(error);
       }
@@ -564,7 +613,7 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
         setDrive(null);
         setQueue([]);
         want(null);
-        if (reply.paused === false) Alert.alert(`Session ended, but ${apple ? 'the other phone' : 'Spotify'} may still be playing`);
+        if (reply.paused === false) warn(`Session ended, but ${apple ? 'the other phone' : 'Spotify'} may still be playing`);
       } catch (error) {
         say(error);
         await refresh();

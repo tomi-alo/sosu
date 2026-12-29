@@ -1,7 +1,6 @@
 // Shared setup for the tests: fake the phone's parts, open the app, and act like a finger.
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { ActionSheetIOS, Alert } from 'react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { State } from 'react-native-gesture-handler';
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 import App from '../App';
@@ -49,8 +48,6 @@ export async function startApp(talkingTo: ReturnType<typeof standInServer>, play
   global.fetch = jest.fn(async () => ({
     json: async () => ({ results: [{ artworkUrl100: 'https://art/100x100.jpg', trackTimeMillis: 200000 }] }),
   })) as unknown as typeof fetch;
-  jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-  jest.spyOn(ActionSheetIOS, 'showActionSheetWithOptions').mockImplementation(() => {});
   await render(<App server={server} player={player} library={library} />);
   await wait(10);
 }
@@ -74,10 +71,15 @@ export async function openQueue() {
   await press(screen.getByLabelText('Open queue'));
 }
 
-// choose an option in the most recent hold menu
+// press a button on the card that is open
 export async function choose(label: string) {
-  const [options, pick] = jest.mocked(ActionSheetIOS.showActionSheetWithOptions).mock.calls.at(-1)!;
-  await act(async () => pick(options.options.indexOf(label)));
+  await fireEvent.press(within(screen.getByTestId('card')).getByText(label));
+  await wait(0);
+}
+
+export async function nameIt(label: string, name: string, yes: string) {
+  await fireEvent.changeText(screen.getByLabelText(label), name);
+  await press(within(screen.getByTestId('card')).getByText(yes));
 }
 
 // a finger on one of the screen-sized swipes. Where a swipe may start is the phone's job, so it is not tested here

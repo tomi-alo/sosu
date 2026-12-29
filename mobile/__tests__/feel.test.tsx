@@ -1,6 +1,5 @@
 // Swiping a song right queues it, starting asks first, searching shows it is working.
 import { fireEvent, screen } from '@testing-library/react-native';
-import { Alert } from 'react-native';
 import { act } from '@testing-library/react-native';
 import { State } from 'react-native-gesture-handler';
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
@@ -44,7 +43,7 @@ test('a small or leftward swipe queues nothing', async () => {
 test('swiping with nobody on aux queues nothing and says why', async () => {
   await openAppFresh();
   await swipeSong(120);
-  expect(Alert.alert).toHaveBeenCalledWith('Nobody is on aux yet.');
+  expect(screen.getByText('Nobody is on aux yet.')).toBeTruthy();
   expect(server.state.queue).toEqual([]);
 });
 
@@ -70,7 +69,7 @@ test('no answer to a queue says it may be there, so you do not queue it twice', 
   jest.spyOn(server, 'queueAdd').mockImplementation(() => new Promise(() => {}));
   await swipeSong(120);
   await wait(10000);
-  expect(Alert.alert).toHaveBeenCalledWith('It may have been added. Check the queue');
+  expect(screen.getByText('It may have been added. Check the queue')).toBeTruthy();
 });
 
 test('the "added" note lets touches through to the songs under it', async () => {
@@ -120,17 +119,16 @@ test('touching a song or the cover to scroll does not make it bounce', async () 
 });
 
 // hold a song and choose Remove, then answer the question
-async function removeSong(title: string, answer: 'Remove' | 'Cancel') {
+async function removeSong(title: string, answer: 'Remove' | 'Keep it') {
   await fireEvent(screen.getByTestId(`row-${title}`), 'longPress');
-  await choose('Remove from this Mix');
-  const buttons = jest.mocked(Alert.alert).mock.calls.at(-1)![2]!;
-  await act(async () => buttons.find((b) => b.text === answer)!.onPress?.());
+  await choose('Remove from Car Mix');
+  await choose(answer);
   await wait(900);
 }
 
 test('removing a song asks first, then takes it out of the Mix', async () => {
   await openAppFresh();
-  await removeSong('Calm Down', 'Cancel');
+  await removeSong('Calm Down', 'Keep it');
   expect(screen.getByTestId('row-Calm Down')).toBeTruthy();
   await removeSong('Calm Down', 'Remove');
   expect(screen.queryByTestId('row-Calm Down')).toBeNull();
@@ -153,7 +151,7 @@ test('a removal that fails says so and keeps the song', async () => {
   };
   await removeSong('Calm Down', 'Remove');
   expect(screen.getByTestId('row-Calm Down')).toBeTruthy();
-  expect(Alert.alert).toHaveBeenLastCalledWith("Couldn't reach sosu. Try again.");
+  expect(screen.getByText("Couldn't reach sosu. Try again.")).toBeTruthy();
 });
 
 test('if only the answer to a removal is lost, the song still goes', async () => {

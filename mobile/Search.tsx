@@ -1,10 +1,11 @@
 // The Add button: find any song, put it in the Mix on screen or play it next.
 import { Ionicons } from '@expo/vector-icons';
 import { useRef, useState } from 'react';
-import { Alert, Image, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { Image, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler';
 import Reanimated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
+import { notice, problem } from './Cards';
 import { Appear, Loading, Springy } from './Motion';
 import type { Server, ServerError, Track } from './server';
 import { CODE } from './words';
@@ -69,11 +70,11 @@ export function Search({ server, mixId, mixName, queueMixId, driving, colors, on
     adding.current = true;
     try {
       const reply = await server.addSong(to === 'queue' ? queueMixId : mixId, to, track);
-      Alert.alert(to === 'queue' ? 'Added to the queue' : reply.already ? `Already in ${mixName}` : `Added to ${mixName}`);
+      notice(to === 'queue' ? 'Added to the queue' : reply.already ? `Already in ${mixName}` : `Added to ${mixName}`);
       onAdded();
     } catch (error) {
       const unsure = to === 'queue' && (error as ServerError).code === CODE.offline;
-      Alert.alert(unsure ? 'It may have been added. Check the queue' : (error as Error).message);
+      problem(unsure ? new Error('It may have been added. Check the queue') : error);
       onAdded(); // read again, so what is really there shows
     }
     adding.current = false;

@@ -1,13 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 // Her phone on aux (with a pretend Apple Music player), taking over, and more than one Mix.
 import { act, fireEvent, screen } from '@testing-library/react-native';
-import { ActionSheetIOS, Alert, AppState } from 'react-native';
+import { AppState } from 'react-native';
 import type { ApplePlayer, Wanted } from '../modules/apple-player';
 import { ServerError } from '../server';
 import { standInServer } from '../standIn';
-import { looked, miniTitle, press, startApp, wait } from '../test-utils/helpers';
+import { choose, looked, nameIt, miniTitle, press, startApp, wait } from '../test-utils/helpers';
 
-beforeEach(() => jest.spyOn(Alert, 'alert').mockImplementation(() => {}));
 afterEach(() => {
   jest.restoreAllMocks();
   jest.useRealTimers();
@@ -32,9 +31,6 @@ function pretendPlayer(allowed = true) {
   const current = () => at.entries[at.index]?.title;
   return { player, at, current };
 }
-
-const sheet = (...picks: string[]) =>
-  jest.spyOn(ActionSheetIOS, 'showActionSheetWithOptions').mockImplementation((options, chosen) => chosen(options.options.indexOf(picks.shift()!)));
 
 // one second at a time, so the screen redraws in between, as it does on a phone
 async function seconds(n: number) {
@@ -69,6 +65,21 @@ test('a song queued during her session plays next', async () => {
   await fake.queueAdd('mix', 's6');
   await seconds(5);
   expect(at.entries[at.index + 1].title).toBe('Calm Down');
+});
+
+// her phone wraps the Mix around, so the song before is also waiting at the far end of what comes next
+test('going back to the song before keeps the queue', async () => {
+  const { fake, player, current } = await herPhone();
+  await onAux();
+  await player.next();
+  await seconds(2);
+  await fake.queueAdd('mix', 's6');
+  await fake.queueAdd('mix', 's8');
+  await seconds(5);
+  await player.previous();
+  await seconds(5);
+  expect(current()).toBe('Great Guy');
+  expect(fake.state.queue.map((item) => item.status)).toEqual(['waiting', 'waiting']);
 });
 
 test('a queued song her phone reaches leaves the queue, even if the app slept through it', async () => {
@@ -119,26 +130,27 @@ test('she takes over from him and carries on with the same song', async () => {
 test('without permission or a subscription she is told, and no session is left behind', async () => {
   const { fake } = await herPhone(undefined, pretendPlayer(false));
   await onAux();
-  expect(Alert.alert).toHaveBeenCalledWith(expect.stringContaining('Apple Music subscription'));
+  expect(screen.getByText(/Apple Music subscription/)).toBeTruthy();
   expect(fake.state.drive).toBeNull();
 });
 
 test('a build without the player says to update', async () => {
   await startApp(standInServer({ service: 'apple' }));
   await press(screen.getByText("I'm on aux"));
-  expect(Alert.alert).toHaveBeenCalledWith('Update sosu in TestFlight to play on your phone.');
+  expect(screen.getByText('Update sosu in TestFlight to play on your phone.')).toBeTruthy();
 });
 
 test('a new Mix opens empty, and Car Mix is still there', async () => {
   const fake = standInServer();
   await startApp(fake);
-  sheet('New Mix…', 'Car Mix');
-  jest.spyOn(Alert, 'prompt').mockImplementation((_title, _message, done) => (done as (name: string) => void)('Chill'));
   await press(screen.getByLabelText('Change Mix'));
+  await choose('+ New Mix');
+  await nameIt('Name your Mix', 'Chill', 'Create');
   await looked();
   expect(screen.getByTestId('mix-name').props.children).toBe('Chill');
   expect(screen.getByText('No songs yet')).toBeTruthy();
   await press(screen.getByLabelText('Change Mix'));
+  await choose('Car Mix');
   await looked();
   expect(screen.getByText('Great Guy')).toBeTruthy();
 });
@@ -147,11 +159,12 @@ test('a song can be added to another Mix', async () => {
   const fake = standInServer();
   await fake.createMix('Chill');
   await startApp(fake);
-  sheet('Add to another Mix', 'Chill');
   await fireEvent(screen.getByText('Essence'), 'longPress');
+  await choose('Add to another Mix');
+  await choose('Chill');
+  expect(screen.getByText('Added to Chill')).toBeTruthy();
   await looked();
   expect(fake.state.calls).toContain('addToMix s3 mix1');
-  expect(Alert.alert).toHaveBeenCalledWith('Added to Chill');
 });
 
 const appState = (state: 'background' | 'active') =>
@@ -185,7 +198,7 @@ test('a song queued while her phone is in her pocket still reaches it', async ()
 test('a song from another Mix is played, not the first song of this one', async () => {
   const fake = standInServer({ service: 'apple' });
   const other = await fake.createMix('Chill');
-  fake.state.added[other] = [{ id: 'c1', trackId: 'c1', isrc: null, title: 'Slow One', artist: 'X', seconds: 100, ownerId: 'her', image: null }];
+  fake.state.added[other] = [{ id: 'c1', trackId: 'c1', isrc: null, title: 'Slow One', artist: 'X', seconds: 100, ownerId: 'her', image: null, byHand: false }];
   const { current } = await herPhone(fake);
   await onAux();
   fake.state.drive!.mixId = other;
@@ -217,8 +230,8 @@ test('Queue in search goes to the Mix that is playing, not the one on screen', a
   const fake = standInServer({ driving: true });
   await fake.createMix('Chill');
   await startApp(fake);
-  sheet('Chill');
   await press(screen.getByLabelText('Change Mix'));
+  await choose('Chill');
   await looked();
   await press(screen.getByLabelText('Add songs'));
   await fireEvent.changeText(screen.getByPlaceholderText('Song or artist'), 'essence');
@@ -326,6 +339,6 @@ test('a tap that never answers gives up, so later taps are not stuck behind it',
   jest.spyOn(fake, 'player').mockImplementationOnce(never);
   const stuck = fireEvent.press(screen.getByLabelText('Pause')); // not awaited: it only ends when the app gives up
   await wait(41000);
-  expect(Alert.alert).toHaveBeenCalledWith("Couldn't reach sosu. Try again.");
+  expect(screen.getByText("Couldn't reach sosu. Try again.")).toBeTruthy();
   await stuck;
 });

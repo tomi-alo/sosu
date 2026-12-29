@@ -16,7 +16,11 @@ const TITLES: [string, string, boolean][] = [
 ];
 
 export const standInSongs = (): MixSong[] =>
-  TITLES.map(([title, artist, tomis], i) => ({ id: `s${i + 1}`, trackId: `t${i + 1}`, isrc: `isrc${i + 1}`, title, artist, seconds: 200, ownerId: tomis ? 'tomi' : 'her', image: null }));
+  TITLES.map(([title, artist, tomis], i) => ({ id: `s${i + 1}`, trackId: `t${i + 1}`, isrc: `isrc${i + 1}`, title, artist, seconds: 200, ownerId: tomis ? 'tomi' : 'her', image: null, byHand: false }));
+
+// for trying a long list
+export const manySongs = (count: number): MixSong[] =>
+  Array.from({ length: count }, (_, i) => ({ id: `s${i + 1}`, trackId: `t${i + 1}`, isrc: `isrc${i + 1}`, title: `Song ${i + 1}`, artist: `Artist ${(i % 20) + 1}`, seconds: 200, ownerId: i % 2 ? 'her' : 'tomi', image: null, byHand: false }));
 
 type Options = { service?: Service; driving?: boolean; startedBy?: string; songs?: MixSong[] };
 
@@ -61,6 +65,15 @@ export function standInServer(options: Options = {}) {
       log(`remove ${songId}`);
       state.songs = state.songs.filter((song) => song.id !== songId);
     },
+    async removeSongs(songIds) {
+      log(`removeSongs ${songIds.join(' ')}`);
+      const gone = new Set(songIds);
+      const holds = (list: MixSong[]) => [...gone].every((id) => list.some((s) => s.id === id));
+      const mixId = ['mix', ...Object.keys(state.added)].find((id) => holds(id === 'mix' ? state.songs : state.added[id]));
+      if (!gone.size || songIds.length > 500 || !mixId) throw new ServerError('bad_request', 'Those songs are not all in one Mix.');
+      if (mixId === 'mix') state.songs = state.songs.filter((s) => !gone.has(s.id));
+      else state.added[mixId] = state.added[mixId].filter((s) => !gone.has(s.id));
+    },
     async songs(mixId) {
       return [...(mixId === 'mix' ? state.songs : (state.added[mixId] ?? []))];
     },
@@ -93,7 +106,7 @@ export function standInServer(options: Options = {}) {
       log(`addToMix ${songId} ${mixId}`);
       const there = (state.added[mixId] ??= []);
       if (there.some((s) => s.id === songId)) return false;
-      there.push(state.songs.find((s) => s.id === songId)!);
+      there.push({ ...state.songs.find((s) => s.id === songId)!, byHand: true });
       return true;
     },
     async hostReport(_sessionId, epoch, now) {
@@ -109,14 +122,17 @@ export function standInServer(options: Options = {}) {
     async queue() {
       return state.queue.map((item) => ({ ...item }));
     },
-    async onAux(mixId, shuffle, takeOver) {
-      log(takeOver ? 'takeOver' : 'onAux');
+    async onAux(mixId, shuffle, takeOver, songId) {
+      log(takeOver ? 'takeOver' : songId ? `onAux ${songId}` : 'onAux');
       if (state.drive) {
         if (takeOver) Object.assign(state.drive, { hostId: me.id, service: me.service, epoch: state.drive.epoch + 1, isPlaying: true });
         return;
       }
       state.drive = { ...startDrive(me.id), mixId, shuffle };
-      if (service === 'spotify') show({ trackId: state.songs[0]?.trackId ?? null });
+      const first = songId ? state.songs.find((s) => s.id === songId)?.trackId : undefined;
+      if (service === 'spotify') show({ trackId: first ?? state.songs[0]?.trackId ?? null });
+      else if (first) state.drive.trackId = first;
+      if (first) return { started_song: true };
     },
     async player(_mixId, action, song) {
       log(song && action !== 'end' ? `${action} ${Object.values(song)[0]}` : action);
@@ -193,7 +209,18 @@ export function standInServer(options: Options = {}) {
     async addSong(mixId, to, track: Track) {
       log(`addSong ${to} ${track.spotify_track_id}${to === 'queue' ? ` ${mixId}` : ''}`);
       if (to === 'queue' && state.drive?.mixId !== mixId) throw new ServerError('no_drive', 'Nobody is on aux yet.');
-      return { already: false };
+      if (to === 'queue') return { already: false };
+      const list = mixId === 'mix' ? state.songs : (state.added[mixId] ??= []);
+      const at = list.findIndex((s) => s.trackId === track.spotify_track_id);
+      // a new object, so a screen holding the old list is not changed under it
+      const song: MixSong = at >= 0 ? { ...list[at], byHand: true } : {
+        id: `added${++made}`, trackId: track.spotify_track_id, isrc: track.isrc, title: track.title, artist: track.artist,
+        seconds: Math.round(track.duration_ms / 1000), ownerId: me.id, image: track.image, byHand: true,
+      };
+      const next = at >= 0 ? list.map((s, i) => (i === at ? song : s)) : [...list, song];
+      if (mixId === 'mix') state.songs = next;
+      else state.added[mixId] = next;
+      return { already: at >= 0 };
     },
   };
   return Object.assign(server, { state });

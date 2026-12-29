@@ -6,7 +6,7 @@ import { CODE, SERVICE } from './words';
 export type Service = 'spotify' | 'apple';
 export type Home = { me: { id: string; service: Service }; spotifyId: string };
 export type Mix = { id: string; name: string; description?: string; photoPath?: string | null };
-export type MixSong = { id: string; trackId: string; isrc: string | null; title: string; artist: string; seconds: number; ownerId: string | null; image: string | null };
+export type MixSong = { id: string; trackId: string; isrc: string | null; title: string; artist: string; seconds: number; ownerId: string | null; image: string | null; byHand: boolean };
 export type Drive = {
   sessionId: string;
   mixId: string;
@@ -28,6 +28,7 @@ export type Playlist = { id: string; name: string; songs: number };
 export type ImportReply = {
   sources: { source: string; ok: boolean; songs?: number; error?: { code: string; message: string } }[];
   added: number;
+  run_added?: number; // songs this run_id has brought in so far; absent from an older server
   matched: number;
   remaining: number;
   unmatched: { title: string; artist: string }[];
@@ -53,10 +54,12 @@ export interface Server {
   deleteMix(mixId: string): Promise<void>;
   addToMix(songId: string, mixId: string): Promise<boolean>; // false = it was already there
   removeSong(songId: string): Promise<void>; // from its Mix, and from the Mix's Spotify copy
+  removeSongs(songIds: string[]): Promise<void>; // 1 to 500 of one Mix, all or nothing
   hostReport(sessionId: string, epoch: number, state: HostState): Promise<{ host: boolean; commands: HostCommand[] }>;
   queue(sessionId: string): Promise<QueueRow[]>; // every status: a song that is playing is already "played"
-  onAux(mixId: string, shuffle: boolean, takeOver?: boolean): Promise<{ warning?: string } | void>;
-  player(mixId: string, action: PlayerAction, what?: { song_id: string } | { item_id: string } | { on: boolean } | { position_ms: number; track_id: string } | { session_id: string }): Promise<{ paused?: boolean }>;
+  // songId: the song to start with. started_song says it did, so it need not be asked for again
+  onAux(mixId: string, shuffle: boolean, takeOver?: boolean, songId?: string): Promise<{ warning?: string; started_song?: boolean } | void>;
+  player(mixId: string, action: PlayerAction, what?: { song_id: string } | { item_id: string } | { on: boolean } | { position_ms: number; track_id: string } | { session_id: string }): Promise<{ paused?: boolean; warning?: string }>;
   tick(): Promise<void>;
   queueAdd(mixId: string, songId: string): Promise<void>;
   queueMove(itemId: string, place: number): Promise<void>;
@@ -127,6 +130,7 @@ export function supabaseServer(client: SupabaseClient): Server {
         seconds: Math.round((r.duration_ms ?? 0) / 1000),
         ownerId: r.owner_id,
         image: r.image_url ?? null,
+        byHand: r.by_hand ?? false,
       }));
     },
 
@@ -194,10 +198,16 @@ export function supabaseServer(client: SupabaseClient): Server {
       return read(await client.rpc('create_mix', { p_name: name })) as string;
     },
     async addToMix(songId, mixId) {
-      return read(await client.rpc('mix_add_song', { p_song: songId, p_mix: mixId })) as boolean;
+      const added = read(await client.rpc('mix_add_song', { p_song: songId, p_mix: mixId })) as boolean;
+      // the song is in the Mix either way, so its Spotify copy is not waited for, and a failure waits for the next sync
+      if (added) invoke('add-song', { mix_id: mixId, to: 'sync' }).catch(() => {});
+      return added;
     },
     async removeSong(songId) {
       await invoke('remove-song', { song_id: songId });
+    },
+    async removeSongs(songIds) {
+      await invoke('remove-song', { song_ids: songIds });
     },
     async hostReport(sessionId, epoch, state) {
       return read(await client.rpc('host_report', {
@@ -206,8 +216,8 @@ export function supabaseServer(client: SupabaseClient): Server {
       })) as { host: boolean; commands: HostCommand[] };
     },
 
-    async onAux(mixId, shuffle, takeOver) {
-      return invoke<{ warning?: string }>('on-aux', { mix_id: mixId, shuffle, ...(takeOver && { take_over: true }) });
+    async onAux(mixId, shuffle, takeOver, songId) {
+      return invoke<{ warning?: string; started_song?: boolean }>('on-aux', { mix_id: mixId, shuffle, ...(takeOver && { take_over: true }), ...(songId && { song_id: songId }) });
     },
     player: (mixId, action, what) => invoke('player', { mix_id: mixId, action, ...what }),
     async tick() {

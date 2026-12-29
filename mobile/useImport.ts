@@ -52,7 +52,8 @@ export function useImport(server: Server, mixId: string | undefined, onSongs: ()
     for (;;) {
       try {
         const reply = await server.importSongs(mixId!, body);
-        added += reply.added;
+        // the server's count of this run includes what a lost reply had added
+        added = reply.run_added ?? added + reply.added;
         setUnmatched(reply.unmatched);
         const failure = reply.sources.find((s) => !s.ok)?.error;
         if (failure) return show('failed', failure.message);

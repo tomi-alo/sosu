@@ -1,6 +1,5 @@
 // The sidebar and the "Our playlists" page. What is not built must not pretend to be.
 import { fireEvent, screen } from '@testing-library/react-native';
-import { Alert } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { standInServer } from '../standIn';
 import { openAppFresh, press, server, startApp } from '../test-utils/helpers';
@@ -27,7 +26,7 @@ test('it does not claim a Spotify connection that does not exist', async () => {
 test('Sign out says it is not ready instead of doing nothing', async () => {
   await open();
   await press(screen.getByLabelText('Sign out'));
-  expect(Alert.alert).toHaveBeenCalledWith('Sign-in is not set up yet');
+  expect(screen.getByText('Sign-in is not set up yet')).toBeTruthy();
 });
 
 test('Switch music service says why it cannot, and hides it again', async () => {

@@ -1,53 +1,82 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Reanimated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-const FAR = 72; // how far right counts as "queue it"
+const FAR = 72; // how far counts, either way
 const MOST = 120;
 const INK = '#161513'; // reads well on orange and blue
+const RED = '#b3372f';
 const LAND = { damping: 30, stiffness: 300, overshootClamping: true }; // back into place, with no bounce past it
 
 const click = () => void Haptics.selectionAsync();
 
-// drag a song to the right and let go to queue it. The colour is whoever is queueing.
-export function SwipeToQueue({ id, onQueue, colour, children }: { id: string; onQueue: () => void; colour: string; children: ReactNode }) {
+type Props = { id: string; onQueue: () => void; onRemove: () => void; off?: boolean; colour: string; children: ReactNode };
+
+// drag a song right and let go to queue it (the colour is whoever is queueing), or left to remove it
+export function SwipeToQueue({ id, onQueue, onRemove, off = false, colour, children }: Props) {
   const x = useSharedValue(0);
   const ready = useSharedValue(false);
+  // most songs are never dragged left, so their red strip is not made until one is
+  const redAsked = useSharedValue(false);
+  const [red, setRed] = useState(false);
 
   // these run on the phone's animation thread, so the row stays under the finger
   const swipe = usePanGesture({
     testID: `swipe-${id}`,
-    // both ways, though only right queues: taking a left drag too stops it counting as a tap on the song
-    activeOffsetX: [-14, 14],
+    enabled: !off,
+    activeOffsetX: [-14, 14], // a sideways drag takes the finger, so it never counts as a tap on the song
     failOffsetY: [-10, 10], // up and down belongs to the list
     onUpdate: (e) => {
       'worklet';
-      x.value = Math.max(0, Math.min(e.translationX, MOST));
-      const far = e.translationX >= FAR;
+      x.value = Math.max(-MOST, Math.min(e.translationX, MOST));
+      if (e.translationX < 0 && !redAsked.value) {
+        redAsked.value = true;
+        scheduleOnRN(setRed, true);
+      }
+      const far = Math.abs(e.translationX) >= FAR;
       if (far && !ready.value) scheduleOnRN(click); // you can feel when letting go will count
       ready.value = far;
     },
     onDeactivate: (e) => {
       'worklet';
       if (!e.canceled && e.translationX >= FAR) scheduleOnRN(onQueue);
+      if (!e.canceled && e.translationX <= -FAR) scheduleOnRN(onRemove);
       ready.value = false;
       x.value = withSpring(0, LAND);
     },
   });
 
-  const opened = useAnimatedStyle(() => ({ width: x.value, opacity: x.value >= FAR ? 1 : 0.55 }));
+  // Only transforms and opacity change: a changing width would lay the row out again on every frame.
+  // Each strip slides in behind a fixed window, and its icon slides the other way so it stays put.
+  const queueIn = useAnimatedStyle(() => ({ transform: [{ translateX: Math.max(x.value, 0) - MOST }], opacity: x.value >= FAR ? 1 : 0.55 }));
+  const queueIcon = useAnimatedStyle(() => ({ transform: [{ translateX: MOST - Math.max(x.value, 0) }] }));
+  const removeIn = useAnimatedStyle(() => ({ transform: [{ translateX: MOST + Math.min(x.value, 0) }], opacity: x.value <= -FAR ? 1 : 0.55 }));
+  const removeIcon = useAnimatedStyle(() => ({ transform: [{ translateX: -MOST - Math.min(x.value, 0) }] }));
   const slid = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
 
   return (
     <GestureDetector gesture={swipe}>
       <View>
-        <Reanimated.View testID={`swipe-colour-${id}`} pointerEvents="none" style={[styles.strip, { backgroundColor: colour }, opened]}>
-          <Ionicons name="list" size={24} color={INK} style={styles.icon} />
-        </Reanimated.View>
+        <View pointerEvents="none" style={[styles.window, styles.left]}>
+          <Reanimated.View testID={`swipe-colour-${id}`} style={[styles.strip, { backgroundColor: colour }, queueIn]}>
+            <Reanimated.View style={queueIcon}>
+              <Ionicons name="list" size={24} color={INK} style={styles.icon} />
+            </Reanimated.View>
+          </Reanimated.View>
+        </View>
+        {red && (
+          <View pointerEvents="none" style={[styles.window, styles.right]}>
+            <Reanimated.View testID={`swipe-remove-${id}`} style={[styles.strip, styles.red, removeIn]}>
+              <Reanimated.View style={removeIcon}>
+                <Ionicons name="remove" size={24} color="#fff" style={styles.icon} />
+              </Reanimated.View>
+            </Reanimated.View>
+          </View>
+        )}
         <Reanimated.View style={slid}>{children}</Reanimated.View>
       </View>
     </GestureDetector>
@@ -55,6 +84,10 @@ export function SwipeToQueue({ id, onQueue, colour, children }: { id: string; on
 }
 
 const styles = StyleSheet.create({
-  strip: { position: 'absolute', left: 0, top: 6, bottom: 6, borderRadius: 8, overflow: 'hidden', justifyContent: 'center' },
-  icon: { marginLeft: 16, width: 24 },
+  window: { position: 'absolute', top: 6, bottom: 6, width: MOST, borderRadius: 8, overflow: 'hidden' },
+  left: { left: 0 },
+  right: { right: 0 },
+  strip: { width: MOST, height: '100%', borderRadius: 8, justifyContent: 'center' },
+  red: { backgroundColor: RED, alignItems: 'flex-end' },
+  icon: { marginHorizontal: 16, width: 24 },
 });

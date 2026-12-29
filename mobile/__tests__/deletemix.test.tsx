@@ -1,13 +1,11 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, screen } from '@testing-library/react-native';
-import { Alert } from 'react-native';
 import { standInServer } from '../standIn';
-import { choose, openAppFresh, press, server, startApp, wait } from '../test-utils/helpers';
+import { choose, nameIt, openAppFresh, press, server, startApp, wait } from '../test-utils/helpers';
 
 const openMenu = () => press(screen.getByLabelText('Change Mix'));
 const answer = async (label: string) => {
-  const buttons = jest.mocked(Alert.alert).mock.calls.at(-1)![2]!;
-  await act(async () => buttons.find((b) => b.text === label)!.onPress?.());
+  await choose(label);
   await wait(100);
 };
 
@@ -18,15 +16,15 @@ async function onRoadMix() {
   await openMenu();
   await choose('Road Mix');
   await wait(100);
-  jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-  await openMenu();
 }
 afterEach(() => jest.useRealTimers());
 
 test('deleting a Mix asks first, then removes it and goes back to Car Mix', async () => {
   await onRoadMix();
+  await openMenu();
   await choose('Delete this Mix');
-  expect(jest.mocked(Alert.alert).mock.calls.at(-1)![0]).toBe('Are you sure?');
+  expect(screen.getByText('Delete Road Mix?')).toBeTruthy();
+  expect(screen.getByText('Road Mix and its songs will be gone from both phones.')).toBeTruthy();
   expect(server.state.mixes).toHaveLength(2); // asking is not deleting
   await answer('Delete');
   expect(server.state.mixes.map((m) => m.name)).toEqual(['Car Mix']);
@@ -35,8 +33,9 @@ test('deleting a Mix asks first, then removes it and goes back to Car Mix', asyn
 
 test('saying no keeps the Mix', async () => {
   await onRoadMix();
+  await openMenu();
   await choose('Delete this Mix');
-  await answer('Cancel');
+  await answer('Keep it');
   expect(server.state.mixes).toHaveLength(2);
 });
 
@@ -54,7 +53,6 @@ test('Car Mix can be deleted, and another Mix takes its place', async () => {
   await openAppFresh();
   server.state.mixes.push({ id: 'road', name: 'Road Mix' });
   await wait(4000);
-  jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   await deleteShown();
   expect(screen.getByTestId('mix-name').props.children).toBe('Road Mix');
 });
@@ -71,10 +69,8 @@ test('deleting the last Mix offers to make one, with nothing to play or host', a
 test('Make a Mix asks for a name and shows the new Mix', async () => {
   await openAppFresh();
   await otherPhoneDeletesAll();
-  const prompt = jest.spyOn(Alert, 'prompt').mockImplementation(() => {});
   await press(screen.getByText('Make a Mix'));
-  const done = prompt.mock.calls.at(-1)![2] as (name: string) => void;
-  await act(async () => done('Road Mix'));
+  await nameIt('Name your Mix', 'Road Mix', 'Create');
   await wait(1000);
   expect(screen.getByTestId('mix-name').props.children).toBe('Road Mix');
   expect(screen.queryByText('No Mixes yet')).toBeNull();
@@ -144,7 +140,6 @@ test('a save that fails because the Mix went does not reopen the box over anothe
   await onRoadMix();
   await press(screen.getByLabelText('Edit description'));
   await fireEvent.changeText(screen.getByLabelText('Description'), 'for the road');
-  jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   server.describeMix = async () => Promise.reject(new Error('That Mix is gone.'));
   server.state.mixes = server.state.mixes.filter((m) => m.id !== 'road');
   await press(screen.getByLabelText('Save description'));
@@ -191,12 +186,10 @@ test('a slow connection still loads, and never claims the Mix is empty', async (
 
 test('a new Mix made just after the last one went shows none of its songs', async () => {
   await openAppFresh();
-  const prompt = jest.spyOn(Alert, 'prompt').mockImplementation(() => {});
   await press(screen.getByLabelText('Change Mix'));
   server.state.mixes = [];
-  await choose('New Mix…');
-  const done = prompt.mock.calls.at(-1)![2] as (name: string) => void;
-  await act(async () => done('Fresh'));
+  await choose('+ New Mix');
+  await nameIt('Name your Mix', 'Fresh', 'Create');
   await wait(500);
   expect(screen.getByTestId('mix-name').props.children).toBe('Fresh');
   expect(screen.queryByTestId('row-Great Guy')).toBeNull();

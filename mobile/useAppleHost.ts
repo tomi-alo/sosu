@@ -1,7 +1,7 @@
 // On the Apple Music phone while it is on aux: play the music here, tell the server what is playing, and
 // carry out the other phone's taps. The server holds the queue; this keeps the player matching it.
 import { useEffect, useRef } from 'react';
-import { Alert } from 'react-native';
+import { notice as tell } from './Cards';
 import type { ApplePlayer, Wanted } from './modules/apple-player';
 import type { Drive, Home, HostCommand, MixSong, QueueRow, Server } from './server';
 import { within } from './useMix';
@@ -42,6 +42,9 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
     let ahead: Wanted[] = []; // what the player was last told comes next
     let anchor: string | null = null; // the last Mix song reached, which the Mix carries on from
     const played = new Set<string>(); // queue items this phone has started
+    let playing: string | null = null;
+    let before: string | null = null; // the song ahead of this one
+    let wentBack = false;
     // read here, not taken from the screen: the screen stops asking when the app is put away
     let drive: Drive | null = latest.current.drive;
     let queue: QueueRow[] = latest.current.queue;
@@ -112,6 +115,14 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
 
     // Songs the player went past, even while this app was asleep.
     function notice(current: string | null) {
+      if (current !== playing) {
+        // Previous lands on a song that, with the Mix wrapped round, is also at the far end of what comes next.
+        // Taken as moving forward, it would mark the whole queue played
+        wentBack = current === before && current !== ahead[0]?.trackId;
+        before = playing;
+        playing = current;
+      }
+      if (wentBack) return;
       const at = ahead.findIndex((song) => song.trackId === current);
       if (at < 0) return;
       for (const passed of ahead.slice(0, at + 1)) {
@@ -160,7 +171,7 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
         try {
           if (await player.authorize()) break;
           if (!running) return;
-          Alert.alert('sosu needs your permission and an Apple Music subscription to play.');
+          tell('sosu needs your permission and an Apple Music subscription to play.', { bad: true, sticky: true });
           await server.player(drive!.mixId, 'end', { session_id: sessionId }).catch(() => {});
           return;
         } catch {

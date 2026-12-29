@@ -42,7 +42,7 @@ test('playlists go one at a time, and a bad one does not stop the next', async (
   await openAppFresh();
   const imports = jest.spyOn(server, 'importSongs').mockRejectedValueOnce(new ServerError('playlist_closed', 'Spotify would not open that playlist.')).mockResolvedValue(reply());
   await pick('Drive', 'Gym');
-  expect(imports.mock.calls.map((c) => c[1])).toEqual([{ spotify_playlist_ids: ['p1'] }, { spotify_playlist_ids: ['p2'] }]);
+  expect(imports.mock.calls.map((c) => c[1])).toMatchObject([{ spotify_playlist_ids: ['p1'] }, { spotify_playlist_ids: ['p2'] }]);
   expect(screen.getByText('Spotify would not open that playlist.')).toBeTruthy();
   expect(screen.getByText('1 new')).toBeTruthy();
 });

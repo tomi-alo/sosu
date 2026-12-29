@@ -1,0 +1,135 @@
+// "Import history": what each import brought in, and one import up close.
+import { Ionicons } from '@expo/vector-icons';
+import { useEffect, useState } from 'react';
+import { Image, StyleSheet, Text, View } from 'react-native';
+import { Appear, Loading, Springy } from './Motion';
+import type { Imported, ImportedSong, Server } from './server';
+import { within } from './useMix';
+
+const FIRST = 5; // added songs shown before "Show all"
+const GIVE_UP_MS = 20000;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+type Colors = { card: string; text: string; soft: string; me: string; her: string; herText: string };
+
+const day = (at: Date) => (at.toDateString() === new Date().toDateString() ? 'Today' : `${MONTHS[at.getMonth()]} ${at.getDate()}`);
+const time = (at: Date) => `${at.getHours() % 12 || 12}:${String(at.getMinutes()).padStart(2, '0')}`;
+const only = (songs: ImportedSong[], status: ImportedSong['status']) => songs.filter((song) => song.status === status);
+
+function outcome(songs: ImportedSong[]) {
+  const added = only(songs, 'matched').length;
+  if (added) return `${added} ${added === 1 ? 'song' : 'songs'} added`;
+  return only(songs, 'pending').length ? 'Not finished' : 'Nothing new';
+}
+
+type HistoryProps = {
+  server: Server;
+  mixId: string;
+  list: Imported[] | null; // kept by the caller, so coming back has something to show while it asks again
+  onList: (list: Imported[]) => void;
+  onOpen: (one: Imported) => void;
+  colors: Colors;
+};
+
+export function ImportHistory({ server, mixId, list, onList, onOpen, colors }: HistoryProps) {
+  const [failed, setFailed] = useState<string | null>(null);
+  const styles = makeStyles(colors);
+
+  async function load() {
+    setFailed(null);
+    try {
+      onList(await within(server.imports(mixId), GIVE_UP_MS));
+    } catch (error) {
+      setFailed((error as Error).message);
+    }
+  }
+  useEffect(() => {
+    load();
+  }, [mixId]);
+
+  return (
+    <View style={styles.list}>
+      {!list && !failed && <Loading colour={colors.card} rows={3} />}
+      {!list && failed && (
+        <>
+          <Text style={styles.soft}>{failed}</Text>
+          <Springy style={styles.more} onPress={load}>
+            <Text style={styles.strong}>Try again</Text>
+          </Springy>
+        </>
+      )}
+      {list?.length === 0 && <Text style={styles.soft}>Nothing imported yet</Text>}
+      {list?.map((one, place) => (
+        <Appear key={one.id} delay={Math.min(place, 8) * 40}>
+          <Springy style={styles.entry} onPress={() => onOpen(one)} accessibilityLabel={one.name}>
+            <View testID={`dot-${one.id}`} style={[styles.dot, { backgroundColor: one.kind === 'link' ? colors.her : colors.me }]} />
+            <View style={styles.words}>
+              <Text style={styles.name} numberOfLines={1}>{one.name}</Text>
+              <Text style={styles.soft}>{outcome(one.songs)} · {day(new Date(one.at))}</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color={colors.soft} />
+          </Springy>
+        </Appear>
+      ))}
+    </View>
+  );
+}
+
+export function ImportDetail({ one, colors }: { one: Imported; colors: Colors }) {
+  const [all, setAll] = useState(false);
+  const styles = makeStyles(colors);
+  const added = only(one.songs, 'matched');
+  const unmatched = only(one.songs, 'unmatched');
+  const at = new Date(one.at);
+
+  return (
+    <View>
+      <Text style={[styles.soft, styles.under]}>{outcome(one.songs)} · {day(at)}, {time(at)}</Text>
+      {one.kind === 'link' && (
+        <View style={styles.link}>
+          <Text style={styles.linkText} numberOfLines={1} selectable>{one.source.replace(/^https?:\/\//, '')}</Text>
+        </View>
+      )}
+
+      {added.length > 0 && <Text style={styles.label}>Added</Text>}
+      {(all ? added : added.slice(0, FIRST)).map((song, place) => (
+        <View key={place} style={styles.song}>
+          {song.image ? <Image source={{ uri: song.image }} style={styles.cover} /> : <View style={styles.cover} />}
+          <View style={styles.words}>
+            <Text style={styles.body} numberOfLines={1}>{song.title}</Text>
+            <Text style={styles.soft} numberOfLines={1}>{song.artist}</Text>
+          </View>
+        </View>
+      ))}
+      {!all && added.length > FIRST && (
+        <Springy style={styles.more} onPress={() => setAll(true)}>
+          <Text style={styles.strong}>Show all {added.length}</Text>
+        </Springy>
+      )}
+
+      {unmatched.length > 0 && <Text style={styles.label}>Couldn't be matched</Text>}
+      {unmatched.map((song, place) => (
+        <Text key={place} style={styles.body}>{song.title} · {song.artist}</Text>
+      ))}
+    </View>
+  );
+}
+
+const makeStyles = (colors: Colors) =>
+  StyleSheet.create({
+    list: { marginTop: 12 },
+    entry: { height: 72, flexDirection: 'row', alignItems: 'center', gap: 12, borderBottomWidth: 1, borderBottomColor: colors.card },
+    dot: { width: 10, height: 10, borderRadius: 5 },
+    words: { flex: 1 },
+    name: { color: colors.text, fontSize: 16 },
+    under: { marginTop: 4 },
+    link: { height: 44, marginTop: 12, paddingHorizontal: 16, borderRadius: 22, backgroundColor: colors.card, justifyContent: 'center' },
+    linkText: { color: colors.herText, fontSize: 14 },
+    label: { color: colors.soft, fontSize: 14, marginTop: 24, marginBottom: 4 },
+    song: { height: 60, flexDirection: 'row', alignItems: 'center', gap: 12 },
+    cover: { width: 48, height: 48, borderRadius: 4, backgroundColor: colors.card },
+    more: { minHeight: 44, justifyContent: 'center' },
+    strong: { color: colors.text, fontSize: 15, fontWeight: '600' },
+    body: { color: colors.text, fontSize: 15 },
+    soft: { color: colors.soft, fontSize: 14 },
+  });

@@ -1,6 +1,6 @@
 // A pretend server, for the tests and for trying screens with no mobile/.env.
 // Awkward on purpose, like the real one: what is playing only changes when Spotify is "looked at" (tick).
-import { type Drive, type HostCommand, type Mix, type MixSong, type QueueRow, type Server, ServerError, type Service, type Track } from './server';
+import { type Drive, type HostCommand, type Imported, type Mix, type MixSong, type QueueRow, type Server, ServerError, type Service, type Track } from './server';
 
 const TITLES: [string, string, boolean][] = [
   ['Great Guy', 'Asake', true],
@@ -33,6 +33,7 @@ export function standInServer(options: Options = {}) {
     mixes: [{ id: 'mix', name: 'Car Mix' }] as Mix[],
     added: {} as Record<string, MixSong[]>, // songs of the other Mixes
     commands: [] as HostCommand[], // taps waiting for the Apple phone
+    imports: [] as Imported[], // newest first
   };
   let made = 0;
 
@@ -173,8 +174,17 @@ export function standInServer(options: Options = {}) {
       return [{ id: 'p1', name: 'Drive', songs: 2 }, { id: 'p2', name: 'Gym', songs: 3 }];
     },
     async importSongs(_mixId, source) {
-      log(`import ${source.apple_link ?? source.spotify_playlist_ids?.join()}`);
+      const from = source.apple_link ?? source.spotify_playlist_ids!.join();
+      log(`import ${from}`);
+      const id = `${source.run_id} ${from}`;
+      if (!state.imports.some((one) => one.id === id)) {
+        const songs = state.songs.slice(0, 2).map((s) => ({ title: s.title, artist: s.artist, image: s.image, status: 'matched' as const }));
+        state.imports.unshift({ id, kind: source.apple_link ? 'link' : 'spotify', source: from, name: source.name!, at: new Date().toISOString(), songs });
+      }
       return { sources: [{ source: 'x', ok: true, songs: 2 }], added: 2, matched: 2, remaining: 0, unmatched: [] };
+    },
+    async imports() {
+      return [...state.imports];
     },
     async search(q) {
       log(`search ${q}`);

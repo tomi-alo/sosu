@@ -32,6 +32,8 @@ export type ImportReply = {
   remaining: number;
   unmatched: { title: string; artist: string }[];
 };
+export type ImportedSong = { title: string; artist: string; image: string | null; status: 'matched' | 'unmatched' | 'pending' | 'duplicate' };
+export type Imported = { id: string; kind: 'link' | 'spotify'; source: string; name: string; at: string; songs: ImportedSong[] };
 export type PlayerAction = 'pause' | 'resume' | 'next' | 'previous' | 'shuffle' | 'end' | 'play' | 'seek';
 
 export type HostCommand = { action: 'pause' | 'resume' | 'next' | 'previous' | 'play' | 'seek'; trackId: string | null; itemId: string | null; positionMs?: number };
@@ -58,7 +60,9 @@ export interface Server {
   queueMove(itemId: string, place: number): Promise<void>;
   queueRemove(itemId: string): Promise<void>;
   playlists(mixId: string): Promise<Playlist[]>;
-  importSongs(mixId: string, source: { apple_link?: string; spotify_playlist_ids?: string[] }): Promise<ImportReply>;
+  // the calls of one import share a run_id, so the history shows them as one line
+  importSongs(mixId: string, source: { apple_link?: string; spotify_playlist_ids?: string[]; name?: string; run_id?: string }): Promise<ImportReply>;
+  imports(mixId: string): Promise<Imported[]>; // newest first
   search(q: string): Promise<Track[]>;
   addSong(mixId: string, to: 'mix' | 'queue', track: Track): Promise<{ already?: boolean }>;
 }
@@ -71,6 +75,7 @@ export class ServerError extends Error {
 
 const NO_ANSWER = () => new ServerError(CODE.offline, "Couldn't reach sosu. Try again.");
 const PAGE = 1000; // the database hands out at most this many rows at a time
+const HISTORY = 50;
 
 export function supabaseServer(client: SupabaseClient): Server {
   async function invoke<T>(name: string, body: object): Promise<T> {
@@ -217,6 +222,20 @@ export function supabaseServer(client: SupabaseClient): Server {
     },
     playlists: async (mixId) => (await invoke<{ playlists: Playlist[] }>('import', { action: 'playlists', mix_id: mixId })).playlists,
     importSongs: (mixId, source) => invoke('import', { mix_id: mixId, ...source }),
+    async imports(mixId) {
+      const rows = read(
+        await client.from('imports').select('id, kind, source, name, created_at, songs:mix_songs(title, artist, image_url, match_status)')
+          .eq('mix_id', mixId).order('created_at', { ascending: false }).order('position', { referencedTable: 'songs' }).limit(HISTORY),
+      ) as any[];
+      return rows.map((r) => ({
+        id: r.id,
+        kind: r.kind,
+        source: r.source,
+        name: r.name,
+        at: r.created_at,
+        songs: r.songs.map((s: any) => ({ title: s.title, artist: s.artist, image: s.image_url ?? null, status: s.match_status })),
+      }));
+    },
     search: async (q) => (await invoke<{ results: Track[] }>('search', { q })).results,
     addSong: (mixId, to, track) => invoke('add-song', { mix_id: mixId, to, track }),
   };

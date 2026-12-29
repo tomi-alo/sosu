@@ -41,14 +41,14 @@ test('each call sends the names the server expects', async () => {
   await server.queueAdd('m', 's');
   await server.queueMove('q', 2);
   await server.queueRemove('q');
-  await server.importSongs('m', { spotify_playlist_ids: ['p'] });
+  await server.importSongs('m', { spotify_playlist_ids: ['p'], name: 'Drive', run_id: 'r' });
   expect(sent).toEqual([
     ['on-aux', { mix_id: 'm', shuffle: false }],
     ['player', { mix_id: 'm', action: 'play', song_id: 's' }],
     ['queue_add', { p_mix: 'm', p_song: 's' }],
     ['queue_move', { p_item: 'q', p_place: 2 }],
     ['queue_remove', { p_item: 'q' }],
-    ['import', { mix_id: 'm', spotify_playlist_ids: ['p'] }],
+    ['import', { mix_id: 'm', spotify_playlist_ids: ['p'], name: 'Drive', run_id: 'r' }],
   ]);
 });
 
@@ -76,4 +76,31 @@ test('home works when there are no Mixes at all', async () => {
     return chain;
   };
   await expect(client({ auth: { getSession: async () => ({ data: { session: { user: { id: 't' } } }, error: null }) }, from }).home()).resolves.toBeTruthy();
+});
+
+test('history is the newest 50 imports of this Mix, each with its songs', async () => {
+  const asked: unknown[] = [];
+  const row = { id: 'i', kind: 'link', source: 'l', name: 'n', created_at: 'then', songs: [{ title: 't', artist: 'a', image_url: null, match_status: 'matched' }] };
+  const chain: any = {
+    select: (...args: unknown[]) => (asked.push(['select', ...args]), chain),
+    eq: (...args: unknown[]) => (asked.push(['eq', ...args]), chain),
+    order: (...args: unknown[]) => (asked.push(['order', ...args]), chain),
+    limit: (...args: unknown[]) => (asked.push(['limit', ...args]), chain),
+    then: (done: (reply: object) => void) => done({ data: [row], error: null }),
+  };
+  const got = await client({ from: (name: string) => (asked.push(['from', name]), chain) }).imports('m');
+  expect(got).toEqual([{ id: 'i', kind: 'link', source: 'l', name: 'n', at: 'then', songs: [{ title: 't', artist: 'a', image: null, status: 'matched' }] }]);
+  expect(asked).toEqual([
+    ['from', 'imports'],
+    ['select', 'id, kind, source, name, created_at, songs:mix_songs(title, artist, image_url, match_status)'],
+    ['eq', 'mix_id', 'm'],
+    ['order', 'created_at', { ascending: false }],
+    ['order', 'position', { referencedTable: 'songs' }],
+    ['limit', 50],
+  ]);
+});
+
+test('a history table that is not there yet is an error, never an empty history', async () => {
+  const chain: any = { select: () => chain, eq: () => chain, order: () => chain, limit: () => chain, then: (done: (reply: object) => void) => done({ data: null, error: { code: 'PGRST205', message: 'no table' } }) };
+  await expect(client({ from: () => chain }).imports('m')).rejects.toMatchObject({ code: 'offline' });
 });

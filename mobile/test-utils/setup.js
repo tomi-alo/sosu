@@ -29,6 +29,7 @@ jest.mock('react-native-reanimated', () => {
     },
   };
 });
+jest.mock('expo-crypto', () => ({ randomUUID: () => require('crypto').randomUUID() }));
 // the phone's storage, kept in memory
 jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
 jest.mock('expo-file-system', () => ({

@@ -1,4 +1,5 @@
 // Brings playlists in, one at a time. Lives in the app, so closing the menu does not stop it.
+import * as Crypto from 'expo-crypto';
 import { useRef, useState } from 'react';
 import { type ImportReply, type Playlist, type Server, ServerError } from './server';
 import { CODE } from './words';
@@ -18,7 +19,7 @@ export function useImport(server: Server, mixId: string | undefined, onSongs: ()
   const [mine, setMine] = useState<Playlist[] | null>(null); // kept here so the page has a list to show while it asks again
 
   async function one(source: Source, show: (state: Line['state'], note: string) => void) {
-    const { name: _name, ...body } = source;
+    const body = { ...source, run_id: Crypto.randomUUID() };
     let added = 0;
     let left = Infinity;
     let waits = 0;

@@ -5,8 +5,10 @@ import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-na
 import Reanimated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { SpotifyCard } from './ConnectSpotify';
+import { ImportDetail, ImportHistory } from './ImportHistory';
 import { Appear, Springy } from './Motion';
 import { Playlists, type Importing } from './Playlists';
+import type { Imported } from './server';
 import { SERVICE_NAME } from './words';
 
 export type Mode = 'Auto' | 'Light' | 'Dark';
@@ -33,6 +35,8 @@ type Props = {
 const WIDTH = 312;
 const AWAY = 80; // how far right counts as "take me back"
 
+type Page = 'menu' | 'lists' | 'history' | 'detail';
+
 const LAND = { damping: 32, stiffness: 260, overshootClamping: true }; // no bounce
 
 // a rightward swipe, and nothing else: up and down still scrolls. What you are leaving follows your finger
@@ -57,16 +61,20 @@ function useSwipeBack(testID: string, width: number, back: () => void) {
 }
 
 export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, onPhoto, mode, onMode, colors, veil, onSignOut, startPage, importing }: Props) {
-  const [page, setPage] = useState<'menu' | 'lists'>('menu');
+  const [page, setPage] = useState<Page>('menu');
+  const [past, setPast] = useState<{ mixId: string; list: Imported[] } | null>(null); // the history last read, and whose
+  const [opened, setOpened] = useState<Imported | null>(null);
   const slide = useRef(new Animated.Value(WIDTH)).current;
   const [explaining, setExplaining] = useState(false); // why the service can't be switched
   const styles = makeStyles(colors);
   const screen = useWindowDimensions().width;
   const shut = useSwipeBack('menu-swipe', WIDTH, onClose);
   const toMenu = useSwipeBack('lists-swipe', screen, () => setPage('menu'));
+  const toLists = useSwipeBack('history-swipe', screen, () => setPage('lists'));
+  const toHistory = useSwipeBack('detail-swipe', screen, () => setPage('history'));
   // whatever was swiped off comes back in its place the next time it is shown
   useEffect(() => {
-    if (visible) shut.x.value = toMenu.x.value = 0;
+    if (visible) shut.x.value = toMenu.x.value = toLists.x.value = toHistory.x.value = 0;
   }, [visible, page]);
 
   useEffect(() => {
@@ -78,12 +86,19 @@ export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, 
   }, [visible]);
 
   const chevron = <Ionicons name="chevron-forward" size={20} color={colors.soft} />;
+  // every page past the menu goes back exactly one step
+  const under = {
+    lists: { swipe: toMenu, back: 'menu', title: 'Our playlists' },
+    history: { swipe: toLists, back: 'lists', title: 'Import history' },
+    detail: { swipe: toHistory, back: 'history', title: opened?.name },
+  } as const;
+  const here = page === 'menu' ? null : under[page];
 
   return (
     <Modal visible={visible} animationType="fade" transparent onRequestClose={onClose}>
       {/* a Modal is its own window, so gestures need their own root inside it */}
       <GestureHandlerRootView style={styles.fill}>
-      {page === 'menu' ? (
+      {!here ? (
         <GestureDetector key="menu" gesture={shut.gesture}>
         <View style={styles.fill}>
           <Pressable style={styles.dim} onPress={onClose} accessibilityLabel="Close menu" />
@@ -144,19 +159,44 @@ export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, 
         </View>
         </GestureDetector>
       ) : (
-        <GestureDetector key="lists" gesture={toMenu.gesture}>
+        <GestureDetector key={page} gesture={here.swipe.gesture}>
         <View style={styles.fill}>
         <View pointerEvents="none" style={styles.dim} />
-        <Reanimated.View style={[styles.fill, toMenu.style]}>
+        <Reanimated.View style={[styles.fill, here.swipe.style]}>
         <Appear from="right" style={styles.page}>
         <ScrollView contentContainerStyle={styles.pageContent} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets alwaysBounceVertical={false} directionalLockEnabled>
-          <Springy style={styles.back} onPress={() => setPage('menu')} accessibilityLabel="Back">
+          <Springy style={styles.back} onPress={() => setPage(here.back)} accessibilityLabel="Back">
             <Ionicons name="chevron-back" size={24} color={colors.text} />
           </Springy>
-          <Text style={styles.title}>Our playlists</Text>
-          <Text style={[styles.soft, styles.under]}>Songs go into {importing.mixName}</Text>
+          <Text style={styles.title}>{here.title}</Text>
 
-          <Playlists {...importing} colors={colors} />
+          {page === 'lists' && (
+            <>
+              <Text style={[styles.soft, styles.under]}>Songs go into {importing.mixName}</Text>
+              <Springy style={[styles.card, styles.row, styles.past]} onPress={() => setPage('history')} accessibilityLabel="Import history">
+                <Text style={styles.strong}>Import history</Text>
+                {chevron}
+              </Springy>
+              <Playlists {...importing} colors={colors} />
+            </>
+          )}
+          {page === 'history' && importing.mixId && (
+            <>
+              <Text style={[styles.soft, styles.under]}>{importing.mixName}</Text>
+              <ImportHistory
+                server={importing.server}
+                mixId={importing.mixId}
+                list={past?.mixId === importing.mixId ? past.list : null}
+                onList={(list) => setPast({ mixId: importing.mixId!, list })}
+                onOpen={(one) => {
+                  setOpened(one);
+                  setPage('detail');
+                }}
+                colors={colors}
+              />
+            </>
+          )}
+          {page === 'detail' && opened && <ImportDetail one={opened} colors={colors} />}
         </ScrollView>
         </Appear>
         </Reanimated.View>
@@ -193,6 +233,7 @@ const makeStyles = (colors: Colors) =>
     segment: { flex: 1, height: 44, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
     chosen: { backgroundColor: colors.line },
     card: { padding: 16, borderRadius: 16, backgroundColor: colors.card },
+    past: { marginTop: 20, minHeight: 56 },
     row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
     line: { height: 44, marginVertical: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
     foot: { marginTop: 'auto', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },

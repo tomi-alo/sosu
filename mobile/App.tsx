@@ -25,7 +25,7 @@ import { JoinSheet, LiveBar } from './JoinSession';
 import { MakeMix, NoMixes } from './NoMixes';
 import { NoSongs } from './NoSongs';
 import { useMix } from './useMix';
-import { dark, light, RED, RED_ON_DARK, VEIL } from './colors';
+import { dark, light, RED, RED_ON_DARK, VEIL, INK } from './colors';
 import { EmptyCard, FadeIn, MiniSwipe } from './MiniSwipe';
 import { Player, type Song } from './Player';
 import { SERVICE, SERVICE_NAME } from './words';
@@ -89,6 +89,10 @@ export default function App({ server, player = null, library = null, onSignOut }
   const orange = (id: string | null) => id === mix.home?.spotifyId;
 
   const songs = mix.songs ?? [];
+  const [only, setOnly] = useState<boolean | null>(null); // whose songs to show: true = Tomi's, null = everyone's
+  useEffect(() => setOnly(null), [mix.mixId]);
+  const shown = only === null ? songs : songs.filter((song) => orange(song.ownerId) === only);
+  const onlyName = only === null ? '' : only ? orangeName : blueName;
   const [selection, setSelection] = useState<ReadonlySet<string> | null>(null); // null = not picking
   const selecting = selection !== null;
   const chosen = selection ? songs.filter((song) => selection.has(song.id)).map((song) => song.id) : [];
@@ -492,8 +496,8 @@ export default function App({ server, player = null, library = null, onSignOut }
     setSelection(next);
   }
   function selectAll() {
-    if (songs.length > MOST_REMOVED) tooMany();
-    setSelection(new Set(songs.slice(0, MOST_REMOVED).map((song) => song.id)));
+    if (shown.length > MOST_REMOVED) tooMany();
+    setSelection(new Set(shown.slice(0, MOST_REMOVED).map((song) => song.id)));
   }
 
   async function songMenu(song: MixSong) {
@@ -601,7 +605,7 @@ export default function App({ server, player = null, library = null, onSignOut }
             <Springy style={styles.pickSide} onPress={() => setSelection(null)} accessibilityRole="button">
               <Text style={styles.pickCancel}>Cancel</Text>
             </Springy>
-            <Text style={styles.pickMix} numberOfLines={1}>{mixName}</Text>
+            <Text style={styles.pickMix} numberOfLines={1}>{onlyName ? `${mixName} · ${onlyName}'s` : mixName}</Text>
             <Springy style={[styles.pickSide, styles.pickEnd]} onPress={selectAll} accessibilityRole="button">
               <Text style={styles.pickAll}>All</Text>
             </Springy>
@@ -648,19 +652,29 @@ export default function App({ server, player = null, library = null, onSignOut }
             <Ionicons name="chevron-down" size={16} color={colors.soft} />
           </Springy>
           <View style={styles.faces}>
-            {people.map((person, place) => (
-              <View key={place} style={[styles.face, { borderColor: person.ring }, place > 0 && styles.overlap]} accessible accessibilityLabel={`${person.name}'s photo`}>
-                {person.photo ? (
-                  <Image testID="face-photo" source={{ uri: person.photo }} style={styles.coverImage} />
-                ) : (
-                  <Text style={styles.faceLetter}>{person.name.charAt(0).toUpperCase()}</Text>
-                )}
-              </View>
-            ))}
+            {people.map((person, place) => {
+              const tomis = place === 0;
+              const on = only === tomis;
+              return (
+                <Springy key={place} style={styles.faceTap} onPress={() => setOnly(on ? null : tomis)} accessibilityRole="button" accessibilityLabel={`Show only ${person.name}'s songs`} accessibilityState={{ selected: on }}>
+                  <View style={[styles.faceHalo, on && { borderColor: person.ring }]}>
+                    <View style={[styles.face, { borderColor: person.ring }, on && { backgroundColor: person.ring }]} accessible accessibilityLabel={`${person.name}'s photo`}>
+                      {person.photo ? (
+                        <Image testID="face-photo" source={{ uri: person.photo }} style={styles.coverImage} />
+                      ) : (
+                        <Text style={[styles.faceLetter, on && styles.faceLetterOn]}>{person.name.charAt(0).toUpperCase()}</Text>
+                      )}
+                    </View>
+                  </View>
+                </Springy>
+              );
+            })}
           </View>
         </View>
         <Still onPress={() => mix.mixId && setEditing({ mixId: mix.mixId, text: about })} accessibilityLabel="Edit description">
-          <Text style={styles.description}>{about || 'Add a description'}</Text>
+          <Text style={[styles.description, only !== null && { color: only ? colors.meText : colors.herText }]}>
+            {only === null ? about || 'Add a description' : `Only ${onlyName}'s songs`}
+          </Text>
         </Still>
         <View style={styles.playRow}>
           <View style={styles.playSide}>
@@ -699,13 +713,13 @@ export default function App({ server, player = null, library = null, onSignOut }
 
         {/* song list; the heart on the right says whose song it is */}
         <View>
-          {songs.map((song, place) => (
+          {shown.map((song, place) => (
             <Appear key={song.id} delay={Math.min(place, 8) * 40}>
               {songRow(song, '')}
             </Appear>
           ))}
         </View>
-        {songs.length > 0 && <Text style={styles.end}>End of playlist</Text>}
+        {songs.length > 0 && <Text style={styles.end}>{shown.length ? 'End of playlist' : `No songs from ${onlyName} here yet`}</Text>}
         </>
         )}
       </ScrollView>
@@ -906,8 +920,10 @@ const makeStyles = (colors: typeof dark) =>
     mixName: { color: colors.text, fontSize: 24, fontWeight: '600', flexShrink: 1 },
     mixButton: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 44, flexShrink: 1 },
     faces: { flexDirection: 'row' },
+    faceTap: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+    faceHalo: { width: 40, height: 40, borderRadius: 20, borderWidth: 2, borderColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
+    faceLetterOn: { color: INK },
     face: { width: 32, height: 32, borderRadius: 16, borderWidth: 2, overflow: 'hidden', backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
-    overlap: { marginLeft: -8 },
     faceLetter: { color: colors.text, fontSize: 13, fontWeight: '600' },
     add: { height: 44, borderRadius: 22, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.card },
     addText: { color: colors.text, fontSize: 15, fontWeight: '600' },

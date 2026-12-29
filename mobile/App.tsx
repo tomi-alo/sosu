@@ -6,12 +6,12 @@ import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { Appear, Loading, Pop, Springy, Still } from './Motion';
+import { Appear, Loading, Pop, Springy, Still, Swap } from './Motion';
 import { SongRow } from './SongRow';
 import { ask, askName, CardHost, cardOpen, dismissCard, notice, pick, UnlessCard } from './Cards';
 import { ShuffleButton } from './ShuffleButton';
 import { Sidebar, type Mode } from './Sidebar';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useDeferredValue } from 'react';
 import { Animated, AppState, Easing, Image, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View } from 'react-native';
 import type { QueueSong } from './CircleQueue';
 import { Search } from './Search';
@@ -91,7 +91,9 @@ export default function App({ server, player = null, library = null, onSignOut }
   const songs = mix.songs ?? [];
   const [only, setOnly] = useState<boolean | null>(null); // whose songs to show: true = Tomi's, null = everyone's
   useEffect(() => setOnly(null), [mix.mixId]);
-  const shown = only === null ? songs : songs.filter((song) => orange(song.ownerId) === only);
+  // the face answers the tap at once; a long list takes a moment to follow
+  const listOf = useDeferredValue(only);
+  const shown = listOf === null ? songs : songs.filter((song) => orange(song.ownerId) === listOf);
   const onlyName = only === null ? '' : only ? orangeName : blueName;
   const [selection, setSelection] = useState<ReadonlySet<string> | null>(null); // null = not picking
   const selecting = selection !== null;
@@ -656,7 +658,10 @@ export default function App({ server, player = null, library = null, onSignOut }
               const tomis = place === 0;
               const on = only === tomis;
               return (
-                <Springy key={place} style={styles.faceTap} onPress={() => setOnly(on ? null : tomis)} accessibilityRole="button" accessibilityLabel={`Show only ${person.name}'s songs`} accessibilityState={{ selected: on }}>
+                <Springy key={place} style={styles.faceTap} onPress={() => {
+                  Haptics.impactAsync();
+                  setOnly(on ? null : tomis);
+                }} accessibilityRole="button" accessibilityLabel={`Show ${person.name}'s songs`} accessibilityState={{ selected: on }}>
                   <View style={[styles.faceHalo, on && { borderColor: person.ring }]}>
                     <View style={[styles.face, { borderColor: person.ring }, on && { backgroundColor: person.ring }]} accessible accessibilityLabel={`${person.name}'s photo`}>
                       {person.photo ? (
@@ -673,7 +678,7 @@ export default function App({ server, player = null, library = null, onSignOut }
         </View>
         <Still onPress={() => mix.mixId && setEditing({ mixId: mix.mixId, text: about })} accessibilityLabel="Edit description">
           <Text style={[styles.description, only !== null && { color: only ? colors.meText : colors.herText }]}>
-            {only === null ? about || 'Add a description' : `Only ${onlyName}'s songs`}
+            {only === null ? about || 'Add a description' : `${onlyName}'s songs`}
           </Text>
         </Still>
         <View style={styles.playRow}>
@@ -713,11 +718,13 @@ export default function App({ server, player = null, library = null, onSignOut }
 
         {/* song list; the heart on the right says whose song it is */}
         <View>
+          <Swap of={listOf} busy={only !== listOf}>
           {shown.map((song, place) => (
             <Appear key={song.id} delay={Math.min(place, 8) * 40}>
               {songRow(song, '')}
             </Appear>
           ))}
+          </Swap>
         </View>
         {songs.length > 0 && <Text style={styles.end}>{shown.length ? 'End of playlist' : `No songs from ${onlyName} here yet`}</Text>}
         </>

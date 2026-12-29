@@ -5,7 +5,7 @@ import { openAppFresh, press, server, startApp } from '../test-utils/helpers';
 
 afterEach(() => jest.useRealTimers());
 
-const face = (name: string) => screen.getByLabelText(`Show only ${name}'s songs`);
+const face = (name: string) => screen.getByLabelText(`Show ${name}'s songs`);
 const row = (title: string) => screen.queryByTestId(`row-${title}`);
 const rows = () => screen.queryAllByTestId(/^row-/).length;
 
@@ -15,6 +15,7 @@ test('a face shows only that person, and a second tap brings everyone back', asy
   const tomis = server.state.songs.filter((song) => song.ownerId === 'tomi');
   const hers = server.state.songs.filter((song) => song.ownerId === 'her');
   await press(face('Tomi'));
+  expect(screen.getByText("Tomi's songs")).toBeTruthy();
   expect(rows()).toBe(tomis.length);
   expect(row(hers[0].title)).toBeNull();
   expect(face('Tomi').props.accessibilityState).toEqual({ selected: true });

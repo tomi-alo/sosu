@@ -73,6 +73,22 @@ export function Appear({ from = 'below', delay = 0, style, children }: { from?: 
   return <Animated.View style={[style, { opacity: amount, transform: [move] }]}>{children}</Animated.View>;
 }
 
+// a list that is being changed for another: dim while it is worked out, then it settles in
+export function Swap({ of, busy, children }: { of: unknown; busy: boolean; children: ReactNode }) {
+  const amount = useRef(new Animated.Value(1)).current;
+  const shown = useRef(of);
+
+  useEffect(() => {
+    if (shown.current === of) return; // the list it opened with does not need announcing
+    shown.current = of;
+    amount.setValue(0.2);
+    Animated.timing(amount, { toValue: 1, duration: 260, useNativeDriver: true }).start();
+  }, [of, amount]);
+
+  const translateY = amount.interpolate({ inputRange: [0.2, 1], outputRange: [10, 0] });
+  return <Animated.View style={{ opacity: busy ? 0.2 : amount, transform: [{ translateY }] }}>{children}</Animated.View>;
+}
+
 // the shape of the songs that are on their way, breathing while we wait
 export function Loading({ colour, rows = 4 }: { colour: string; rows?: number }) {
   const glow = useRef(new Animated.Value(0.35)).current;

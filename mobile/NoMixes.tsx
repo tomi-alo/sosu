@@ -65,7 +65,7 @@ export function MakeMix({ people, colors, onPress }: { people: Person[]; colors:
 }
 
 const styles = StyleSheet.create({
-  card: { marginTop: 24, aspectRatio: 4 / 3, borderRadius: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
+  card: { marginTop: 24, width: '100%', aspectRatio: 4 / 3, borderRadius: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
   face: { width: 96, height: 96, borderRadius: 48, borderWidth: 3, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   overlap: { marginLeft: -18 },
   photo: { width: '100%', height: '100%' },

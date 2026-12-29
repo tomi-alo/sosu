@@ -50,8 +50,8 @@ export const SongRow = memo(function SongRow({ song, where, colors, cover, warm,
           )}
         </View>
         <View style={styles.words}>
-          <Text style={[styles.title, now && { color: warm ? colors.meText : colors.herText, fontWeight: '700' }]}>{song.title}</Text>
-          <Text style={styles.artist}>{song.artist}{song.seconds ? ` · ${clock(song.seconds)}` : ''}</Text>
+          <Text style={[styles.title, now && { color: warm ? colors.meText : colors.herText, fontWeight: '700' }]} numberOfLines={1}>{song.title}</Text>
+          <Text style={styles.artist} numberOfLines={1}>{song.artist}{song.seconds ? ` · ${clock(song.seconds)}` : ''}</Text>
         </View>
         {byHand && <Text style={styles.byHand}>by hand</Text>}
         {selecting ? (

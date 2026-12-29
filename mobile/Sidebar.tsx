@@ -106,6 +106,7 @@ export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, 
           <Pressable style={styles.dim} onPress={onClose} accessibilityLabel="Close menu" />
           <Reanimated.View pointerEvents="box-none" style={[StyleSheet.absoluteFill, shut.style]}>
           <Animated.View style={[styles.panel, { transform: [{ translateX: slide }] }]}>
+          <ScrollView contentContainerStyle={styles.panelContent} alwaysBounceVertical={false} showsVerticalScrollIndicator={false}>
             <View style={styles.who}>
               <Springy style={styles.photo} onPress={onPhoto} accessibilityLabel="Change your photo">
                 {myPhoto ? <Image source={{ uri: myPhoto }} style={styles.image} /> : <Text style={styles.letter}>{myName.charAt(0).toUpperCase()}</Text>}
@@ -156,6 +157,7 @@ export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, 
                 <Text style={styles.body}>Sign out</Text>
               </Springy>
             </View>
+          </ScrollView>
           </Animated.View>
           </Reanimated.View>
         </View>
@@ -217,7 +219,8 @@ const makeStyles = (colors: Colors) =>
   StyleSheet.create({
     fill: { flex: 1 },
     dim: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: '#00000080' },
-    panel: { position: 'absolute', top: 0, right: 0, bottom: 0, width: WIDTH, paddingTop: 64, paddingHorizontal: 24, paddingBottom: 40, backgroundColor: colors.panel, borderTopLeftRadius: 24, borderBottomLeftRadius: 24 },
+    panel: { position: 'absolute', top: 0, right: 0, bottom: 0, width: WIDTH, backgroundColor: colors.panel, borderTopLeftRadius: 24, borderBottomLeftRadius: 24 },
+    panelContent: { flexGrow: 1, paddingTop: 64, paddingHorizontal: 24, paddingBottom: 40 },
     who: { flexDirection: 'row', alignItems: 'center', gap: 16 },
     photo: { width: 72, height: 72, borderRadius: 36, overflow: 'hidden', backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
     image: { width: '100%', height: '100%' },

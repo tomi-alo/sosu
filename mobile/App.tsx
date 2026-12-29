@@ -643,7 +643,7 @@ export default function App({ server, player = null, library = null, onSignOut }
         </View>
         <View style={styles.titleRow}>
           <Springy style={styles.mixButton} onPress={() => void chooseMix('Your Mixes', undefined, (id) => mix.openMix(id), mix.mixId ? { id: mix.mixId, name: mixName } : undefined)} accessibilityLabel="Change Mix">
-            <Text testID="mix-name" style={styles.mixName}>{mixName}</Text>
+            <Text testID="mix-name" style={styles.mixName} numberOfLines={1}>{mixName}</Text>
             <Ionicons name="chevron-down" size={16} color={colors.soft} />
           </Springy>
           <View style={styles.faces}>
@@ -813,7 +813,7 @@ export default function App({ server, player = null, library = null, onSignOut }
         </UnlessCard>
       )}
       {/* the note spans the screen's width, so it must not take the touches meant for the songs under it */}
-      <View testID="queued-note" pointerEvents="none" style={styles.notePlace}>
+      <View testID="queued-note" pointerEvents="none" style={[styles.notePlace, !here && styles.noteLow]}>
         <Pop show={noteShown}>
           <View style={styles.note} accessibilityLiveRegion="polite">
             <Ionicons name="checkmark-circle" size={18} color={isTomi ? colors.me : colors.her} />
@@ -902,8 +902,8 @@ const makeStyles = (colors: typeof dark) =>
     cover: { width: '100%', aspectRatio: 4 / 3, borderRadius: 16, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
     coverImage: { width: '100%', height: '100%' },
     titleRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 16 },
-    mixName: { color: colors.text, fontSize: 24, fontWeight: '600' },
-    mixButton: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 44 },
+    mixName: { color: colors.text, fontSize: 24, fontWeight: '600', flexShrink: 1 },
+    mixButton: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 44, flexShrink: 1 },
     faces: { flexDirection: 'row' },
     face: { width: 32, height: 32, borderRadius: 16, borderWidth: 2, overflow: 'hidden', backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
     overlap: { marginLeft: -8 },
@@ -922,6 +922,7 @@ const makeStyles = (colors: typeof dark) =>
     aux: { position: 'absolute', left: 20, right: 20, bottom: 40, height: 56, borderRadius: 16, overflow: 'hidden', backgroundColor: colors.aux, flexDirection: 'row', gap: 10, alignItems: 'center', justifyContent: 'center' },
     auxDot: { width: 10, height: 10, borderRadius: 5 },
     notePlace: { position: 'absolute', left: 0, right: 0, bottom: 184, alignItems: 'center' },
+    noteLow: { bottom: 112 }, // no mini player under it
     note: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 40, paddingHorizontal: 16, borderRadius: 20, backgroundColor: colors.card },
     askVeil: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: '#00000099' },
     askPlace: { position: 'absolute', left: 12, right: 12, bottom: 24 },
@@ -933,7 +934,7 @@ const makeStyles = (colors: typeof dark) =>
     askTitle: { color: colors.text, fontSize: 20, fontWeight: '600' },
     askNo: { height: 48, alignItems: 'center', justifyContent: 'center' },
     askYes: { height: 56, borderRadius: 16, backgroundColor: colors.aux, alignItems: 'center', justifyContent: 'center' },
-    miniPlace: { position: 'absolute', left: 12, right: 12, bottom: 104 },
+    miniPlace: { position: 'absolute', left: 20, right: 20, bottom: 104 },
     mini: { height: 68, borderRadius: 16, overflow: 'hidden', backgroundColor: colors.card + '99', paddingLeft: 10, paddingRight: 8, flexDirection: 'row', alignItems: 'center', gap: 12 },
     track: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 3, backgroundColor: colors.line },
     miniClip: { flex: 1, overflow: 'hidden' }, // a dragged song must not cover the buttons

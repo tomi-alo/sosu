@@ -46,10 +46,11 @@ const FLICK = 800; // points a second: this fast counts even if it was short
 export function Player(props: Props) {
   const { playing, paused, queue, covers, myName, herName, colors } = props;
   const [view, setView] = useState<'player' | 'queue'>(props.startView ?? 'player');
-  const art = useWindowDimensions().width - 104;
+  const screen = useWindowDimensions();
+  const art = Math.min(screen.width - 104, Math.max(140, screen.height - 520));
   const accent = playing.mine ? colors.me : colors.her;
   const heart = playing.mine ? '🧡' : '🩵';
-  const height = useWindowDimensions().height;
+  const height = screen.height;
   const { onClose } = props; // the animation thread copies what it uses, so hand it just this
 
   // the queue is a second sheet waiting just below the screen, so it can come up under your finger
@@ -137,7 +138,7 @@ export function Player(props: Props) {
             <View style={[styles.handle, { backgroundColor: colors.line }]} />
             <View style={styles.top}>
               <View style={styles.tap} />
-              <Text style={[styles.small, { color: colors.soft }]}>{props.mixName}</Text>
+              <Text style={[styles.small, styles.mixTitle, { color: colors.soft }]} numberOfLines={1}>{props.mixName}</Text>
               <View style={styles.tap} />
             </View>
 
@@ -160,7 +161,7 @@ export function Player(props: Props) {
             </View>
 
             <Text testID="player-title" style={[styles.title, { color: colors.text }]} numberOfLines={1}>{shown.title}</Text>
-            <Text style={[styles.artist, { color: colors.soft }]}>{shown.artist}</Text>
+            <Text style={[styles.artist, { color: colors.soft }]} numberOfLines={1}>{shown.artist}</Text>
 
               </>
               )}
@@ -197,13 +198,13 @@ export function Player(props: Props) {
           </View>
         </GestureDetector>
 
-        <Reanimated.View style={[StyleSheet.absoluteFill, styles.screen, { backgroundColor: colors.background }, raised]} {...hidden(view !== 'queue')}>
+        <Reanimated.View style={[StyleSheet.absoluteFill, styles.screen, styles.toTheEnd, { backgroundColor: colors.background }, raised]} {...hidden(view !== 'queue')}>
           <GestureDetector gesture={queueSwipe}>
             <View style={styles.header}>
             <View style={[styles.handle, { backgroundColor: colors.line }]} />
             <View style={styles.top}>
               <View style={styles.tap} />
-              <Text style={[styles.small, { color: colors.soft }]}>{props.mixName}</Text>
+              <Text style={[styles.small, styles.mixTitle, { color: colors.soft }]} numberOfLines={1}>{props.mixName}</Text>
               <View style={styles.tap} />
             </View>
               {/* the player shrinks to one line above the queue */}
@@ -211,7 +212,7 @@ export function Player(props: Props) {
             <View style={[styles.miniArt, { backgroundColor: colors.card }]}>{cover(playing.id)}</View>
             <View style={{ flex: 1 }}>
               <Text style={[styles.artist, { color: colors.text }]} numberOfLines={1}>{playing.title}</Text>
-              <Text style={[styles.small, { color: colors.soft }]}>{playing.artist} · {heart}</Text>
+              <Text style={[styles.small, { color: colors.soft }]} numberOfLines={1}>{playing.artist} · {heart}</Text>
             </View>
             <Springy style={styles.tap} onPress={props.onPause} accessibilityLabel={paused ? 'Play' : 'Pause'}>
               <Ionicons name={paused ? 'play' : 'pause'} size={24} color={colors.text} />
@@ -245,9 +246,11 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   header: { paddingBottom: 8 },
   screen: { flex: 1, paddingTop: 56, paddingHorizontal: 24, paddingBottom: 32 },
+  toTheEnd: { paddingBottom: 0 }, // the queue scrolls to the bottom edge
   top: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   tap: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   small: { fontSize: 14 },
+  mixTitle: { flex: 1, textAlign: 'center' },
   body: { flex: 1, gap: 8 },
   middle: { flex: 1, justifyContent: 'center', gap: 8 },
   group: { gap: 8 },

@@ -106,7 +106,7 @@ export function Search({ server, mixId, mixName, queueMixId, driving, colors, on
       </View>
       </GestureDetector>
       {note !== '' && <Text style={styles.soft}>{note}</Text>}
-      <ScrollView keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={styles.results} keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled">
         {searching && <Loading colour={colors.card} rows={6} />}
         {!searching && results?.map((track, place) => (
           <Appear key={track.spotify_track_id} delay={Math.min(place, 8) * 40}>
@@ -136,6 +136,7 @@ export function Search({ server, mixId, mixName, queueMixId, driving, colors, on
 const makeStyles = (colors: Colors) =>
   StyleSheet.create({
     root: { flex: 1 },
+    results: { paddingBottom: 40 },
     screen: { flex: 1, backgroundColor: colors.background, paddingTop: 64, paddingHorizontal: 20, gap: 8 },
     top: { flexDirection: 'row', alignItems: 'center', gap: 8, marginRight: -8 },
     field: { flex: 1, height: 44, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 22, paddingLeft: 16, backgroundColor: colors.card },

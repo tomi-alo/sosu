@@ -212,6 +212,8 @@ export function CircleQueue({ queue, onMove, onRemove, covers, ringSongs, myName
     <Scroller
       ref={scroller}
       testID="queue-scroll"
+      style={styles.scroller}
+      contentContainerStyle={styles.scrolled}
       scrollEnabled={!held}
       alwaysBounceVertical
       showsVerticalScrollIndicator={false}
@@ -413,7 +415,9 @@ const styles = StyleSheet.create({
   small: { fontSize: 14 },
   tiny: { fontSize: 9 },
   end: { textAlign: 'center', fontSize: 13, paddingVertical: 16 },
-  row: { position: 'absolute', left: 0, right: 0, top: 0, height: ROW, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 12 },
+  scroller: { marginHorizontal: -12 }, // so the card under a held song can reach past the words
+  scrolled: { paddingHorizontal: 12, paddingBottom: 32 },
+  row: { position: 'absolute', left: -12, right: -12, paddingHorizontal: 12, top: 0, height: ROW, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 12 },
   held: { zIndex: 1, shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 12, shadowOffset: { width: 0, height: 8 } },
   art: { width: 52, height: 52, borderRadius: 4, overflow: 'hidden' },
   songTitle: { fontSize: 16 },

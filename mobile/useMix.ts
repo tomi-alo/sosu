@@ -536,8 +536,11 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
         if (reply.paused === false) Alert.alert(`Session ended, but ${apple ? 'the other phone' : 'Spotify'} may still be playing`);
       } catch (error) {
         say(error);
+        await refresh();
+        return false;
       }
       await refresh();
+      return true;
     },
     async queueAdd(song: MixSong) {
       const at = homeRef.current;

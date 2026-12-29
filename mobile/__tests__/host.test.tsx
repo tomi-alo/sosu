@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 // Her phone on aux (with a pretend Apple Music player), taking over, and more than one Mix.
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import { ActionSheetIOS, Alert, AppState } from 'react-native';
@@ -50,6 +51,7 @@ async function onAux() {
   await seconds(3);
 }
 
+beforeEach(() => AsyncStorage.clear()); // or one test's "joined" carries into the next
 test('she starts a session and her phone plays the Mix', async () => {
   const { fake, current, at } = await herPhone();
   await onAux();
@@ -105,6 +107,7 @@ test('she takes over from him and carries on with the same song', async () => {
   const fake = standInServer({ service: 'apple', driving: true });
   fake.state.drive!.progressMs = 42000;
   const { at, current } = await herPhone(fake);
+  await press(screen.getByLabelText('Join session'));
   await press(screen.getByText('Tomi is on aux'));
   await press(screen.getByText('Take over'));
   await seconds(3);

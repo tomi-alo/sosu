@@ -11,7 +11,7 @@ import { SwipeToQueue } from './SwipeToQueue';
 import { ShuffleButton } from './ShuffleButton';
 import { Sidebar, type Mode } from './Sidebar';
 import { useEffect, useRef, useState } from 'react';
-import { ActionSheetIOS, Alert, Animated, Easing, Image, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View } from 'react-native';
+import { ActionSheetIOS, Alert, Animated, AppState, Easing, Image, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View } from 'react-native';
 import { clock, type QueueSong } from './CircleQueue';
 import { Search } from './Search';
 import { FindPage } from './FindPage';
@@ -19,6 +19,8 @@ import type { ApplePlayer } from './modules/apple-player';
 import type { MixSong, Server } from './server';
 import { useAppleHost } from './useAppleHost';
 import { useImport } from './useImport';
+import { useJoin } from './useJoin';
+import { JoinSheet, LiveBar } from './JoinSession';
 import { useMix } from './useMix';
 import { dark, light } from './colors';
 import { EmptyCard, FadeIn, MiniSwipe } from './MiniSwipe';
@@ -28,11 +30,16 @@ import { SERVICE, SERVICE_NAME } from './words';
 const COVER_LOOKUPS = 30; // Apple's free search allows only so many a minute
 
 type Props = { server: Server; player?: ApplePlayer | null; onSignOut?: () => void };
-type Question = 'start' | 'end' | 'take';
+type Question = 'start' | 'end' | 'take' | 'join';
+type Wish = { song?: MixSong; queue?: MixSong; play?: boolean }; // what you were doing when asked to join
 
 export default function App({ server, player = null, onSignOut }: Props) {
   const mix = useMix(server, player);
   useAppleHost(server, player, { home: mix.home, drive: mix.drive, queue: mix.queue });
+  const join = useJoin(mix.drive, mix.home?.me.id);
+  const here = join.joined ? mix.drive : null; // the session as you see it: nothing until you are in
+  const audible = !!here && mix.isPlaying;
+  const wish = useRef<Wish>({});
   const [asking, setAsking] = useState(false);
   const [question, setQuestion] = useState<Question>('end');
   const asked = useRef<string | undefined>(undefined); // the song you tapped before there was a session
@@ -114,8 +121,8 @@ export default function App({ server, player = null, onSignOut }: Props) {
   }, [recent]);
   const read = recent !== null;
   useEffect(() => {
-    if (read && mix.drive && mix.trackId) remember(mix.trackId);
-  }, [read, mix.trackId]);
+    if (read && here && mix.trackId) remember(mix.trackId);
+  }, [read, here?.sessionId, mix.trackId]);
   const listed = words.length
     ? songs.filter((song) => words.every((word) => plain(`${song.title} ${song.artist}`).includes(word)))
     : (recent ?? []).flatMap((id) => songs.find((song) => song.trackId === id) ?? []).slice(0, 20); // 20 of this Mix's
@@ -274,15 +281,33 @@ export default function App({ server, player = null, onSignOut }: Props) {
     setAsking(true);
   }
 
+  function askToJoin(next: Wish) {
+    wish.current = next;
+    Keyboard.dismiss();
+    setQuestion('join');
+    setAsking(true);
+  }
+
   function tapSong(song: MixSong) {
     if (finding) remember(song.trackId);
-    if (mix.drive) mix.play(song);
-    else askToStart(song.id);
+    if (!mix.drive) return askToStart(song.id);
+    if (!join.joined) return askToJoin({ song });
+    mix.play(song);
   }
 
   function playMix() {
-    if (mix.drive) mix.togglePause();
-    else askToStart();
+    if (!mix.drive) return askToStart();
+    if (!join.joined) return askToJoin({ play: true });
+    mix.togglePause();
+  }
+
+  function joinNow() {
+    const { song, queue, play } = wish.current;
+    wish.current = {};
+    join.join();
+    if (song) mix.play(song);
+    else if (queue) sendToQueue(queue);
+    else if (play && !mix.isPlaying) mix.togglePause(); // pressing Play must never stop music already going
   }
 
   function tapAux() {
@@ -296,7 +321,11 @@ export default function App({ server, player = null, onSignOut }: Props) {
 
   function answer() {
     setAsking(false);
-    if (question === 'end') mix.end();
+    if (question === 'join') return joinNow();
+    if (question === 'end') {
+      endedIt.current = true;
+      mix.end().then((done) => done || (endedIt.current = false)); // still on: a later end is news again
+    }
     else if (question === 'take') mix.takeOver();
     else if (!mix.drive) mix.start(asked.current); // someone may have started while you were deciding
   }
@@ -342,18 +371,48 @@ export default function App({ server, player = null, onSignOut }: Props) {
     Alert.prompt('Name', undefined, (name) => name?.trim() && rename(who, name.trim().slice(0, 16)), 'plain-text', who === 'myName' ? myName : herName);
   }
 
-  const [queuedNote, setQueuedNote] = useState(false);
+  const [note, setNote] = useState('');
+  const [noteShown, setNoteShown] = useState(false);
   const noteTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(noteTimer.current), []);
+  function say(words: string) {
+    setNote(words);
+    setNoteShown(true);
+    clearTimeout(noteTimer.current);
+    noteTimer.current = setTimeout(() => setNoteShown(false), 1800);
+  }
 
-  async function addToQueue(song: MixSong) {
+  // tell you when a session you were in stops, unless you stopped it or it happened while you were away
+  const wasIn = useRef(false);
+  const endedIt = useRef(false);
+  const backAt = useRef(0);
+  useEffect(() => {
+    const watch = AppState.addEventListener('change', (state) => state === 'active' && (backAt.current = Date.now()));
+    return () => watch?.remove();
+  }, []);
+  useEffect(() => {
+    if (!mix.drive) {
+      if (wasIn.current && !endedIt.current && Date.now() - backAt.current > 5000) say('The session ended');
+      wasIn.current = endedIt.current = false;
+    } else wasIn.current = join.joined;
+  }, [mix.drive?.sessionId, join.joined]);
+  // a question about the old session, or a player open on it, means nothing for the next one
+  useEffect(() => {
+    setAsking(false);
+    setPlayerOpen(false);
+  }, [mix.drive?.sessionId]);
+
+  function addToQueue(song: MixSong) {
     if (!mix.drive) return Alert.alert('Nobody is on aux yet.');
+    if (!join.joined) return askToJoin({ queue: song });
+    sendToQueue(song);
+  }
+
+  async function sendToQueue(song: MixSong) {
     Keyboard.dismiss(); // the "Added" note sits where the keyboard would be
     if (!(await mix.queueAdd(song))) return;
     Haptics.impactAsync();
-    setQueuedNote(true);
-    clearTimeout(noteTimer.current);
-    noteTimer.current = setTimeout(() => setQueuedNote(false), 1800);
+    say('Added to the queue');
   }
 
   function songMenu(song: MixSong) {
@@ -397,10 +456,11 @@ export default function App({ server, player = null, onSignOut }: Props) {
 
   const colors = isLight ? light : dark;
   const styles = makeStyles(colors);
+  const hostColour = orange(mix.drive?.hostId ?? null) ? colors.me : colors.her;
 
   // `where` keeps the search page's rows apart from the Mix's own
   function songRow(song: MixSong, where: '' | 'found-') {
-    const now = !!mix.drive && mix.trackId === song.trackId;
+    const now = !!here && mix.trackId === song.trackId;
     const warm = orange(song.ownerId);
     return (
       <SwipeToQueue id={where + song.id} colour={isTomi ? colors.me : colors.her} onQueue={() => addToQueue(song)}>
@@ -512,15 +572,15 @@ export default function App({ server, player = null, onSignOut }: Props) {
             <Text style={styles.addText}>Add</Text>
           </Springy>
           <View style={styles.playSide}>
-          <ShuffleButton on={mix.shuffle} colours={[colors.me, colors.her]} off={colors.soft} style={styles.toggle} onPress={mix.toggleShuffle} />
-          <Springy style={styles.playButton} onPress={playMix} accessibilityLabel={mix.isPlaying ? `Pause ${mixName}` : `Play ${mixName}`}>
-            <Ionicons name={mix.isPlaying ? 'pause' : 'play'} size={22} color={colors.onAux} style={!mix.isPlaying && styles.nudge} />
+          <ShuffleButton on={mix.shuffle} colours={[colors.me, colors.her]} off={colors.soft} style={styles.toggle} onPress={() => (mix.drive && !join.joined ? askToJoin({}) : mix.toggleShuffle())} />
+          <Springy style={styles.playButton} onPress={playMix} accessibilityLabel={audible ? `Pause ${mixName}` : `Play ${mixName}`}>
+            <Ionicons name={audible ? 'pause' : 'play'} size={22} color={colors.onAux} style={!audible && styles.nudge} />
           </Springy>
           </View>
         </View>
 
         {mix.offline && <Text style={styles.soft}>Reconnecting…</Text>}
-        {mix.drive?.device && <Text style={styles.soft}>Playing on {mix.drive.device}</Text>}
+        {here?.device && <Text style={styles.soft}>Playing on {here.device}</Text>}
         {mix.songs === null && !mix.failed && <Loading colour={colors.card} rows={5} />}
         {mix.songs === null && mix.failed && (
           <View>
@@ -563,7 +623,7 @@ export default function App({ server, player = null, onSignOut }: Props) {
       )}
 
       {}
-      {mix.drive && (
+      {here && (
       <View style={styles.miniPlace}>
       <Pressable style={styles.mini} onPress={() => { setStartView('player'); setPlayerOpen(true); }}>
         <BlurView style={StyleSheet.absoluteFill} intensity={60} tint={isLight ? 'light' : 'dark'} />
@@ -599,7 +659,7 @@ export default function App({ server, player = null, onSignOut }: Props) {
       </View>
       )}
 
-      <Modal visible={playerOpen && !!mix.drive} animationType="slide" transparent onRequestClose={() => setPlayerOpen(false)}>
+      <Modal visible={playerOpen && !!here} animationType="slide" transparent onRequestClose={() => setPlayerOpen(false)}>
         <Player
           playing={playing}
           paused={!mix.isPlaying}
@@ -626,23 +686,28 @@ export default function App({ server, player = null, onSignOut }: Props) {
       </Modal>
 
       <Modal visible={searching} animationType="slide" onRequestClose={() => setSearching(false)}>
-        {mix.mixId && <Search server={server} mixId={mix.mixId} mixName={mixName} queueMixId={mix.drive?.mixId ?? mix.mixId} driving={!!mix.drive} colors={colors} onClose={() => setSearching(false)} onAdded={mix.reload} />}
+        {mix.mixId && <Search server={server} mixId={mix.mixId} mixName={mixName} queueMixId={here?.mixId ?? mix.mixId} driving={!!here} colors={colors} onClose={() => setSearching(false)} onAdded={mix.reload} />}
       </Modal>
 
       {/* floating button that stays put while the list scrolls; does nothing yet */}
-      {!mix.noMixes && (
+      {!mix.noMixes && !join.live && (
       <Springy style={styles.aux} onPress={tapAux}>
         <BlurView style={StyleSheet.absoluteFill} intensity={40} tint={isLight ? 'dark' : 'light'} />
         {mix.drive && <View style={[styles.auxDot, { backgroundColor: orange(mix.drive.hostId) ? colors.me : colors.her }]} />}
         <Text style={styles.auxText}>{auxLabel}</Text>
       </Springy>
       )}
+      {!mix.noMixes && join.live && <LiveBar name={herName} tint={hostColour} colors={colors} onJoin={join.join} />}
+      {/* offered once per session, and not over something you are in the middle of */}
+      {join.unanswered && !mix.noMixes && !searching && !finding && !menuOpen && editText === null && !asking && !playerOpen && (
+        <JoinSheet name={herName} tint={hostColour} colors={colors} onJoin={join.join} onNotNow={join.notNow} />
+      )}
       {/* the note spans the screen's width, so it must not take the touches meant for the songs under it */}
       <View testID="queued-note" pointerEvents="none" style={styles.notePlace}>
-        <Pop show={queuedNote}>
+        <Pop show={noteShown}>
           <View style={styles.note} accessibilityLiveRegion="polite">
             <Ionicons name="checkmark-circle" size={18} color={isTomi ? colors.me : colors.her} />
-            <Text style={styles.body}>Added to the queue</Text>
+            <Text style={styles.body}>{note}</Text>
           </View>
         </Pop>
       </View>
@@ -658,17 +723,18 @@ export default function App({ server, player = null, onSignOut }: Props) {
       {asking && <View style={styles.askVeil} />}
       <Pop show={asking} style={styles.askPlace}>
           <View style={styles.ask} accessibilityViewIsModal>
-            <Text style={styles.askTitle}>{question === 'end' ? 'End the session?' : question === 'take' ? 'Take over?' : 'Start a session?'}</Text>
+            <Text style={styles.askTitle}>{question === 'end' ? 'End the session?' : question === 'take' ? 'Take over?' : question === 'start' ? 'Start a session?' : `Join ${herName}'s session${wish.current.song ? ' to play it' : ''}?`}</Text>
             <Text style={styles.soft}>
               {question === 'end' ? 'Nobody can add to your queue after this.'
                 : question === 'take' ? `The music moves from ${herName}'s phone to yours. The queue stays.`
+                : question === 'join' ? `The music stays on ${herName}'s phone. The queue stays.`
                 : `The music plays on your ${isTomi ? SERVICE_NAME.spotify : SERVICE_NAME.apple}.`}
             </Text>
-            <Springy style={styles.askYes} onPress={answer}>
-              <Text style={styles.auxText}>{question === 'end' ? 'End session' : question === 'take' ? 'Take over' : 'Start'}</Text>
+            <Springy style={styles.askYes} onPress={answer} accessibilityLabel={question === 'join' ? 'Join' : undefined}>
+              <Text style={styles.auxText}>{question === 'end' ? 'End session' : question === 'take' ? 'Take over' : question === 'join' ? 'Join' : 'Start'}</Text>
             </Springy>
             <Springy style={styles.askNo} onPress={() => setAsking(false)}>
-              <Text style={styles.songTitle}>{question === 'end' ? 'Keep going' : 'Not now'}</Text>
+              <Text style={styles.songTitle}>{question === 'end' ? 'Keep going' : question === 'join' ? 'Cancel' : 'Not now'}</Text>
             </Springy>
           </View>
       </Pop>

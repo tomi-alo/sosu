@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 // The aux button and the player, against a server that only changes when Spotify is looked at.
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import { Alert, AppState, Linking } from 'react-native';
@@ -30,6 +31,7 @@ const open = async (fake: ReturnType<typeof standInServer>) => {
   await startApp(fake);
 };
 
+beforeEach(() => AsyncStorage.clear()); // or one test's "joined" carries into the next
 test('tapping it puts you on aux, and ending asks first', async () => {
   await openAppFresh();
   await press(screen.getByText("I'm on aux"));
@@ -389,6 +391,7 @@ test('a control with no device opens Spotify on his phone', async () => {
 
 test('a control with no device only says so on her phone', async () => {
   await open(standInServer({ service: 'apple', driving: true }));
+  await press(screen.getByLabelText('Join session'));
   jest.mocked(Linking.openURL).mockClear();
   jest.spyOn(server, 'player').mockRejectedValue(noDevice());
   await press(screen.getAllByLabelText('Pause').at(-1)!);

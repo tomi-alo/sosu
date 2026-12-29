@@ -7,7 +7,7 @@ import { Springy } from './Motion';
 const BEAT_MS = 2400;
 
 // a slow breath with a ring spreading from it, in the colour of whoever is on aux
-function Breathing({ ring, children }: { ring: string; children: ReactNode }) {
+export function Breathing({ ring, children }: { ring: string; children: ReactNode }) {
   const [still, setStill] = useState(true);
   const beat = useRef(new Animated.Value(0)).current;
   useEffect(() => {

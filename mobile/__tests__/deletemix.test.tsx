@@ -210,3 +210,11 @@ test('no name is made up before the Mixes have loaded', async () => {
   await wait(1000);
   expect(screen.queryByText('Car Mix')).toBeNull();
 });
+
+test('with no Mixes, the two of you are on the screen with a line about what to do', async () => {
+  await openAppFresh();
+  await otherPhoneDeletesAll();
+  expect(screen.getByText('Make one and put both your songs in it.')).toBeTruthy();
+  expect(screen.getByLabelText("Tomi's photo")).toBeTruthy();
+  expect(screen.getByLabelText("Her's photo")).toBeTruthy();
+});

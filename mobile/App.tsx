@@ -21,6 +21,7 @@ import { useAppleHost } from './useAppleHost';
 import { useImport } from './useImport';
 import { useJoin } from './useJoin';
 import { JoinSheet, LiveBar } from './JoinSession';
+import { MakeMix, NoMixes } from './NoMixes';
 import { useMix } from './useMix';
 import { dark, light } from './colors';
 import { EmptyCard, FadeIn, MiniSwipe } from './MiniSwipe';
@@ -457,6 +458,10 @@ export default function App({ server, player = null, onSignOut }: Props) {
   const colors = isLight ? light : dark;
   const styles = makeStyles(colors);
   const hostColour = orange(mix.drive?.hostId ?? null) ? colors.me : colors.her;
+  const people = [
+    { name: orangeName, photo: isTomi ? myPhoto : null, ring: colors.me },
+    { name: blueName, photo: isTomi ? null : myPhoto, ring: colors.her }, // the other photo is not synced yet
+  ];
 
   // `where` keeps the search page's rows apart from the Mix's own
   function songRow(song: MixSong, where: '' | 'found-') {
@@ -526,12 +531,7 @@ export default function App({ server, player = null, onSignOut }: Props) {
 
         {}
         {mix.noMixes ? (
-          <View style={styles.noMixes}>
-            <Text style={styles.mixName}>No Mixes yet</Text>
-            <Springy style={styles.makeMix} onPress={makeMix} accessibilityLabel="Make a Mix">
-              <Text style={styles.auxText}>Make a Mix</Text>
-            </Springy>
-          </View>
+          <NoMixes people={people} colors={colors} />
         ) : (
         <>
         <View style={styles.coverShadow}>
@@ -549,10 +549,7 @@ export default function App({ server, player = null, onSignOut }: Props) {
             <Ionicons name="chevron-down" size={16} color={colors.soft} />
           </Springy>
           <View style={styles.faces}>
-            {[
-              { name: orangeName, photo: isTomi ? myPhoto : null, ring: colors.me },
-              { name: blueName, photo: isTomi ? null : myPhoto, ring: colors.her }, // the other photo is not synced yet
-            ].map((person, place) => (
+            {people.map((person, place) => (
               <View key={place} style={[styles.face, { borderColor: person.ring }, place > 0 && styles.overlap]} accessible accessibilityLabel={`${person.name}'s photo`}>
                 {person.photo ? (
                   <Image testID="face-photo" source={{ uri: person.photo }} style={styles.coverImage} />
@@ -697,6 +694,7 @@ export default function App({ server, player = null, onSignOut }: Props) {
         <Text style={styles.auxText}>{auxLabel}</Text>
       </Springy>
       )}
+      {mix.noMixes && <MakeMix people={people} colors={colors} onPress={makeMix} />}
       {!mix.noMixes && join.live && <LiveBar name={herName} tint={hostColour} colors={colors} onJoin={join.join} />}
       {/* offered once per session, and not over something you are in the middle of */}
       {join.unanswered && !mix.noMixes && !searching && !finding && !menuOpen && editText === null && !asking && !playerOpen && (
@@ -767,8 +765,6 @@ const isDark = (colors: typeof dark) => colors.background === dark.background; /
 const makeStyles = (colors: typeof dark) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: colors.background },
-    noMixes: { minHeight: 520, alignItems: 'center', justifyContent: 'center', gap: 20 },
-    makeMix: { height: 56, borderRadius: 16, paddingHorizontal: 32, backgroundColor: colors.aux, alignItems: 'center', justifyContent: 'center' },
     content: { paddingTop: 64, paddingHorizontal: 20, paddingBottom: 208 }, // room for the clock and the button
     header: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     headerSide: { flex: 1 },

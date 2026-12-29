@@ -196,6 +196,10 @@ export default function App({ server, player = null, onSignOut }: Props) {
     setEditing(null);
     if (question === 'start') setAsking(false);
   }, [mix.mixId]);
+  // the other phone took over while you were being asked: ending it would stop their music
+  useEffect(() => {
+    if (question === 'end') setAsking(false);
+  }, [mix.drive?.hostId]);
   useEffect(() => {
     if (!mix.noMixes) return;
     setMenuOpen(false);

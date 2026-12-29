@@ -251,3 +251,81 @@ test('a jump from the other phone moves the song she is on, and leaves it paused
   expect(player.start).toHaveBeenLastCalledWith(expect.anything(), 45000);
   expect(at.playing).toBe(false);
 });
+
+const never = () => new Promise<never>(() => {});
+
+test('with no signal her Next keeps working, tap after tap', async () => {
+  const { fake, player } = await herPhone();
+  await onAux();
+  await seconds(2);
+  jest.spyOn(fake, 'drive').mockRejectedValue(new ServerError('offline', 'x'));
+  await press(screen.getByTestId('mini-title'));
+  await press(screen.getByLabelText('Next'));
+  await press(screen.getByLabelText('Next'));
+  expect(player.next).toHaveBeenCalledTimes(2);
+});
+
+test('reopening sosu leaves paused music paused', async () => {
+  const fake = standInServer({ service: 'apple', driving: true });
+  Object.assign(fake.state.drive!, { hostId: 'her', service: 'apple', isPlaying: false });
+  const { at } = await herPhone(fake);
+  await seconds(4);
+  expect(at.entries.length).toBeGreaterThan(0);
+  expect(at.playing).toBe(false);
+});
+
+test('refusing Apple Music while taking over leaves his session on', async () => {
+  const fake = standInServer({ service: 'apple', driving: true });
+  await herPhone(fake, pretendPlayer(false));
+  await press(screen.getByLabelText('Join session'));
+  await press(screen.getByText('Tomi is on aux'));
+  await press(screen.getByText('Take over'));
+  await seconds(3);
+  expect(fake.state.calls).not.toContain('takeOver');
+  expect(fake.state.drive?.hostId).toBe('tomi');
+});
+
+test('one request that never answers does not make her phone deaf', async () => {
+  const { fake, at } = await herPhone();
+  await onAux();
+  await seconds(2);
+  jest.spyOn(fake, 'hostReport').mockImplementationOnce(never);
+  await seconds(2);
+  fake.state.commands.push({ action: 'pause', trackId: null, itemId: null });
+  await seconds(15);
+  expect(at.playing).toBe(false);
+});
+
+test('a big import arriving on the other phone is read until it stops growing', async () => {
+  const fake = standInServer({ songs: [] });
+  await startApp(fake);
+  const all = await standInServer().songs('mix');
+  const read = jest.spyOn(fake, 'songs').mockResolvedValue(all.slice(0, 1));
+  await seconds(4);
+  read.mockResolvedValue(all.slice(0, 2));
+  await seconds(12); // the import is busy between batches
+  read.mockResolvedValue(all);
+  await seconds(8);
+  expect(screen.getByText(all[all.length - 1].title)).toBeTruthy();
+});
+
+test('a refusal on reopening ends only the session she was hosting', async () => {
+  const fake = standInServer({ service: 'apple', driving: true });
+  Object.assign(fake.state.drive!, { hostId: 'her', service: 'apple' });
+  const sessionId = fake.state.drive!.sessionId;
+  const sent = jest.spyOn(fake, 'player');
+  await herPhone(fake, pretendPlayer(false));
+  await seconds(2);
+  expect(sent).toHaveBeenCalledWith('mix', 'end', { session_id: sessionId });
+});
+
+// last on purpose: its unfinished press upsets whatever test runs after it
+test('a tap that never answers gives up, so later taps are not stuck behind it', async () => {
+  const fake = standInServer({ driving: true });
+  await startApp(fake);
+  jest.spyOn(fake, 'player').mockImplementationOnce(never);
+  const stuck = fireEvent.press(screen.getByLabelText('Pause')); // not awaited: it only ends when the app gives up
+  await wait(41000);
+  expect(Alert.alert).toHaveBeenCalledWith("Couldn't reach sosu. Try again.");
+  await stuck;
+});

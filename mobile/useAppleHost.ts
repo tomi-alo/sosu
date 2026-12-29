@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import { Alert } from 'react-native';
 import type { ApplePlayer, Wanted } from './modules/apple-player';
 import type { Drive, Home, HostCommand, MixSong, QueueRow, Server } from './server';
+import { within } from './useMix';
 import { SERVICE } from './words';
 
 export const HOST_LOOP_MS = 1000;
@@ -46,14 +47,14 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
     let queue: QueueRow[] = latest.current.queue;
 
     async function read() {
-      drive = await server.drive(drive?.mixId ?? mixId);
-      if (drive?.sessionId === sessionId) queue = await server.queue(sessionId);
+      drive = await within(server.drive(drive?.mixId ?? mixId));
+      if (drive?.sessionId === sessionId) queue = await within(server.queue(sessionId));
     }
 
     async function load(drive: Drive, again = false) {
       if (!again && drive.mixId === mixId && drive.shuffle === mixedUp && Date.now() - loadedAt < SONGS_AGAIN_MS) return;
       const reorder = drive.mixId !== mixId || drive.shuffle !== mixedUp;
-      songs = await server.songs(drive.mixId);
+      songs = await within(server.songs(drive.mixId), SONGS_AGAIN_MS);
       mixId = drive.mixId;
       mixedUp = drive.shuffle;
       loadedAt = Date.now();
@@ -126,12 +127,12 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
       if (drive?.sessionId === sessionId) await load(drive);
       const state = await player!.state();
       notice(state.trackId);
-      const reply = await server.hostReport(sessionId, epoch, {
+      const reply = await within(server.hostReport(sessionId, epoch, {
         playing: state.playing,
         trackId: state.trackId,
         progressMs: state.progressMs,
         played: [...played],
-      });
+      }));
       if (!running) return;
       if (!reply.host) return void (await player!.pause());
       for (const command of reply.commands) await run(command);
@@ -160,7 +161,7 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
           if (await player.authorize()) break;
           if (!running) return;
           Alert.alert('sosu needs your permission and an Apple Music subscription to play.');
-          await server.player(drive!.mixId, 'end').catch(() => {});
+          await server.player(drive!.mixId, 'end', { session_id: sessionId }).catch(() => {});
           return;
         } catch {
           await sleep();
@@ -172,7 +173,9 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
           await read();
           if (drive?.sessionId !== sessionId) break;
           await load(drive);
+          const paused = !drive.isPlaying;
           await jump(drive.trackId ?? order[0]?.trackId ?? null, drive.progressMs, true);
+          if (paused) await player.pause(); // sosu was closed and opened again on paused music
           break;
         } catch {
           await sleep();

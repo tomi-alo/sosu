@@ -17,6 +17,8 @@ const CHANGING_MS = 8000; // no new song by then: show the old one plainly again
 const CHANGING_LOOKS_MS = [300, 500, 700, 1000, 1500, 1500, 2000]; // the gaps between asks, easing off, for as long as we wait
 const WAKE_MS = 120000; // how long coming back from Spotify still starts the music
 const WAKE_TRIES = 3;
+const FILLED_MS = 30000; // this long with nothing new and the import is taken to be over
+const TAP_GIVE_UP_MS = 40000; // the server can spend over 30s retrying Spotify
 
 type Intent =
   | { kind: 'paused' | 'playing'; until: number }
@@ -29,7 +31,7 @@ const agrees = (intent: Intent, drive: Drive) =>
   : intent.kind === 'skip' ? drive.trackId !== intent.from
   : intent.kind === 'track' && drive.trackId === intent.trackId;
 
-const within = <T,>(work: Promise<T>, ms = GIVE_UP_MS) =>
+export const within = <T,>(work: Promise<T>, ms = GIVE_UP_MS) =>
   new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => reject(new ServerError(CODE.offline, "Couldn't reach sosu. Try again.")), ms);
     work.then(resolve, reject).finally(() => clearTimeout(timer));
@@ -71,8 +73,13 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
   const mixesVersion = useRef(0);
   const mixesApplied = useRef(0); // the newest read on screen; an answer only has to be newer than that
   const songsVersion = useRef(0);
-  const empty = useRef(false);
-  empty.current = songs?.length === 0;
+  // an import elsewhere fills an empty Mix a few songs at a time, so it is read until it stops growing
+  const filling = useRef(false);
+  if (songs?.length === 0) filling.current = true;
+  const count = useRef(0);
+  count.current = songs?.length ?? 0;
+  const grewAt = useRef(0);
+  const reading = useRef(false); // one at a time, so an older, shorter list never lands last
   const homeRef = useRef(home);
   homeRef.current = home;
   const driveRef = useRef(drive);
@@ -90,7 +97,7 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
     const at = homeRef.current;
     if (!at) return;
     if (!songOnly) readMixes().catch(() => {});
-    if (!songOnly && empty.current) readEmpty(); // the other phone may be filling it right now
+    if (!songOnly && filling.current) readFilling(); // the other phone may be adding songs right now
     const mine = ++version.current;
     try {
       const nextDrive = await within(server.drive(current() ?? ''));
@@ -107,12 +114,18 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
     }
   }
 
-  async function readEmpty() {
+  async function readFilling() {
     const id = current();
     const mine = songsVersion.current;
-    if (!id) return;
+    if (!id || reading.current) return;
+    reading.current = true;
     const list = await within(server.songs(id), SONGS_GIVE_UP_MS).catch(() => null);
-    if (list?.length && mine === songsVersion.current && alive.current) setSongs(list);
+    reading.current = false;
+    if (!list?.length || mine !== songsVersion.current || !alive.current) return;
+    if (list.length !== count.current) {
+      grewAt.current = Date.now();
+      setSongs(list);
+    } else if (Date.now() - grewAt.current > FILLED_MS) filling.current = false;
   }
 
   // names, descriptions and photos: asked for again and again, so the other phone's changes turn up
@@ -140,6 +153,7 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
 
   async function load() {
     const mine = ++songsVersion.current;
+    filling.current = false;
     try {
       const at = homeRef.current ?? (await within(server.home()));
       if (!homeRef.current) {
@@ -306,6 +320,10 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
     setStarting(true);
     version.current++;
     try {
+      // asked first: a refusal after the server has moved the session would end it for both of us
+      if (player && at.me.service === SERVICE.apple && !(await player.authorize())) {
+        return Alert.alert('sosu needs your permission and an Apple Music subscription to play.');
+      }
       for (let attempt = 1; ; attempt++) {
         try {
           const reply = await server.onAux(mixNow(), shuffleNext.current, takeOver);
@@ -383,7 +401,7 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
     unsent.current = () => void forget();
     waiting.current = async () => {
       try {
-        await server.player(mixNow(), action, what);
+        await within(server.player(mixNow(), action, what), TAP_GIVE_UP_MS);
         // the server has already written down where "previous" went, even if that is the same song again
         if (back) {
           await refresh(true);
@@ -521,7 +539,8 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
     previous: () => control(null, 'previous'),
     togglePause: () => control({ kind: isPlaying ? 'paused' : 'playing', until: until() }, isPlaying ? 'pause' : 'resume'),
     next() {
-      if (intentRef.current?.kind === 'skip') return; // the first tap is still on its way
+      // the first tap is still on its way. This phone's own player needs no waiting, and no look is waited for for ever
+      if (!playsHere() && intentRef.current?.kind === 'skip' && Date.now() < intentRef.current.until) return;
       control({ kind: 'skip', from: driveRef.current?.trackId ?? null, until: until() }, 'next');
     },
     seek(seconds: number) {
@@ -539,7 +558,8 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
       const apple = driveRef.current?.service === SERVICE.apple;
       await playsHere()?.pause().catch(() => {});
       try {
-        const reply = await server.player(mixNow(), 'end');
+        const on = driveRef.current?.sessionId;
+        const reply = await server.player(mixNow(), 'end', on ? { session_id: on } : undefined);
         driveRef.current = null;
         setDrive(null);
         setQueue([]);

@@ -118,7 +118,7 @@ export function standInServer(options: Options = {}) {
       if (service === 'spotify') show({ trackId: state.songs[0]?.trackId ?? null });
     },
     async player(_mixId, action, song) {
-      log(song ? `${action} ${Object.values(song)[0]}` : action);
+      log(song && action !== 'end' ? `${action} ${Object.values(song)[0]}` : action);
       if (action === 'end') {
         state.drive = null;
         state.queue = [];

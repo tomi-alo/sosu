@@ -231,3 +231,13 @@ test('the live bar pulses three times and rests, and again for a new session', a
   await notNow();
   expect(thrice()).toBe(2);
 });
+
+test('"End the session?" is taken back when the other phone takes over', async () => {
+  await openApp();
+  await settle();
+  await press(screen.getByText("You're on aux"));
+  Object.assign(server.state.drive!, { hostId: 'her', service: 'apple', epoch: 1 });
+  await wait(5000);
+  await wait(500);
+  expect(screen.queryByText('End the session?')).toBeNull();
+});

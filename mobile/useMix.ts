@@ -71,6 +71,8 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
   const mixesVersion = useRef(0);
   const mixesApplied = useRef(0); // the newest read on screen; an answer only has to be newer than that
   const songsVersion = useRef(0);
+  const empty = useRef(false);
+  empty.current = songs?.length === 0;
   const homeRef = useRef(home);
   homeRef.current = home;
   const driveRef = useRef(drive);
@@ -88,6 +90,7 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
     const at = homeRef.current;
     if (!at) return;
     if (!songOnly) readMixes().catch(() => {});
+    if (!songOnly && empty.current) readEmpty(); // the other phone may be filling it right now
     const mine = ++version.current;
     try {
       const nextDrive = await within(server.drive(current() ?? ''));
@@ -102,6 +105,14 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
     } catch {
       if (mine === version.current && alive.current) setOffline(true); // keep what we had
     }
+  }
+
+  async function readEmpty() {
+    const id = current();
+    const mine = songsVersion.current;
+    if (!id) return;
+    const list = await within(server.songs(id), SONGS_GIVE_UP_MS).catch(() => null);
+    if (list?.length && mine === songsVersion.current && alive.current) setSongs(list);
   }
 
   // names, descriptions and photos: asked for again and again, so the other phone's changes turn up

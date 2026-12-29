@@ -22,6 +22,7 @@ import { useImport } from './useImport';
 import { useJoin } from './useJoin';
 import { JoinSheet, LiveBar } from './JoinSession';
 import { MakeMix, NoMixes } from './NoMixes';
+import { NoSongs } from './NoSongs';
 import { useMix } from './useMix';
 import { dark, light } from './colors';
 import { EmptyCard, FadeIn, MiniSwipe } from './MiniSwipe';
@@ -588,14 +589,7 @@ export default function App({ server, player = null, onSignOut }: Props) {
             </Springy>
           </View>
         )}
-        {mix.songs?.length === 0 && (
-          <View>
-            <Text style={styles.end}>No songs yet</Text>
-            <Springy style={styles.askNo} onPress={() => openMenu('lists')}>
-              <Text style={styles.songTitle}>Add your playlists</Text>
-            </Springy>
-          </View>
-        )}
+        {mix.songs?.length === 0 && <NoSongs colors={colors} onAdd={() => openMenu('lists')} />}
 
         {/* song list; the heart on the right says whose song it is */}
         <View>

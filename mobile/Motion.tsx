@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Animated, Pressable, View, type PressableProps, type StyleProp, type ViewStyle } from 'react-native';
 import { RADIUS } from './sizes';
+import { useReduceMotion } from './useReduceMotion';
 
 // sosu's way of moving: things give a little under your finger, and new things spring into place.
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
@@ -75,18 +76,28 @@ export function Appear({ from = 'below', delay = 0, style, children }: { from?: 
 
 // a list that is being changed for another: dim while it is worked out, then it settles in
 export function Swap({ of, busy, children }: { of: unknown; busy: boolean; children: ReactNode }) {
+  const still = useReduceMotion();
   const amount = useRef(new Animated.Value(1)).current;
   const shown = useRef(of);
+  const dimmed = useRef(false); // a tap taken back before the list followed still has to be undimmed
 
-  useEffect(() => {
-    if (shown.current === of) return; // the list it opened with does not need announcing
+  // before the screen is painted, or the new list shows at full strength for a moment first
+  useLayoutEffect(() => {
+    if (busy) {
+      dimmed.current = true;
+      if (!still) amount.setValue(0.2);
+      return;
+    }
+    if (shown.current === of && !dimmed.current) return; // the list it opened with does not need announcing
     shown.current = of;
+    dimmed.current = false;
+    if (still) return amount.setValue(1);
     amount.setValue(0.2);
     Animated.timing(amount, { toValue: 1, duration: 260, useNativeDriver: true }).start();
-  }, [of, amount]);
+  }, [of, busy, still, amount]);
 
   const translateY = amount.interpolate({ inputRange: [0.2, 1], outputRange: [10, 0] });
-  return <Animated.View style={{ opacity: busy ? 0.2 : amount, transform: [{ translateY }] }}>{children}</Animated.View>;
+  return <Animated.View style={{ opacity: amount, transform: [{ translateY }] }}>{children}</Animated.View>;
 }
 
 // the shape of the songs that are on their way, breathing while we wait

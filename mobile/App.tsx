@@ -498,8 +498,10 @@ export default function App({ server, player = null, library = null, onSignOut }
     setSelection(next);
   }
   function selectAll() {
-    if (shown.length > MOST_REMOVED) tooMany();
-    setSelection(new Set(shown.slice(0, MOST_REMOVED).map((song) => song.id)));
+    // by the tap, not by what the list has caught up to: All must never reach the other person's songs
+    const theirs = only === null ? songs : songs.filter((song) => orange(song.ownerId) === only);
+    if (theirs.length > MOST_REMOVED) tooMany();
+    setSelection(new Set(theirs.slice(0, MOST_REMOVED).map((song) => song.id)));
   }
 
   async function songMenu(song: MixSong) {
@@ -726,7 +728,7 @@ export default function App({ server, player = null, library = null, onSignOut }
           ))}
           </Swap>
         </View>
-        {songs.length > 0 && <Text style={styles.end}>{shown.length ? 'End of playlist' : `No songs from ${onlyName} here yet`}</Text>}
+        {songs.length > 0 && <Text style={styles.end}>{shown.length ? 'End of playlist' : `No songs from ${listOf ? orangeName : blueName} here yet`}</Text>}
         </>
         )}
       </ScrollView>

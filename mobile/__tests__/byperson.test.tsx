@@ -1,9 +1,13 @@
 // Tapping a face shows only that person's songs.
-import { screen } from '@testing-library/react-native';
+import { fireEvent, screen } from '@testing-library/react-native';
+import { AccessibilityInfo, Animated } from 'react-native';
 import { manySongs, standInServer } from '../standIn';
-import { openAppFresh, press, server, startApp } from '../test-utils/helpers';
+import { openAppFresh, press, server, startApp, wait } from '../test-utils/helpers';
 
-afterEach(() => jest.useRealTimers());
+afterEach(() => {
+  jest.restoreAllMocks();
+  jest.useRealTimers();
+});
 
 const face = (name: string) => screen.getByLabelText(`Show ${name}'s songs`);
 const row = (title: string) => screen.queryByTestId(`row-${title}`);
@@ -41,4 +45,33 @@ test('a person with no songs here is said so', async () => {
   await press(face('Her'));
   expect(rows()).toBe(0);
   expect(screen.getByText('No songs from Her here yet')).toBeTruthy();
+});
+
+// the pretend phone does not run these animations, so ask whether one was started
+const slides = () => jest.spyOn(Animated, 'timing');
+const settled = expect.objectContaining({ toValue: 1, duration: 260 });
+
+test('a switch settles the list in, and opening the Mix does not', async () => {
+  const started = slides();
+  await openAppFresh();
+  await wait(2000);
+  expect(started).not.toHaveBeenCalledWith(expect.anything(), settled);
+  await press(face('Tomi'));
+  expect(started).toHaveBeenCalledWith(expect.anything(), settled);
+});
+
+test('with Reduce Motion on, the list just changes', async () => {
+  jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+  const started = slides();
+  await openAppFresh();
+  await press(face('Tomi'));
+  expect(started).not.toHaveBeenCalledWith(expect.anything(), settled);
+});
+
+test('tapping one face and then the other quickly ends on the second', async () => {
+  await openAppFresh();
+  await fireEvent.press(face('Tomi'));
+  await fireEvent.press(face('Her'));
+  await wait(900);
+  expect(rows()).toBe(server.state.songs.filter((song) => song.ownerId === 'her').length);
 });

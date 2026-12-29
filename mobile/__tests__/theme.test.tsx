@@ -70,7 +70,8 @@ test('on a light phone your two colours are deeper, for bars and for words', asy
   expect(['#d96f0e', '#1586b8']).toContain(bar);
   await press(screen.getByLabelText('Open menu'));
   await press(screen.getByLabelText('Our playlists'));
-  const colourOf = (words: RegExp) => StyleSheet.flatten(screen.getByText(words).props.style).color;
-  expect(colourOf(/from Apple Music/)).toBe('#0b668e');
-  expect(colourOf(/from Spotify/)).toBe('#a4570b');
+  const dot = () => StyleSheet.flatten(screen.getByTestId('side-dot').props.style).backgroundColor;
+  expect(dot()).toBe('#d96f0e');
+  await press(screen.getByText('Her link'));
+  expect(dot()).toBe('#1586b8');
 });

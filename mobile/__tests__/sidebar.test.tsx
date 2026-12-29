@@ -41,6 +41,7 @@ test('Switch music service says why it cannot, and hides it again', async () => 
 test('a pasted link is sent to be imported, and stays in the box', async () => {
   await open();
   await press(screen.getByLabelText('Our playlists'));
+  await press(screen.getByText('Her link'));
   const box = screen.getByPlaceholderText('Paste a playlist link');
   await fireEvent.changeText(box, 'https://music.apple.com/x');
   await press(screen.getByLabelText('Add link'));

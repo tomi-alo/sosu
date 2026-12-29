@@ -17,7 +17,6 @@ const reply = (over: Partial<ImportReply> = {}): ImportReply => ({ sources: [{ s
 async function pick(...names: string[]) {
   await press(screen.getByLabelText('Open menu'));
   await press(screen.getByLabelText('Our playlists'));
-  await press(screen.getByLabelText('Choose from your Spotify'));
   for (const name of names) await press(screen.getByLabelText(name));
   await press(screen.getByText(`Import ${names.length}`));
 }
@@ -26,7 +25,7 @@ test('an empty Mix offers the playlists instead of crashing', async () => {
   await open(standInServer({ songs: [] }));
   expect(screen.getByText('No songs yet')).toBeTruthy();
   await press(screen.getByText('Add your playlists'));
-  expect(screen.getByLabelText('Choose from your Spotify')).toBeTruthy();
+  expect(screen.getByLabelText('Drive')).toBeTruthy();
 });
 
 test('a failed load is not shown as an empty Mix, and can be tried again', async () => {
@@ -81,7 +80,88 @@ test('her phone has the link box and no Spotify picker', async () => {
   await press(screen.getByLabelText('Open menu'));
   await press(screen.getByLabelText('Our playlists'));
   expect(screen.getByPlaceholderText('Paste a playlist link')).toBeTruthy();
-  expect(screen.queryByLabelText('Choose from your Spotify')).toBeNull();
+  expect(screen.queryByText('Your Spotify')).toBeNull();
+});
+
+const lists = async () => {
+  await press(screen.getByLabelText('Open menu'));
+  await press(screen.getByLabelText('Our playlists'));
+};
+const many = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `id${i}`, name: `List ${i + 1}`, songs: i }));
+
+test('his playlists are there without asking, five of them, and the rest behind Show more', async () => {
+  const fake = standInServer();
+  jest.spyOn(fake, 'playlists').mockResolvedValue(many(8));
+  await open(fake);
+  await lists();
+  expect(screen.getByLabelText('List 5')).toBeTruthy();
+  expect(screen.queryByLabelText('List 6')).toBeNull();
+  await press(screen.getByText('Show 3 more'));
+  expect(screen.getByLabelText('List 8')).toBeTruthy();
+});
+
+test('her link is its own side of the switch', async () => {
+  await open(standInServer());
+  await lists();
+  expect(screen.queryByPlaceholderText('Paste a playlist link')).toBeNull();
+  await press(screen.getByText('Her link'));
+  expect(screen.getByPlaceholderText('Paste a playlist link')).toBeTruthy();
+  expect(screen.queryByLabelText('Drive')).toBeNull();
+});
+
+test('opening the page again shows the last list while a new one is fetched', async () => {
+  const fake = standInServer();
+  await open(fake);
+  await lists();
+  await press(screen.getByLabelText('Back'));
+  const fetch = jest.spyOn(fake, 'playlists').mockImplementation(() => new Promise(() => {}));
+  await press(screen.getByLabelText('Our playlists'));
+  expect(screen.getByLabelText('Drive')).toBeTruthy();
+  expect(fetch).toHaveBeenCalled();
+});
+
+test('a ticked playlist stays on screen when the fresh list pushes it past five', async () => {
+  const fake = standInServer();
+  const playlists = jest.spyOn(fake, 'playlists').mockResolvedValue(many(5));
+  await open(fake);
+  await lists();
+  await press(screen.getByLabelText('Back'));
+  let arrive = () => {};
+  playlists.mockImplementation(() => new Promise((done) => (arrive = () => done([{ id: 'new', name: 'Newest', songs: 1 }, ...many(5)]))));
+  await press(screen.getByLabelText('Our playlists'));
+  await press(screen.getByLabelText('List 5'));
+  await act(async () => arrive());
+  expect(screen.getByLabelText('List 5')).toBeTruthy();
+  expect(screen.getByText('Import 1')).toBeTruthy();
+});
+
+test('no playlists says so instead of showing nothing', async () => {
+  const fake = standInServer();
+  jest.spyOn(fake, 'playlists').mockResolvedValue([]);
+  await open(fake);
+  await lists();
+  expect(screen.getByText('No playlists in your Spotify yet')).toBeTruthy();
+});
+
+test('Add is off while an import is running', async () => {
+  const fake = standInServer();
+  const imports = jest.spyOn(fake, 'importSongs').mockImplementation(() => new Promise(() => {}));
+  await open(fake);
+  await pick('Drive');
+  await press(screen.getByText('Her link'));
+  expect(screen.getByLabelText('Add link').props.accessibilityState.disabled).toBe(true);
+  expect(imports).toHaveBeenCalledTimes(1);
+});
+
+test('a list that will not load can be tried again', async () => {
+  const fake = standInServer();
+  const playlists = jest.spyOn(fake, 'playlists').mockRejectedValue(new ServerError('offline', "Couldn't reach sosu. Try again."));
+  await open(fake);
+  await lists();
+  expect(screen.getByText("Couldn't reach sosu. Try again.")).toBeTruthy();
+  playlists.mockRestore();
+  await press(screen.getByText('Try again'));
+  expect(screen.getByLabelText('Drive')).toBeTruthy();
 });
 
 async function search(words: string) {
@@ -171,5 +251,5 @@ test('adding while another Mix is on screen names that Mix', async () => {
   await press(screen.getByLabelText('Close search'));
   await press(screen.getByLabelText('Open menu'));
   await press(screen.getByLabelText('Our playlists'));
-  expect(screen.getByText('Their songs go into Chill')).toBeTruthy();
+  expect(screen.getByText('Songs go into Chill')).toBeTruthy();
 });

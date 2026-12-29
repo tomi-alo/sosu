@@ -1,9 +1,14 @@
 // "Our playlists": pick from Spotify, paste an Apple Music link, watch them come in.
-import { useState } from 'react';
-import { Alert, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useEffect, useState } from 'react';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { Appear, Loading, Springy } from './Motion';
-import type { Playlist, Server } from './server';
+import type { Server } from './server';
 import type { useImport } from './useImport';
+import { within } from './useMix';
+
+const FIRST = 5; // playlists shown before "Show more"
+const LIST_GIVE_UP_MS = 20000;
 
 type Colors = { background: string; card: string; text: string; soft: string; line: string; me: string; her: string; meText: string; herText: string };
 
@@ -17,73 +22,111 @@ export type Importing = {
   run: ReturnType<typeof useImport>;
 };
 
-export function Playlists({ server, mixId, isTomi, orangeName, blueName, run, colors }: Importing & { colors: Colors }) {
+export function Playlists({ server, mixId, isTomi, blueName, run, colors }: Importing & { colors: Colors }) {
+  const [side, setSide] = useState<'spotify' | 'link'>(isTomi ? 'spotify' : 'link');
   const [link, setLink] = useState('');
-  const [mine, setMine] = useState<Playlist[] | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [all, setAll] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
   const styles = makeStyles(colors);
+  const { mine, setMine } = run;
+  const shown = mine?.filter((list, place) => all || place < FIRST || picked.includes(list.id)) ?? [];
+  const chosen = mine?.filter((list) => picked.includes(list.id)) ?? [];
 
-  async function choose() {
-    if (!mixId || loading) return;
-    setLoading(true);
+  async function load() {
+    if (!mixId) return;
+    setFailed(null);
     try {
-      setMine(await server.playlists(mixId));
+      setMine(await within(server.playlists(mixId), LIST_GIVE_UP_MS));
     } catch (error) {
-      Alert.alert((error as Error).message);
+      setFailed((error as Error).message);
     }
-    setLoading(false);
   }
+  useEffect(() => {
+    if (isTomi) load();
+  }, [mixId]);
 
   function addLink() {
     const apple_link = link.trim();
-    if (apple_link && !run.running) run.run([{ name: "Apple Music playlist", apple_link }]);
+    if (apple_link && !run.running) run.run([{ name: 'Apple Music playlist', apple_link }]);
   }
 
   return (
     <View>
-      <Text style={[styles.label, { color: colors.herText }]}>{blueName}, from Apple Music</Text>
-      <View style={styles.entry}>
-        <TextInput style={styles.input} value={link} onChangeText={setLink} placeholder="Paste a playlist link" placeholderTextColor={colors.soft} autoCapitalize="none" autoCorrect={false} />
-        <Springy style={styles.add} onPress={addLink} accessibilityLabel="Add link">
-          <Text style={styles.addText}>Add</Text>
-        </Springy>
-      </View>
+      {isTomi ? (
+        <View style={styles.sides}>
+          {(['spotify', 'link'] as const).map((each) => (
+            <Springy key={each} style={[styles.side, side === each && styles.chosenSide]} onPress={() => setSide(each)} accessibilityState={{ selected: side === each }}>
+              {side === each && <View testID="side-dot" style={[styles.dot, { backgroundColor: each === 'spotify' ? colors.me : colors.her }]} />}
+              <Text style={side === each ? styles.sideText : styles.soft}>
+                {each === 'spotify' ? 'Your Spotify' : blueName === 'Her' ? 'Her link' : `${blueName}'s link`}
+              </Text>
+            </Springy>
+          ))}
+        </View>
+      ) : (
+        <Text style={[styles.label, { color: colors.herText }]}>{blueName}, from Apple Music</Text>
+      )}
 
-      {isTomi && (
-        <>
-          <Text style={[styles.label, { color: colors.meText }]}>{orangeName}, from Spotify</Text>
-          <Springy style={styles.pick} onPress={choose} accessibilityLabel="Choose from your Spotify">
-            <Text style={styles.strong}>{loading ? 'Loading…' : 'Choose from your Spotify'}</Text>
+      {side === 'link' ? (
+        <View style={[styles.entry, isTomi && styles.below]}>
+          <TextInput style={styles.input} value={link} onChangeText={setLink} placeholder="Paste a playlist link" placeholderTextColor={colors.soft} autoCapitalize="none" autoCorrect={false} />
+          <Springy style={[styles.add, run.running && styles.off]} onPress={addLink} accessibilityLabel="Add link" accessibilityState={{ disabled: run.running }}>
+            <Text style={styles.addText}>Add</Text>
           </Springy>
-          {loading && <Loading colour={colors.card} rows={3} />}
-          {mine?.map((list, place) => {
+        </View>
+      ) : (
+        <View style={styles.lists}>
+          {!mine && !failed && <Loading colour={colors.card} rows={3} />}
+          {!mine && failed && (
+            <>
+              <Text style={styles.soft}>{failed}</Text>
+              <Springy style={styles.more} onPress={load}>
+                <Text style={styles.strong}>Try again</Text>
+              </Springy>
+            </>
+          )}
+          {mine?.length === 0 && <Text style={styles.soft}>No playlists in your Spotify yet</Text>}
+          {shown.map((list, place) => {
             const on = picked.includes(list.id);
             return (
               <Appear key={list.id} delay={Math.min(place, 8) * 40}>
-              <Springy
-                style={styles.row}
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: on }}
-                accessibilityLabel={list.name}
-                onPress={() => setPicked(on ? picked.filter((id) => id !== list.id) : [...picked, list.id])}>
-                <Text style={styles.body}>{list.name}</Text>
-                <Text style={styles.soft}>{list.songs} songs{on ? '  ✓' : ''}</Text>
-              </Springy>
+                <Springy
+                  style={styles.row}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: on }}
+                  accessibilityLabel={list.name}
+                  onPress={() => setPicked(on ? picked.filter((id) => id !== list.id) : [...picked, list.id])}>
+                  <View style={styles.cover}>
+                    <Ionicons name="musical-notes" size={20} color={colors.soft} />
+                  </View>
+                  <View style={styles.name}>
+                    <Text style={styles.body} numberOfLines={1}>{list.name}</Text>
+                    <Text style={styles.soft}>{list.songs} songs</Text>
+                  </View>
+                  <View style={[styles.tick, on && { backgroundColor: colors.me, borderColor: colors.me }]}>
+                    {on && <Ionicons name="checkmark" size={16} color={colors.background} />}
+                  </View>
+                </Springy>
               </Appear>
             );
           })}
-          {picked.length > 0 && !run.running && (
+          {!!mine && mine.length > shown.length && (
+            <Springy style={styles.more} onPress={() => setAll(true)}>
+              <Text style={styles.strong}>Show {mine.length - shown.length} more</Text>
+            </Springy>
+          )}
+          {chosen.length > 0 && !run.running && (
             <Springy
               style={[styles.add, styles.go]}
               onPress={() => {
-                run.run(mine!.filter((l) => picked.includes(l.id)).map((l) => ({ name: l.name, spotify_playlist_ids: [l.id] })));
+                run.run(chosen.map((l) => ({ name: l.name, spotify_playlist_ids: [l.id] })));
                 setPicked([]);
               }}>
-              <Text style={styles.addText}>Import {picked.length}</Text>
+              <Text style={styles.addText}>Import {chosen.length}</Text>
             </Springy>
           )}
-        </>
+        </View>
       )}
 
       {run.lines.map((line, place) => (
@@ -112,9 +155,20 @@ const makeStyles = (colors: Colors) =>
     input: { flex: 1, height: 44, borderRadius: 12, borderWidth: 1, borderColor: colors.line, color: colors.text, paddingHorizontal: 16, fontSize: 16 },
     add: { height: 44, paddingHorizontal: 16, borderRadius: 12, backgroundColor: colors.text, alignItems: 'center', justifyContent: 'center' },
     addText: { color: colors.background, fontSize: 15, fontWeight: '600' },
-    go: { marginTop: 8 },
-    pick: { height: 44, alignSelf: 'flex-start', paddingHorizontal: 16, borderRadius: 22, backgroundColor: colors.card, justifyContent: 'center' },
-    row: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+    go: { marginTop: 16, borderRadius: 22 },
+    off: { opacity: 0.4 },
+    sides: { flexDirection: 'row', backgroundColor: colors.card, borderRadius: 22, padding: 4, marginTop: 16 },
+    side: { flex: 1, height: 36, borderRadius: 18, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+    chosenSide: { backgroundColor: colors.line },
+    sideText: { color: colors.text, fontSize: 14, fontWeight: '600' },
+    dot: { width: 8, height: 8, borderRadius: 4 },
+    below: { marginTop: 16 },
+    lists: { marginTop: 8 },
+    row: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 12 },
+    cover: { width: 48, height: 48, borderRadius: 6, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
+    name: { flex: 1 },
+    tick: { width: 26, height: 26, borderRadius: 13, borderWidth: 1, borderColor: colors.line, alignItems: 'center', justifyContent: 'center' },
+    more: { minHeight: 44, justifyContent: 'center' },
     line: { marginTop: 16 },
     strong: { color: colors.text, fontSize: 16, fontWeight: '600' },
     body: { color: colors.text, fontSize: 15, flexShrink: 1 },

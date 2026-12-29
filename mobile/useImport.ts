@@ -1,6 +1,6 @@
 // Brings playlists in, one at a time. Lives in the app, so closing the menu does not stop it.
 import { useRef, useState } from 'react';
-import { type ImportReply, type Server, ServerError } from './server';
+import { type ImportReply, type Playlist, type Server, ServerError } from './server';
 import { CODE } from './words';
 
 export type Source = { name: string } & ({ apple_link: string } | { spotify_playlist_ids: string[] });
@@ -15,6 +15,7 @@ export function useImport(server: Server, mixId: string | undefined, onSongs: ()
   const [unmatched, setUnmatched] = useState<ImportReply['unmatched']>([]);
   const [running, setRunning] = useState(false);
   const busy = useRef(false);
+  const [mine, setMine] = useState<Playlist[] | null>(null); // kept here so the page has a list to show while it asks again
 
   async function one(source: Source, show: (state: Line['state'], note: string) => void) {
     const { name: _name, ...body } = source;
@@ -61,5 +62,5 @@ export function useImport(server: Server, mixId: string | undefined, onSongs: ()
     setRunning(false);
   }
 
-  return { lines, unmatched, running, run };
+  return { lines, unmatched, running, run, mine, setMine };
 }

@@ -169,6 +169,7 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
     return (all?.find((m) => m.id === viewingRef.current) ?? all?.[0])?.id;
   }
 
+  // hands back the songs it read, when it read them
   async function load() {
     const mine = ++songsVersion.current;
     filling.current = false;
@@ -189,6 +190,7 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
         setFailed(null);
       }
       await check;
+      return list;
     } catch (error) {
       if (mine === songsVersion.current && alive.current) setFailed((error as Error).message);
     }
@@ -459,15 +461,21 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
     const back = () => setRemoving((now) => new Set([...now].filter((id) => !gone.has(id))));
     songsVersion.current++; // a read already on its way still has them
     setRemoving((now) => new Set([...now, ...ids]));
+    const from = current();
+    let lost: unknown; // no answer: it may have worked all the same
     try {
       await within(send(), TAP_GIVE_UP_MS);
       setSongs((had) => had && had.filter((song) => !gone.has(song.id)));
       await refresh();
     } catch (error) {
-      say(error);
-      back();
+      if ((error as ServerError).code === CODE.offline) lost = error;
+      else {
+        say(error);
+        back();
+      }
     }
-    await load(); // either way: a lost answer may still have removed them
+    const list = await load(); // either way: a lost answer may still have removed them
+    if (lost && !(list && current() === from && !list.some((song) => gone.has(song.id)))) say(lost);
     back();
   }
 

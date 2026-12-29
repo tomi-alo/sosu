@@ -78,7 +78,7 @@ export function standInServer(options: Options = {}) {
       return [...(mixId === 'mix' ? state.songs : (state.added[mixId] ?? []))];
     },
     async mixes() {
-      return state.mixes.map((m) => ({ ...m }));
+      return state.mixes.map((m) => ({ ...m, songs: (m.id === 'mix' ? state.songs : (state.added[m.id] ?? [])).length }));
     },
     async describeMix(mixId, text) {
       log(`describe ${text}`);

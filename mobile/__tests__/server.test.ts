@@ -104,3 +104,21 @@ test('a history table that is not there yet is an error, never an empty history'
   const chain: any = { select: () => chain, eq: () => chain, order: () => chain, limit: () => chain, then: (done: (reply: object) => void) => done({ data: null, error: { code: 'PGRST205', message: 'no table' } }) };
   await expect(client({ from: () => chain }).imports('m')).rejects.toMatchObject({ code: 'offline' });
 });
+
+test('each Mix comes with the number of songs it shows', async () => {
+  const asked: unknown[] = [];
+  const row = { id: 'm', name: 'Car Mix', description: '', photo_path: null, mix_songs: [{ count: 351 }] };
+  const chain: any = {
+    select: (...args: unknown[]) => (asked.push(['select', ...args]), chain),
+    eq: (...args: unknown[]) => (asked.push(['eq', ...args]), chain),
+    is: (...args: unknown[]) => (asked.push(['is', ...args]), chain),
+    order: () => chain,
+    then: (done: (reply: object) => void) => done({ data: [row], error: null }),
+  };
+  expect(await client({ from: () => chain }).mixes()).toEqual([{ id: 'm', name: 'Car Mix', description: '', photoPath: null, songs: 351 }]);
+  expect(asked).toEqual([
+    ['select', 'id, name, description, photo_path, mix_songs(count)'],
+    ['eq', 'mix_songs.match_status', 'matched'],
+    ['is', 'mix_songs.removed_at', null],
+  ]);
+});

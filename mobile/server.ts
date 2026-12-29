@@ -5,7 +5,7 @@ import { CODE, SERVICE } from './words';
 
 export type Service = 'spotify' | 'apple';
 export type Home = { me: { id: string; service: Service }; spotifyId: string };
-export type Mix = { id: string; name: string; description?: string; photoPath?: string | null };
+export type Mix = { id: string; name: string; description?: string; photoPath?: string | null; songs?: number };
 export type MixSong = { id: string; trackId: string; isrc: string | null; title: string; artist: string; seconds: number; ownerId: string | null; image: string | null; byHand: boolean };
 export type Drive = {
   sessionId: string;
@@ -172,8 +172,11 @@ export function supabaseServer(client: SupabaseClient): Server {
     },
 
     async mixes() {
-      const rows = read(await client.from('mixes').select('id, name, description, photo_path').order('created_at')) as any[];
-      return rows.map((r) => ({ id: r.id, name: r.name, description: r.description, photoPath: r.photo_path }));
+      // the count is of what a Mix shows: matched and not removed
+      const rows = read(
+        await client.from('mixes').select('id, name, description, photo_path, mix_songs(count)').eq('mix_songs.match_status', 'matched').is('mix_songs.removed_at', null).order('created_at'),
+      ) as any[];
+      return rows.map((r) => ({ id: r.id, name: r.name, description: r.description, photoPath: r.photo_path, songs: r.mix_songs?.[0]?.count }));
     },
     async describeMix(mixId, text) {
       read(await client.rpc('set_mix_description', { p_mix: mixId, p_text: text }));

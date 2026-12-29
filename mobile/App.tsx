@@ -386,7 +386,11 @@ export default function App({ server, player = null, library = null, onSignOut }
   async function chooseMix(title: string, skip: string | undefined, chosen: (id: string, name: string) => void, deletable?: { id: string; name: string }, song?: MixSong) {
     const others = mix.mixes.filter((m) => m.id !== skip);
     const options = [
-      ...others.map((m) => ({ label: m.name, checked: m.id === mix.mixId })),
+      // the Mix on screen is counted from its own rows, which change before the next read of the list
+      ...others.map((m) => {
+        const count = m.id === mix.mixId && mix.songs ? mix.songs.length : m.songs;
+        return { label: m.name, detail: count === undefined ? undefined : `${count} ${count === 1 ? 'song' : 'songs'}`, checked: m.id === mix.mixId };
+      }),
       { label: '+ New Mix', primary: true },
       ...(deletable ? [{ label: 'Delete this Mix', destructive: true }] : []),
     ];
@@ -537,8 +541,9 @@ export default function App({ server, player = null, library = null, onSignOut }
   const [rowCalls] = useState(() => ({
     onPress: (song: MixSong) => latest.current.tapSong(song),
     onLongPress: (song: MixSong) => void latest.current.songMenu(song), // nothing returned: a card may stay open for ever
-    onQueue: (song: MixSong) => latest.current.addToQueue(song),
-    onRemove: (song: MixSong) => void latest.current.askRemove(song),
+    // holding and then dragging has already opened the menu, so the drag does nothing more
+    onQueue: (song: MixSong) => cardOpen() || latest.current.addToQueue(song),
+    onRemove: (song: MixSong) => void (cardOpen() || latest.current.askRemove(song)),
     onToggle: (song: MixSong) => latest.current.toggle(song),
   }));
 

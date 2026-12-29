@@ -20,7 +20,8 @@ export function Search({ server, mixId, mixName, queueMixId, driving, colors, on
   const [note, setNote] = useState('');
   const [searching, setSearching] = useState(false);
   const latest = useRef(0); // an older search must not overwrite a newer one
-  const adding = useRef(false);
+  const waiting = useRef(new Set<string>()); // taps not answered yet, so one tapped twice is sent once
+  const sent = useRef(Promise.resolve());
   const styles = makeStyles(colors);
 
   // drag the top of the page down to leave, as on the Mix's search
@@ -65,9 +66,14 @@ export function Search({ server, mixId, mixName, queueMixId, driving, colors, on
     }
   }
 
-  async function add(track: Track, to: 'mix' | 'queue') {
-    if (adding.current) return;
-    adding.current = true;
+  function add(track: Track, to: 'mix' | 'queue') {
+    const tap = `${to} ${track.spotify_track_id}`;
+    if (waiting.current.has(tap)) return;
+    waiting.current.add(tap);
+    sent.current = sent.current.then(() => send(track, to)).finally(() => void waiting.current.delete(tap));
+  }
+
+  async function send(track: Track, to: 'mix' | 'queue') {
     try {
       const reply = await server.addSong(to === 'queue' ? queueMixId : mixId, to, track);
       notice(to === 'queue' ? 'Added to the queue' : reply.already ? `Already in ${mixName}` : `Added to ${mixName}`);
@@ -77,7 +83,6 @@ export function Search({ server, mixId, mixName, queueMixId, driving, colors, on
       problem(unsure ? new Error('It may have been added. Check the queue') : error);
       onAdded(); // read again, so what is really there shows
     }
-    adding.current = false;
   }
 
   return (

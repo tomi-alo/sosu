@@ -355,7 +355,7 @@ function Drop({ notice, colors, still, leaving, onGone }: { notice: Notice; colo
     transform: [{ translateY: still ? 0 : (1 - amount.value) * -140 }],
   }));
   return (
-    <Animated.View style={[styles.drop, placed]} pointerEvents={leaving ? 'none' : 'auto'}>
+    <Animated.View testID="notice-place" style={[styles.drop, placed]} pointerEvents={leaving ? 'none' : 'auto'}>
       <Pressable
         style={[styles.notice, { backgroundColor: colors.card, borderColor: colors.line }]}
         onPress={() => endNotice(notice.id)}
@@ -398,7 +398,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, height: 64, paddingHorizontal: 12, borderRadius: 16 },
   gap: { marginTop: 12 },
   tick: { fontSize: 18 },
-  drop: { position: 'absolute', left: 12, right: 12, top: 54 },
+  drop: { position: 'absolute', left: 12, right: 12, top: 116 }, // under the top bar: its X and Cancel stay free
   notice: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, paddingHorizontal: 16, borderRadius: 20, borderWidth: 1, shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 12, shadowOffset: { width: 0, height: 10 } },
   badge: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
 });

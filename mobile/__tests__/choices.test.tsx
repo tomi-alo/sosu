@@ -1,4 +1,4 @@
-// Song counts in the Mix list, and four small faults from the review.
+// Song counts in the Mix list, the player staying while selecting, and four small faults from the review.
 import { act, fireEvent, screen, within } from '@testing-library/react-native';
 import { State } from 'react-native-gesture-handler';
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
@@ -25,6 +25,23 @@ test('the Mix list says how many songs each Mix holds', async () => {
   expect(inCard(`${server.state.songs.length} songs`)).toBeTruthy();
   expect(inCard('1 song')).toBeTruthy();
   expect(inCard('0 songs')).toBeTruthy();
+});
+
+test('while selecting, the player and the aux button stay, and Remove sits above both', async () => {
+  await openApp();
+  await select();
+  await tap('Calm Down');
+  expect(screen.getByTestId('mini-title')).toBeTruthy();
+  expect(screen.getByText("You're on aux")).toBeTruthy();
+  expect(style('remove-place').bottom).toBe(188);
+});
+
+test('with no session there is no player, so Remove sits just above the aux button', async () => {
+  await openAppFresh();
+  await select();
+  await tap('Calm Down');
+  expect(screen.getByText("I'm on aux")).toBeTruthy();
+  expect(style('remove-place').bottom).toBe(104);
 });
 
 async function searchToAdd() {

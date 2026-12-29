@@ -19,7 +19,7 @@ test('Select turns the page into a list to tick, and Cancel turns it back', asyn
   await openAppFresh();
   await select();
   expect(screen.getByText('0 selected')).toBeTruthy();
-  expect(screen.queryByText("I'm on aux")).toBeNull();
+  expect(screen.getByText("I'm on aux")).toBeTruthy(); // the bottom of the screen stays as it was
   expect(screen.queryByLabelText('Add songs')).toBeNull();
   expect(screen.queryByText(/^Remove \d+$/)).toBeNull();
   await tap('Calm Down');

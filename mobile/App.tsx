@@ -593,7 +593,7 @@ export default function App({ server, player = null, library = null, onSignOut }
   return (
     <GestureHandlerRootView style={styles.screen}>
     <View testID="screen" style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={[styles.content, selecting && styles.contentPicking]} keyboardShouldPersistTaps="handled">
         {selecting ? (
         <View>
           <View style={styles.header}>
@@ -720,7 +720,7 @@ export default function App({ server, player = null, library = null, onSignOut }
       )}
 
       {}
-      {here && !selecting && (
+      {here && (
       <View style={styles.miniPlace}>
       <Pressable style={styles.mini} onPress={() => { setStartView('player'); setPlayerOpen(true); }}>
         <BlurView style={StyleSheet.absoluteFill} intensity={60} tint={isLight ? 'light' : 'dark'} />
@@ -789,7 +789,7 @@ export default function App({ server, player = null, library = null, onSignOut }
       </Modal>
 
       {/* floating button that stays put while the list scrolls; does nothing yet */}
-      {!mix.noMixes && !join.live && !selecting && (
+      {!mix.noMixes && !join.live && (
       <Springy style={styles.aux} onPress={tapAux}>
         <BlurView style={StyleSheet.absoluteFill} intensity={40} tint={isLight ? 'dark' : 'light'} />
         {mix.drive && <View style={[styles.auxDot, { backgroundColor: orange(mix.drive.hostId) ? colors.me : colors.her }]} />}
@@ -798,14 +798,14 @@ export default function App({ server, player = null, library = null, onSignOut }
       )}
       {mix.noMixes && <MakeMix people={people} colors={colors} onPress={() => void nameMix()} />}
       {chosen.length > 0 && (
-        <View pointerEvents="box-none" style={styles.removePlace}>
+        <View testID="remove-place" pointerEvents="box-none" style={[styles.removePlace, { bottom: here ? 188 : 104 }]}>
           <Springy style={styles.removeChosen} onPress={() => void askRemoveChosen()} accessibilityRole="button" accessibilityLabel={`Remove ${chosen.length}`}>
             <Ionicons name="trash-outline" size={20} color={isLight ? '#b3372f' : '#ff8a80'} />
             <Text style={[styles.removeText, { color: isLight ? '#b3372f' : '#ff8a80' }]}>Remove {chosen.length}</Text>
           </Springy>
         </View>
       )}
-      {!mix.noMixes && join.live && !offering && !selecting && <LiveBar key={mix.drive!.sessionId} name={herName} tint={hostColour} colors={colors} onJoin={join.join} />}
+      {!mix.noMixes && join.live && !offering && <LiveBar key={mix.drive!.sessionId} name={herName} tint={hostColour} colors={colors} onJoin={join.join} />}
       {/* offered once per session, and not over something you are in the middle of */}
       {offering && (
         <UnlessCard>
@@ -880,6 +880,7 @@ const makeStyles = (colors: typeof dark) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: colors.background },
     content: { paddingTop: 64, paddingHorizontal: 20, paddingBottom: 208 }, // room for the clock and the button
+    contentPicking: { paddingBottom: 264 }, // and for Remove above them
     header: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     pickSide: { width: 64, height: 44, justifyContent: 'center' },
     pickEnd: { alignItems: 'flex-end' },
@@ -887,7 +888,7 @@ const makeStyles = (colors: typeof dark) =>
     pickAll: { color: colors.text, fontSize: 16, fontWeight: '600' },
     pickMix: { flex: 1, textAlign: 'center', color: colors.text, fontSize: 16, fontWeight: '600' },
     pickCount: { color: colors.text, fontSize: 32, fontWeight: '800', letterSpacing: -0.5, marginTop: 20, marginBottom: 16 },
-    removePlace: { position: 'absolute', left: 0, right: 0, bottom: 40, alignItems: 'center' },
+    removePlace: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
     removeChosen: { height: 52, paddingHorizontal: 28, borderRadius: 26, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.card, flexDirection: 'row', alignItems: 'center', gap: 10, shadowColor: '#000', shadowOpacity: 0.4, shadowRadius: 12, shadowOffset: { width: 0, height: 8 } },
     removeText: { fontSize: 16, fontWeight: '600' },
     headerSide: { flex: 1 },

@@ -181,3 +181,10 @@ test('a song added by hand says so', async () => {
   await screen.rerender(<SongRow {...props(songs[0], { byHand: true })} />);
   expect(screen.getByText('by hand')).toBeTruthy();
 });
+
+// its icon is held still while the strip is slid away, so only clipping keeps it off the row
+test('the swipe strips cut off their icons', async () => {
+  await openApp();
+  const id = server.state.songs[0].id;
+  expect(flat(screen.getByTestId(`swipe-colour-${id}`, { includeHiddenElements: true })).overflow).toBe('hidden');
+});

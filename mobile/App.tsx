@@ -55,6 +55,7 @@ export default function App({ server, player = null, library = null, onSignOut }
   const isLight = choice ?? phone === 'light';
   const [cover, setCover] = useState<string | null>(null);
   const [myPhoto, setMyPhoto] = useState<string | null>(null);
+  const [herPhoto, setHerPhoto] = useState<string | null>(null); // what this phone shows for the other person
   const [savedMine, setMyName] = useState<string | null>(null);
   const [savedHers, setHerName] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -64,9 +65,10 @@ export default function App({ server, player = null, library = null, onSignOut }
 
   // names, description, theme and photos stay on this phone. Saved where you change them, so the starting values never overwrite them.
   useEffect(() => {
-    AsyncStorage.multiGet(['myName', 'herName', 'cover', 'description', 'myPhoto', 'theme']).then(([[, mine], [, hers], [, photo], [, about], [, me], [, theme]]) => {
+    AsyncStorage.multiGet(['myName', 'herName', 'cover', 'description', 'myPhoto', 'theme', 'herPhoto']).then(([[, mine], [, hers], [, photo], [, about], [, me], [, theme], [, them]]) => {
       if (theme) setIsLight(theme === 'Light');
       if (me) setMyPhoto(new File(Paths.document, me).uri);
+      if (them) setHerPhoto(new File(Paths.document, them).uri);
       if (about !== null) setDescription(about);
       if (mine !== null) setMyName(mine);
       if (hers !== null) setHerName(hers);
@@ -540,8 +542,8 @@ export default function App({ server, player = null, library = null, onSignOut }
   const styles = makeStyles(colors);
   const hostColour = orange(mix.drive?.hostId ?? null) ? colors.me : colors.her;
   const people = [
-    { name: orangeName, photo: isTomi ? myPhoto : null, ring: colors.me },
-    { name: blueName, photo: isTomi ? null : myPhoto, ring: colors.her }, // the other photo is not synced yet
+    { name: orangeName, photo: isTomi ? myPhoto : herPhoto, ring: colors.me },
+    { name: blueName, photo: isTomi ? herPhoto : myPhoto, ring: colors.her }, // each phone chooses both: photos are not shared yet
   ];
 
   // the rows are memoised, so they get functions that never change and still reach what is on screen now
@@ -579,7 +581,7 @@ export default function App({ server, player = null, library = null, onSignOut }
     );
   }
 
-  async function pickPhoto(key: 'myPhoto', show: (uri: string) => void) {
+  async function pickPhoto(key: 'myPhoto' | 'herPhoto', show: (uri: string) => void) {
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
       allowsEditing: true,
@@ -887,6 +889,8 @@ export default function App({ server, player = null, library = null, onSignOut }
         onRename={(who) => void askForName(who)}
         myPhoto={myPhoto}
         onPhoto={() => pickPhoto('myPhoto', setMyPhoto)}
+        herPhoto={herPhoto}
+        onHerPhoto={() => pickPhoto('herPhoto', setHerPhoto)}
         mode={mode}
         onMode={setMode}
         colors={colors}

@@ -87,7 +87,7 @@ const styles = StyleSheet.create({
   window: { position: 'absolute', top: 6, bottom: 6, width: MOST, borderRadius: RADIUS.medium, overflow: 'hidden' },
   left: { left: 0 },
   right: { right: 0 },
-  strip: { width: MOST, height: '100%', borderRadius: RADIUS.medium, justifyContent: 'center' },
+  strip: { width: MOST, height: '100%', borderRadius: RADIUS.medium, justifyContent: 'center', overflow: 'hidden' }, // or its icon, held still, shows through the row
   red: { backgroundColor: RED, alignItems: 'flex-end' },
   icon: { marginHorizontal: 16, width: 24 },
 });

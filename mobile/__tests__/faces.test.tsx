@@ -51,3 +51,14 @@ test('Add opens search', async () => {
   await press(screen.getByLabelText('Add songs'));
   expect(screen.getByPlaceholderText('Song or artist')).toBeTruthy();
 });
+
+test('the picture you give them lands on their face only, and survives reopening', async () => {
+  pick().mockResolvedValueOnce(picked);
+  await press(screen.getByLabelText('Open menu'));
+  await press(screen.getByLabelText("Change Her's photo"));
+  await press(screen.getByLabelText('Close menu'));
+  await reopenApp();
+  expect(photoIn('Her')!.props.source.uri).toMatch(/^file:\/\/app\/herPhoto-/);
+  expect(photoIn('Tomi')).toBeNull();
+  expect(screen.queryByTestId('top-photo')).toBeNull();
+});

@@ -27,6 +27,8 @@ type Props = {
   onRename: (who: 'myName' | 'herName') => void;
   myPhoto: string | null;
   onPhoto: () => void;
+  herPhoto: string | null;
+  onHerPhoto: () => void;
   mode: Mode;
   onMode: (mode: Mode) => void;
   colors: Colors;
@@ -63,7 +65,7 @@ function useSwipeBack(testID: string, width: number, back: () => void) {
   return { gesture, style, x };
 }
 
-export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, onPhoto, mode, onMode, colors, veil, onSignOut, startPage, importing }: Props) {
+export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, onPhoto, herPhoto, onHerPhoto, mode, onMode, colors, veil, onSignOut, startPage, importing }: Props) {
   const [page, setPage] = useState<Page>('menu');
   const [past, setPast] = useState<{ mixId: string; list: Imported[] } | null>(null); // the history last read, and whose
   const [opened, setOpened] = useState<Imported | null>(null);
@@ -120,6 +122,9 @@ export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, 
                   <Text style={styles.soft} numberOfLines={1}>with {herName}</Text>
                 </Springy>
               </View>
+              <Springy style={styles.theirPhoto} onPress={onHerPhoto} accessibilityLabel={`Change ${herName}'s photo`}>
+                {herPhoto ? <Image source={{ uri: herPhoto }} style={styles.image} /> : <Text style={styles.body}>{herName.charAt(0).toUpperCase()}</Text>}
+              </Springy>
             </View>
 
             <Text style={styles.label}>Appearance</Text>
@@ -224,6 +229,7 @@ const makeStyles = (colors: Colors) =>
     panelContent: { flexGrow: 1, paddingTop: 64, paddingHorizontal: 24, paddingBottom: 40 },
     who: { flexDirection: 'row', alignItems: 'center', gap: 16 },
     photo: { width: 72, height: 72, borderRadius: 36, overflow: 'hidden', backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
+    theirPhoto: { width: 44, height: 44, borderRadius: 22, overflow: 'hidden', backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
     image: { width: '100%', height: '100%' },
     letter: { color: colors.text, fontSize: 32, fontWeight: '600' },
     tall: { minHeight: 44, justifyContent: 'center' },

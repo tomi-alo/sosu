@@ -262,3 +262,79 @@ test("Spotify refusing shuffle does not stop the music", async () => {
   assert.equal((await onAux()).status, 200);
   assert.equal((await active()).length, 1);
 });
+
+const chill = async () => {
+  const mix = await admin.insert("mixes", { name: "Chill" });
+  await admin.insert("mix_members", { mix_id: mix.id, user_id: world.tomi.id });
+  await admin.insert("mix_members", { mix_id: mix.id, user_id: world.her.id });
+  await admin.insert("mix_songs", { mix_id: mix.id, title: "T", artist: "A", source: "search", spotify_track_id: "abc", match_status: "matched" });
+  return mix;
+};
+
+test("starting just after the other one does not replace their session, whatever the Mix", async () => {
+  await onAux(world.her);
+  const other = await chill();
+  for (const mix of [world.carMix, other.id]) {
+    const reply = await onAux(world.tomi, mix);
+    assert.equal(reply.body.error?.code, "taken", reply.text);
+  }
+  assert.deepEqual((await active()).map((s) => [s.host_id, s.mix_id]), [[world.her.id, world.carMix]]);
+});
+
+// she taps Start while his start is still waiting for Spotify
+for (const where of ["the same Mix", "another Mix"]) {
+  test(`her start during his slow start wins, on ${where}`, async () => {
+    const hers = where === "the same Mix" ? world.carMix : (await chill()).id;
+    let done = false;
+    fake.on("GET /spotify/me/player/devices", () => {
+      if (done) return undefined;
+      done = true;
+      return onAux(world.her, hers).then(() => undefined) as never;
+    });
+    const reply = await onAux();
+    assert.equal(reply.body.error?.code, "taken", reply.text);
+    assert.deepEqual((await active()).map((s) => [s.host_id, s.mix_id]), [[world.her.id, hers]]);
+    assert.equal(fake.to(PLAY).length, 0);
+  });
+}
+
+test("End sent with the Mix the session has left still ends it", async () => {
+  await onAux();
+  const other = await chill();
+  const reply = await invoke("player", world.her, { mix_id: other.id, action: "end" });
+  assert.equal(reply.status, 200, reply.text);
+  assert.equal((await active()).length, 0);
+});
+
+test("End for a session that is already over leaves the newer one on", async () => {
+  await onAux();
+  const [old] = await active();
+  await invoke("player", world.tomi, { mix_id: world.carMix, action: "end" });
+  await onAux(world.her);
+  const reply = await invoke("player", world.tomi, { mix_id: world.carMix, action: "end", session_id: old.id });
+  assert.equal(reply.status, 200, reply.text);
+  assert.deepEqual((await active()).map((s) => s.host_id), [world.her.id]);
+});
+
+test("take over reaches the session even when it has moved to another Mix", async () => {
+  await onAux(world.her);
+  const [before] = await active();
+  const other = await chill();
+  const reply = await invoke("on-aux", world.tomi, { mix_id: other.id, take_over: true });
+  assert.equal(reply.status, 200, reply.text);
+  assert.deepEqual((await active()).map((s) => [s.id, s.host_id]), [[before.id, world.tomi.id]]);
+});
+
+test("take over of a session that has ended starts nothing", async () => {
+  const reply = await invoke("on-aux", world.tomi, { mix_id: world.carMix, take_over: true });
+  assert.equal(reply.body.error?.code, "drive_ended", reply.text);
+  assert.equal((await active()).length, 0);
+});
+
+test("a control sent with the Mix the session has left still works", async () => {
+  await onAux();
+  const other = await chill();
+  const reply = await invoke("player", world.her, { mix_id: other.id, action: "pause" });
+  assert.equal(reply.status, 200, reply.text);
+  assert.equal(music.player!.is_playing, false);
+});

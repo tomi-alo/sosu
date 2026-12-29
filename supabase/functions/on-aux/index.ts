@@ -11,12 +11,28 @@ serve(async (request, body) => {
   const answer = (drive: any, already: boolean) => ({ session_id: drive.id, device_name: drive.device_name, already });
 
   ok(await db.rpc("end_idle_sessions"));
-  const running = ok(await db.from("sessions")
-    .select("id, device_name, device_id, started_at, host_id, service, epoch, current_track_id, progress_ms, looked_at").eq("mix_id", mixId)
-    .is("ended_at", null).maybeSingle());
-  if (running && body.take_over === true && running.host_id !== person.id) {
+  const taken = () => new SosuError("taken", "The other phone just started a session.", 409);
+  const liveNow = async () => ok(await db.from("sessions")
+    .select("id, mix_id, device_name, device_id, started_at, host_id, service, epoch, current_track_id, progress_ms, looked_at")
+    .is("ended_at", null).order("started_at", { ascending: false }).limit(1))![0];
+  // looked at again right before claiming: getting Spotify ready is slow, and they may have started meanwhile
+  const claim = async (args: object) => {
+    const now = await liveNow();
+    if (now && now.host_id !== person.id) throw taken();
+    const drive: any = ok(await db.rpc("start_session", { p_mix: mixId, p_who: person.id, ...args }));
+    if (!drive.created && drive.host_id !== person.id) throw taken();
+    return drive;
+  };
+  // there is one speaker, so look for the live session on any Mix: the phone's Mix may be out of date
+  const live = await liveNow();
+  const theirs = !!live && live.host_id !== person.id;
+  if (body.take_over === true && !live) throw new SosuError("drive_ended", "That session has ended.", 409);
+  if (body.take_over !== true && theirs) throw taken();
+  const running = live && (body.take_over === true || live.mix_id === mixId) ? live : null;
+  if (running && body.take_over === true && theirs) {
     try {
-      const stillPlaying = await takeOver(person, mixId, running);
+      await requireMember(person, running.mix_id);
+      const stillPlaying = await takeOver(person, running.mix_id, running);
       return {
         session_id: running.id, device_name: running.device_name, already: true,
         ...(stillPlaying ? { warning: "The other phone may still be playing. Pause it there." } : {}),
@@ -30,8 +46,8 @@ serve(async (request, body) => {
     try {
       // A drive only just claimed is still being started by the other tap.
       // no device yet means a take over that Spotify never started
-      if (!running.device_id) await playSaved(mixId, running, await chooseDevice());
-      else if (Date.now() - Date.parse(running.started_at) > 15_000) await startAgainIfSilent(mixId, running.id);
+      if (!running.device_id) await playSaved(running.mix_id, running, await chooseDevice());
+      else if (Date.now() - Date.parse(running.started_at) > 15_000) await startAgainIfSilent(running.mix_id, running.id);
     } catch (error) {
       throw forPerson(error, person);
     }
@@ -43,7 +59,7 @@ serve(async (request, body) => {
 
   // her phone plays the music itself, so there is nothing to start from here
   if (person.service === SERVICE.apple) {
-    const drive: any = ok(await db.rpc("start_session", { p_mix: mixId, p_who: person.id, p_device_name: "her iPhone" }));
+    const drive = await claim({ p_device_name: "her iPhone" });
     if (drive.created) ok(await db.from("sessions").update({ shuffle: body.shuffle === true }).eq("id", drive.id));
     return answer(drive, !drive.created);
   }
@@ -62,9 +78,7 @@ serve(async (request, body) => {
     const device = await chooseDevice();
 
     // The drive is claimed before playing, so two taps at once start the music only once.
-    const drive: any = ok(await db.rpc("start_session", {
-      p_mix: mixId, p_who: person.id, p_device_id: device.id, p_device_name: device.name,
-    }));
+    const drive = await claim({ p_device_id: device.id, p_device_name: device.name });
     if (!drive.created) return answer(drive, true);
     try {
       const shuffled = body.shuffle === true;

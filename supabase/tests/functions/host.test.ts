@@ -122,7 +122,8 @@ test("he takes over from her, at the same place in the song", async () => {
 
 test("without saying take over, the other phone does not grab the drive", async () => {
   await onAux(world.tomi);
-  await onAux(world.her);
+  const reply = await invoke("on-aux", world.her, { mix_id: world.carMix });
+  assert.equal(reply.body.error?.code, "taken", reply.text);
   assert.equal((await drive()).host_id, world.tomi.id);
 });
 

@@ -22,20 +22,25 @@ serve(async (request, body) => {
 
   // "End" looks before stale drives are closed: one the timer never closed may still be playing.
   if (body.action !== "end") ok(await db.rpc("end_idle_sessions"));
-  const row = ok(await db.from("sessions").select("id, current_track_id, service, epoch, looked_at").eq("mix_id", mixId).is("ended_at", null).maybeSingle());
+  // there is one speaker, so a tap reaches the live session even if it has moved to another Mix since the phone looked
+  const row = ok(await db.from("sessions").select("id, mix_id, current_track_id, service, epoch, looked_at")
+    .is("ended_at", null).order("started_at", { ascending: false }).limit(1))![0];
+  if (row) await requireMember(person, row.mix_id);
   if (body.action === "end") {
+    // the one you were asked about is already over: the newer one is not yours to end
+    if (row && body.session_id && body.session_id !== row.id) return { done: true, paused: true };
     if (row?.service === SERVICE.apple) {
       await close(row.id); // her phone sees it and stops
       return { done: true, paused: listening(row.looked_at) };
     }
     if (row) return { done: true, paused: await end(row.id) };
     // Tapped again right after a drive closed: the first pause may have failed, so try it, don't assume.
-    const justEnded = ok(await db.from("sessions").select("id").eq("mix_id", mixId)
+    const justEnded = ok(await db.from("sessions").select("id")
       .gt("ended_at", new Date(Date.now() - 60_000).toISOString()).limit(1))!.length;
     return { done: true, paused: justEnded ? await tryPause() : true };
   }
   if (!row) throw new SosuError("no_drive", "Nobody is on aux yet.", 409);
-  const drive: Drive = { id: row.id, mixId, currentTrack: row.current_track_id };
+  const drive: Drive = { id: row.id, mixId: row.mix_id, currentTrack: row.current_track_id };
   ok(await db.from("sessions").update({ last_activity_at: new Date().toISOString() }).eq("id", drive.id)); // a tap
 
   if (body.action === "seek" && !(Number.isInteger(body.position_ms) && body.position_ms >= 0 && typeof body.track_id === "string")) {

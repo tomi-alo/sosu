@@ -32,8 +32,10 @@ export type ImportReply = {
   remaining: number;
   unmatched: { title: string; artist: string }[];
 };
+// a playlist read from her iPhone, sent whole with every call of its import
+export type ApplePlaylist = { id: string; songs: { title: string; artist: string; duration_ms: number }[] };
 export type ImportedSong = { title: string; artist: string; image: string | null; status: 'matched' | 'unmatched' | 'pending' | 'duplicate' };
-export type Imported = { id: string; kind: 'link' | 'spotify'; source: string; name: string; at: string; songs: ImportedSong[] };
+export type Imported = { id: string; kind: 'link' | 'spotify' | 'library'; source: string; name: string; at: string; songs: ImportedSong[] };
 export type PlayerAction = 'pause' | 'resume' | 'next' | 'previous' | 'shuffle' | 'end' | 'play' | 'seek';
 
 export type HostCommand = { action: 'pause' | 'resume' | 'next' | 'previous' | 'play' | 'seek'; trackId: string | null; itemId: string | null; positionMs?: number };
@@ -61,7 +63,7 @@ export interface Server {
   queueRemove(itemId: string): Promise<void>;
   playlists(mixId: string): Promise<Playlist[]>;
   // the calls of one import share a run_id, so the history shows them as one line
-  importSongs(mixId: string, source: { apple_link?: string; spotify_playlist_ids?: string[]; name?: string; run_id?: string }): Promise<ImportReply>;
+  importSongs(mixId: string, source: { apple_link?: string; spotify_playlist_ids?: string[]; apple_playlist?: ApplePlaylist; name?: string; run_id?: string }): Promise<ImportReply>;
   imports(mixId: string): Promise<Imported[]>; // newest first
   search(q: string): Promise<Track[]>;
   addSong(mixId: string, to: 'mix' | 'queue', track: Track): Promise<{ already?: boolean }>;

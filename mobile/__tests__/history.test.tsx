@@ -52,6 +52,13 @@ test('the dot is blue for her link and orange for his Spotify', async () => {
   expect(screen.getByTestId('dot-b')).toHaveStyle({ backgroundColor: '#f5943a' });
 });
 
+test('a playlist from her iPhone is blue, and has no link to show', async () => {
+  await history(record({ id: 'a', kind: 'library', source: 'library:a1' }));
+  expect(screen.getByTestId('dot-a')).toHaveStyle({ backgroundColor: '#8ad4f5' });
+  await press(screen.getByLabelText('Night drive'));
+  expect(screen.queryByText('library:a1')).toBeNull();
+});
+
 test('nothing imported yet says so', async () => {
   await history();
   expect(screen.getByText('Nothing imported yet')).toBeTruthy();

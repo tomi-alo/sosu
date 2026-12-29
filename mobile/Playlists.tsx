@@ -1,7 +1,8 @@
-// "Our playlists": pick from Spotify, paste an Apple Music link, watch them come in.
+// "Our playlists": pick from your own library or paste an Apple Music link, then watch them come in.
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { Linking, StyleSheet, Text, TextInput, View } from 'react-native';
+import type { AppleLibrary } from './modules/apple-player';
 import { Appear, Loading, Springy } from './Motion';
 import type { Server } from './server';
 import type { useImport } from './useImport';
@@ -19,11 +20,15 @@ export type Importing = {
   isTomi: boolean;
   orangeName: string;
   blueName: string;
+  library?: AppleLibrary | null; // her iPhone's own playlists: only a newer build can read them
   run: ReturnType<typeof useImport>;
 };
 
-export function Playlists({ server, mixId, isTomi, blueName, run, colors }: Importing & { colors: Colors }) {
-  const [side, setSide] = useState<'spotify' | 'link'>(isTomi ? 'spotify' : 'link');
+export function Playlists({ server, mixId, isTomi, blueName, library, run, colors }: Importing & { colors: Colors }) {
+  const own = isTomi ? 'spotify' : library ? 'apple' : null; // whose playlists this phone can list
+  const tint = isTomi ? colors.me : colors.her;
+  const [side, setSide] = useState<'spotify' | 'apple' | 'link'>(own ?? 'link');
+  const [refused, setRefused] = useState(false); // she said no to reading her library
   const [link, setLink] = useState('');
   const [picked, setPicked] = useState<string[]>([]);
   const [all, setAll] = useState(false);
@@ -37,13 +42,19 @@ export function Playlists({ server, mixId, isTomi, blueName, run, colors }: Impo
     if (!mixId) return;
     setFailed(null);
     try {
-      setMine(await within(server.playlists(mixId), LIST_GIVE_UP_MS));
+      if (own === 'apple') {
+        // no time limit on the question itself: she can take as long as she likes to answer
+        const allowed = await library!.authorize();
+        setRefused(!allowed);
+        if (!allowed) return;
+      }
+      setMine(await within(own === 'apple' ? library!.playlists() : server.playlists(mixId), LIST_GIVE_UP_MS));
     } catch (error) {
-      setFailed((error as Error).message);
+      setFailed(own === 'apple' ? "Couldn't read your Apple Music. Try again." : (error as Error).message);
     }
   }
   useEffect(() => {
-    if (isTomi) load();
+    if (own) load();
   }, [mixId]);
 
   function addLink() {
@@ -53,13 +64,13 @@ export function Playlists({ server, mixId, isTomi, blueName, run, colors }: Impo
 
   return (
     <View>
-      {isTomi ? (
+      {own ? (
         <View style={styles.sides}>
-          {(['spotify', 'link'] as const).map((each) => (
+          {([own, 'link'] as const).map((each) => (
             <Springy key={each} style={[styles.side, side === each && styles.chosenSide]} onPress={() => setSide(each)} accessibilityState={{ selected: side === each }}>
               {side === each && <View testID="side-dot" style={[styles.dot, { backgroundColor: each === 'spotify' ? colors.me : colors.her }]} />}
               <Text style={side === each ? styles.sideText : styles.soft}>
-                {each === 'spotify' ? 'Your Spotify' : blueName === 'Her' ? 'Her link' : `${blueName}'s link`}
+                {each === 'spotify' ? 'Your Spotify' : each === 'apple' ? 'Your Apple Music' : !isTomi ? 'Paste a link' : blueName === 'Her' ? 'Her link' : `${blueName}'s link`}
               </Text>
             </Springy>
           ))}
@@ -69,10 +80,17 @@ export function Playlists({ server, mixId, isTomi, blueName, run, colors }: Impo
       )}
 
       {side === 'link' ? (
-        <View style={[styles.entry, isTomi && styles.below]}>
+        <View style={[styles.entry, own && styles.below]}>
           <TextInput style={styles.input} value={link} onChangeText={setLink} placeholder="Paste a playlist link" placeholderTextColor={colors.soft} autoCapitalize="none" autoCorrect={false} />
           <Springy style={[styles.add, run.running && styles.off]} onPress={addLink} accessibilityLabel="Add link" accessibilityState={{ disabled: run.running }}>
             <Text style={styles.addText}>Add</Text>
+          </Springy>
+        </View>
+      ) : refused ? (
+        <View style={styles.lists}>
+          <Text style={styles.soft}>sosu needs permission to see your Apple Music playlists.</Text>
+          <Springy style={styles.more} onPress={() => Linking.openSettings()}>
+            <Text style={styles.strong}>Open Settings</Text>
           </Springy>
         </View>
       ) : (
@@ -86,17 +104,17 @@ export function Playlists({ server, mixId, isTomi, blueName, run, colors }: Impo
               </Springy>
             </>
           )}
-          {mine?.length === 0 && <Text style={styles.soft}>No playlists in your Spotify yet</Text>}
+          {mine?.length === 0 && <Text style={styles.soft}>No playlists in your {isTomi ? 'Spotify' : 'Apple Music'} yet</Text>}
           {shown.map((list, place) => {
             const on = picked.includes(list.id);
             return (
               <Appear key={list.id} delay={Math.min(place, 8) * 40}>
                 <Springy
-                  style={styles.row}
+                  style={[styles.row, !isTomi && list.songs === 0 && styles.off]}
                   accessibilityRole="checkbox"
                   accessibilityState={{ checked: on }}
                   accessibilityLabel={list.name}
-                  onPress={() => setPicked(on ? picked.filter((id) => id !== list.id) : [...picked, list.id])}>
+                  onPress={() => (isTomi || list.songs > 0) && setPicked(on ? picked.filter((id) => id !== list.id) : [...picked, list.id])}>
                   <View style={styles.cover}>
                     <Ionicons name="musical-notes" size={20} color={colors.soft} />
                   </View>
@@ -104,7 +122,7 @@ export function Playlists({ server, mixId, isTomi, blueName, run, colors }: Impo
                     <Text style={styles.body} numberOfLines={1}>{list.name}</Text>
                     <Text style={styles.soft}>{list.songs} songs</Text>
                   </View>
-                  <View style={[styles.tick, on && { backgroundColor: colors.me, borderColor: colors.me }]}>
+                  <View testID={`tick-${list.id}`} style={[styles.tick, on && { backgroundColor: tint, borderColor: tint }]}>
                     {on && <Ionicons name="checkmark" size={16} color={colors.background} />}
                   </View>
                 </Springy>
@@ -120,7 +138,7 @@ export function Playlists({ server, mixId, isTomi, blueName, run, colors }: Impo
             <Springy
               style={[styles.add, styles.go]}
               onPress={() => {
-                run.run(chosen.map((l) => ({ name: l.name, spotify_playlist_ids: [l.id] })));
+                run.run(chosen.map((l) => (isTomi ? { name: l.name, spotify_playlist_ids: [l.id] } : { name: l.name, library: { id: l.id, songs: () => library!.songs(l.id) } })));
                 setPicked([]);
               }}>
               <Text style={styles.addText}>Import {chosen.length}</Text>

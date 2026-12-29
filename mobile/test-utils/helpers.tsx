@@ -5,7 +5,7 @@ import { ActionSheetIOS, Alert } from 'react-native';
 import { State } from 'react-native-gesture-handler';
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 import App from '../App';
-import type { ApplePlayer } from '../modules/apple-player';
+import type { AppleLibrary, ApplePlayer } from '../modules/apple-player';
 import { standInServer } from '../standIn';
 
 // the pretend server the open app is talking to
@@ -43,7 +43,7 @@ export async function reopenApp() {
   await startApp(server);
 }
 
-export async function startApp(talkingTo: ReturnType<typeof standInServer>, player?: ApplePlayer) {
+export async function startApp(talkingTo: ReturnType<typeof standInServer>, player?: ApplePlayer, library?: AppleLibrary) {
   server = talkingTo;
   jest.useFakeTimers();
   global.fetch = jest.fn(async () => ({
@@ -51,7 +51,7 @@ export async function startApp(talkingTo: ReturnType<typeof standInServer>, play
   })) as unknown as typeof fetch;
   jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   jest.spyOn(ActionSheetIOS, 'showActionSheetWithOptions').mockImplementation(() => {});
-  await render(<App server={server} player={player} />);
+  await render(<App server={server} player={player} library={library} />);
   await wait(10);
 }
 

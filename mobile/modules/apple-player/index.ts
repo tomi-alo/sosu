@@ -15,3 +15,13 @@ export type ApplePlayer = {
 };
 
 export const applePlayer = requireOptionalNativeModule<ApplePlayer>('ApplePlayer');
+
+export type LibraryPlaylist = { id: string; name: string; songs: number };
+export type LibrarySong = { title: string; artist: string; durationMs: number };
+export type AppleLibrary = {
+  authorize(): Promise<boolean>; // permission only, no subscription needed to read
+  playlists(): Promise<LibraryPlaylist[]>;
+  songs(playlistId: string): Promise<LibrarySong[]>; // rejects if the playlist is gone
+};
+
+export const appleLibrary = requireOptionalNativeModule<AppleLibrary>('AppleLibrary');

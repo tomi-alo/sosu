@@ -62,7 +62,7 @@ export function ImportHistory({ server, mixId, list, onList, onOpen, colors }: H
       {list?.map((one, place) => (
         <Appear key={one.id} delay={Math.min(place, 8) * 40}>
           <Springy style={styles.entry} onPress={() => onOpen(one)} accessibilityLabel={one.name}>
-            <View testID={`dot-${one.id}`} style={[styles.dot, { backgroundColor: one.kind === 'link' ? colors.her : colors.me }]} />
+            <View testID={`dot-${one.id}`} style={[styles.dot, { backgroundColor: one.kind === 'spotify' ? colors.me : colors.her }]} />
             <View style={styles.words}>
               <Text style={styles.name} numberOfLines={1}>{one.name}</Text>
               <Text style={styles.soft}>{outcome(one.songs)} · {day(new Date(one.at))}</Text>

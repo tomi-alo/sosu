@@ -1,15 +1,30 @@
 // Brings playlists in, one at a time. Lives in the app, so closing the menu does not stop it.
 import * as Crypto from 'expo-crypto';
 import { useRef, useState } from 'react';
+import type { LibrarySong } from './modules/apple-player';
 import { type ImportReply, type Playlist, type Server, ServerError } from './server';
+import { within } from './useMix';
 import { CODE } from './words';
 
-export type Source = { name: string } & ({ apple_link: string } | { spotify_playlist_ids: string[] });
+export type Source = { name: string } & (
+  | { apple_link: string }
+  | { spotify_playlist_ids: string[] }
+  | { library: { id: string; songs: () => Promise<LibrarySong[]> } } // a playlist on her iPhone
+);
 export type Line = { name: string; state: 'waiting' | 'working' | 'done' | 'failed'; note: string };
 
 const BUSY_WAIT_MS = 5000;
 const BUSY_TRIES = 60; // a crashed import frees itself after 5 minutes
 const LOST_TRIES = 3;
+const SONGS_GIVE_UP_MS = 60000; // a read that never answers would block every later import
+const MOST_SONGS = 2000; // the server takes no more in one playlist
+
+// The server refuses the whole list for one bad song, so each is tidied here. Never cut through a two-part character.
+const tidy = (text: string) => text.replace(/[\u0000-\u001f\u007f-\u009f]/g, '').slice(0, 300).replace(/[\ud800-\udbff]$/, '');
+const usable = (songs: LibrarySong[]) =>
+  songs
+    .map(({ title, artist, durationMs }) => ({ title: tidy(title), artist: tidy(artist), duration_ms: Math.round(durationMs) }))
+    .filter((song) => song.title.trim() && song.artist.trim() && song.duration_ms > 0);
 
 export function useImport(server: Server, mixId: string | undefined, onSongs: () => void) {
   const [lines, setLines] = useState<Line[]>([]);
@@ -19,12 +34,21 @@ export function useImport(server: Server, mixId: string | undefined, onSongs: ()
   const [mine, setMine] = useState<Playlist[] | null>(null); // kept here so the page has a list to show while it asks again
 
   async function one(source: Source, show: (state: Line['state'], note: string) => void) {
-    const body = { ...source, run_id: Crypto.randomUUID() };
+    show('working', 'Importing…');
+    const run_id = Crypto.randomUUID();
+    let body: Parameters<Server['importSongs']>[1];
+    if ('library' in source) {
+      // read once: every call must carry the same list, or the server would see a playlist that changed halfway
+      const songs = await within(source.library.songs(), SONGS_GIVE_UP_MS).then(usable).catch(() => null);
+      if (!songs) return show('failed', "Couldn't read this playlist from your iPhone. Try again.");
+      if (!songs.length) return show('failed', 'This playlist has no songs.');
+      if (songs.length > MOST_SONGS) return show('failed', `This playlist has more than ${MOST_SONGS} songs, which is too many to import.`);
+      body = { name: source.name, run_id, apple_playlist: { id: source.library.id, songs } };
+    } else body = { ...source, run_id };
     let added = 0;
     let left = Infinity;
     let waits = 0;
     let lost = 0;
-    show('working', 'Importing…');
     for (;;) {
       try {
         const reply = await server.importSongs(mixId!, body);

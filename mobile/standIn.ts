@@ -174,12 +174,12 @@ export function standInServer(options: Options = {}) {
       return [{ id: 'p1', name: 'Drive', songs: 2 }, { id: 'p2', name: 'Gym', songs: 3 }];
     },
     async importSongs(_mixId, source) {
-      const from = source.apple_link ?? source.spotify_playlist_ids!.join();
+      const from = source.apple_link ?? (source.apple_playlist ? `library:${source.apple_playlist.id}` : source.spotify_playlist_ids!.join());
       log(`import ${from}`);
       const id = `${source.run_id} ${from}`;
       if (!state.imports.some((one) => one.id === id)) {
         const songs = state.songs.slice(0, 2).map((s) => ({ title: s.title, artist: s.artist, image: s.image, status: 'matched' as const }));
-        state.imports.unshift({ id, kind: source.apple_link ? 'link' : 'spotify', source: from, name: source.name!, at: new Date().toISOString(), songs });
+        state.imports.unshift({ id, kind: source.apple_link ? 'link' : source.apple_playlist ? 'library' : 'spotify', source: from, name: source.name!, at: new Date().toISOString(), songs });
       }
       return { sources: [{ source: 'x', ok: true, songs: 2 }], added: 2, matched: 2, remaining: 0, unmatched: [] };
     },

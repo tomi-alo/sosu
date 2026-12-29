@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import App from './App';
 import { Door } from './Door';
-import { applePlayer } from './modules/apple-player';
+import { appleLibrary, applePlayer } from './modules/apple-player';
 import { supabaseServer } from './server';
 import { SignIn } from './SignIn';
 import { standInServer } from './standIn';
@@ -40,7 +40,7 @@ export default function Root() {
   if (signedIn === null) return null;
   return (
     <View style={{ flex: 1 }}>
-      {signedIn && <App server={server} player={applePlayer} onSignOut={() => supabase!.auth.signOut()} />}
+      {signedIn && <App server={server} player={applePlayer} library={appleLibrary} onSignOut={() => supabase!.auth.signOut()} />}
       {door && (
         <Door open={signedIn} onGone={() => setDoor(false)}>
           <SignIn auth={supabase.auth} />

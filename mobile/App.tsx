@@ -15,7 +15,7 @@ import { ActionSheetIOS, Alert, Animated, AppState, Easing, Image, Keyboard, Mod
 import { clock, type QueueSong } from './CircleQueue';
 import { Search } from './Search';
 import { FindPage } from './FindPage';
-import type { ApplePlayer } from './modules/apple-player';
+import type { AppleLibrary, ApplePlayer } from './modules/apple-player';
 import type { MixSong, Server } from './server';
 import { useAppleHost } from './useAppleHost';
 import { useImport } from './useImport';
@@ -31,11 +31,11 @@ import { SERVICE, SERVICE_NAME } from './words';
 
 const COVER_LOOKUPS = 30; // Apple's free search allows only so many a minute
 
-type Props = { server: Server; player?: ApplePlayer | null; onSignOut?: () => void };
+type Props = { server: Server; player?: ApplePlayer | null; library?: AppleLibrary | null; onSignOut?: () => void };
 type Question = 'start' | 'end' | 'take' | 'join';
 type Wish = { song?: MixSong; queue?: MixSong; play?: boolean }; // what you were doing when asked to join
 
-export default function App({ server, player = null, onSignOut }: Props) {
+export default function App({ server, player = null, library = null, onSignOut }: Props) {
   const mix = useMix(server, player);
   useAppleHost(server, player, { home: mix.home, drive: mix.drive, queue: mix.queue });
   const join = useJoin(mix.drive, mix.home?.me.id);
@@ -742,7 +742,7 @@ export default function App({ server, player = null, onSignOut }: Props) {
         veil={{ colour: veilColour, opacity: veil }}
         visible={menuOpen}
         startPage={menuPage}
-        importing={{ server, mixId: mix.mixId, mixName, isTomi, orangeName, blueName, run: importing }}
+        importing={{ server, mixId: mix.mixId, mixName, isTomi, orangeName, blueName, library, run: importing }}
         onClose={() => setMenuOpen(false)}
         myName={myName}
         herName={herName}

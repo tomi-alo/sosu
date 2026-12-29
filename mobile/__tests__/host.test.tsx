@@ -85,7 +85,6 @@ test('a player that keeps failing says why', async () => {
   });
   await herPhone(undefined, pretend);
   await onAux();
-  await seconds(5);
   expect(screen.getByText(/Developer token request failed/)).toBeTruthy();
 });
 
@@ -215,7 +214,8 @@ test('she takes over from him and carries on with the same song', async () => {
 
 test('without permission or a subscription she is told, and no session is left behind', async () => {
   const { fake } = await herPhone(undefined, pretendPlayer(false));
-  await onAux();
+  await press(screen.getByText("I'm on aux"));
+  await press(screen.getByText('Start'));
   expect(screen.getByText(/Apple Music subscription/)).toBeTruthy();
   expect(fake.state.drive).toBeNull();
 });

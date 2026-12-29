@@ -28,7 +28,8 @@ type Card = { id: number; answer: (value: any) => void; none: false | null; show
 type Notice = NoticeOptions & { id: number; words: string; shown: boolean };
 
 const NOTICE_MS = 2200;
-const LONG_NOTICE_MS = 3500; // bad news, or two lines to read
+const LONG_NOTICE_MS = 3500; // two lines to read
+const BAD_MS = 3000; // errors leave by themselves, so none sits over a button
 const LAND = { damping: 20, stiffness: 240, mass: 0.9 };
 const LEAVE = { duration: 180 };
 const FAR = 60; // drag a notice this far up and letting go sends it away
@@ -89,7 +90,7 @@ function startNotice() {
   const next = state.notices[0];
   if (!next) return;
   AccessibilityInfo.announceForAccessibility(next.under ? `${next.words}. ${next.under}` : next.words);
-  if (!next.sticky) timer = setTimeout(() => endNotice(next.id), next.bad || next.under ? LONG_NOTICE_MS : NOTICE_MS);
+  if (!next.sticky) timer = setTimeout(() => endNotice(next.id), next.bad ? BAD_MS : next.under ? LONG_NOTICE_MS : NOTICE_MS);
 }
 
 function endNotice(id: number) {
@@ -105,9 +106,9 @@ export function notice(words: string, options: NoticeOptions = {}) {
   if (state.notices.length === 1) startNotice();
 }
 
-// Most errors say what to do, so they wait to be read. No signal mends by itself
+// every error goes by itself after a few seconds
 export function problem(error: unknown) {
-  notice((error as Error).message, { bad: true, sticky: (error as ServerError).code !== CODE.offline });
+  notice((error as Error).message, { bad: true });
 }
 
 function join(host: string) {

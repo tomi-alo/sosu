@@ -293,7 +293,7 @@ export default function App({ server, player = null, library = null, onSignOut }
   // the Apple Music phone needs the native player, which only a newer build has
   function canPlayHere() {
     if (isTomi || player) return true;
-    notice('Update sosu in TestFlight to play on your phone.', { bad: true, sticky: true });
+    notice('Update sosu in TestFlight to play on your phone.', { bad: true });
     return false;
   }
 

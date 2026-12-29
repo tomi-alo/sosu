@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react-n
 import { AccessibilityInfo, Keyboard, StyleSheet, View } from 'react-native';
 import { State } from 'react-native-gesture-handler';
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
-import { ask, askName, CardHost, dismissCard, notice, pick } from '../Cards';
+import { ask, askName, CardHost, dismissCard, notice, problem, pick } from '../Cards';
 import { dark, light } from '../colors';
 
 const reanimated = require('react-native-reanimated');
@@ -374,4 +374,15 @@ test('opening a card does not redraw the app around it', async () => {
   await run(() => notice('Added to Chill'));
   expect(screen.getByText('Added to Chill')).toBeTruthy();
   expect(draws).toBe(1);
+});
+
+test('an error clears itself after three seconds, so it cannot sit over a button', async () => {
+  await show();
+  await run(() => {
+    problem(new Error('Spotify said no'));
+  });
+  await wait(2500);
+  expect(screen.getByText('Spotify said no')).toBeTruthy();
+  await wait(700);
+  expect(screen.queryByText('Spotify said no')).toBeNull();
 });

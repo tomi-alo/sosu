@@ -43,7 +43,7 @@ const say = (error: unknown) => {
   Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
   problem(error);
 };
-const warn = (words: string) => notice(words, { bad: true, sticky: true });
+const warn = (words: string) => notice(words, { bad: true });
 
 // a list read again keeps the songs that have not changed, so their rows are not drawn again
 function keep(old: MixSong[] | null, list: MixSong[]) {

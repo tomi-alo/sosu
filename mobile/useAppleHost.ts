@@ -60,7 +60,7 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
     let queue: QueueRow[] = latest.current.queue;
 
     let unlined = 0;
-    const failed = (words: string, error: unknown) => tell(`${words} ${error instanceof Error ? error.message : ''}`, { bad: true, sticky: true });
+    const failed = (words: string, error: unknown) => tell(`${words} ${error instanceof Error ? error.message : ''}`, { bad: true });
 
     async function read() {
       drive = await within(server.drive(drive?.mixId ?? mixId));
@@ -222,7 +222,7 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
         try {
           if (await player.authorize()) break;
           if (!running) return;
-          tell('sosu needs your permission and an Apple Music subscription to play.', { bad: true, sticky: true });
+          tell('sosu needs your permission and an Apple Music subscription to play.', { bad: true });
           await server.player(drive!.mixId, 'end', { session_id: sessionId }).catch(() => {});
           return;
         } catch {

@@ -1,8 +1,10 @@
 // sosu's own popups: questions, lists, names and notices, in place of the iPhone's grey ones.
 // Ask from anywhere; a <CardHost> draws it. The state lives here and not in App, so a card does not redraw the app.
 import { Ionicons } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
 import { memo, useEffect, useId, useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AccessibilityInfo, Image, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { dark, RED, RED_ON_DARK, VEIL } from './colors';
@@ -29,6 +31,12 @@ const NOTICE_MS = 2200;
 const LONG_NOTICE_MS = 3500; // bad news, or two lines to read
 const LAND = { damping: 20, stiffness: 240, mass: 0.9 };
 const LEAVE = { duration: 180 };
+const FAR = 60; // drag a notice this far up and letting go sends it away
+const FLICK = 700; // or flick this fast, however short
+const BACK = { damping: 30, stiffness: 300, overshootClamping: true }; // a swipe that did not count goes straight back
+const AWAY = -240; // clears the top of the screen, even for a tall notice
+
+const click = () => void Haptics.selectionAsync();
 
 let state: { card: Card | null; notices: Notice[]; hosts: string[] } = { card: null, notices: [], hosts: [] };
 const listeners = new Set<() => void>();
@@ -350,27 +358,62 @@ function NoticeLayer({ notice, colors, still }: { notice: Notice | null; colors:
 
 function Drop({ notice, colors, still, leaving, onGone }: { notice: Notice; colors: typeof dark; still: boolean; leaving: boolean; onGone: () => void }) {
   const amount = useArrival(notice, leaving, still, onGone);
+  const y = useSharedValue(0);
+  const ready = useSharedValue(false);
+  // named by id: a swipe that ends late, after the timer moved on, must not take the next notice
+  const { id } = notice;
+  const swipe = usePanGesture({
+    testID: 'notice-swipe',
+    activeOffsetY: -8,
+    onUpdate: (e) => {
+      'worklet';
+      y.value = Math.min(0, e.translationY);
+      const far = -e.translationY >= FAR;
+      if (far && !ready.value) scheduleOnRN(click);
+      ready.value = far;
+    },
+    onDeactivate: (e) => {
+      'worklet';
+      ready.value = false;
+      const flicked = -e.velocityY >= FLICK && e.translationY < 0;
+      if (e.canceled || (-e.translationY < FAR && !flicked)) {
+        y.value = withSpring(0, BACK);
+        return;
+      }
+      y.value = withTiming(AWAY, { duration: 140 }, (done) => {
+        'worklet';
+        if (done) scheduleOnRN(endNotice, id);
+      });
+    },
+  });
   const placed = useAnimatedStyle(() => ({
     opacity: amount.value,
-    transform: [{ translateY: still ? 0 : (1 - amount.value) * -140 }],
+    transform: [{ translateY: (still ? 0 : (1 - amount.value) * -140) + y.value }],
   }));
   return (
-    <Animated.View testID="notice-place" style={[styles.drop, placed]} pointerEvents={leaving ? 'none' : 'auto'}>
-      <Pressable
-        style={[styles.notice, { backgroundColor: colors.card, borderColor: colors.line }]}
-        onPress={() => endNotice(notice.id)}
-        accessibilityRole="alert"
-        accessibilityHint="Tap to dismiss"
-        accessibilityLiveRegion="polite">
-        <View style={[styles.badge, { backgroundColor: notice.bad ? RED : colors.aux }]}>
-          <Text style={[styles.strong, { color: notice.bad ? '#ffffff' : colors.onAux }]}>{notice.bad ? '!' : '✓'}</Text>
-        </View>
-        <View style={styles.flex}>
-          <Text style={[styles.words, styles.bold, { color: colors.text }]}>{notice.words}</Text>
-          {!!notice.under && <Text style={[styles.soft, { color: colors.soft }]}>{notice.under}</Text>}
-        </View>
-      </Pressable>
-    </Animated.View>
+    // its own root, because a Modal is a separate window that gestures do not reach into. box-none: the screen stays touchable
+    <GestureHandlerRootView style={StyleSheet.absoluteFill} pointerEvents="box-none">
+      <Animated.View testID="notice-place" style={[styles.drop, placed]} pointerEvents={leaving ? 'none' : 'auto'}>
+        <GestureDetector gesture={swipe}>
+          <Pressable
+            style={styles.reach}
+            onPress={() => endNotice(id)}
+            accessibilityRole="alert"
+            accessibilityHint="Tap or swipe up to dismiss"
+            accessibilityLiveRegion="polite">
+            <View style={[styles.notice, { backgroundColor: colors.card, borderColor: colors.line }]}>
+              <View style={[styles.badge, { backgroundColor: notice.bad ? RED : colors.aux }]}>
+                <Text style={[styles.strong, { color: notice.bad ? '#ffffff' : colors.onAux }]}>{notice.bad ? '!' : '✓'}</Text>
+              </View>
+              <View style={styles.flex}>
+                <Text style={[styles.words, styles.bold, { color: colors.text }]}>{notice.words}</Text>
+                {!!notice.under && <Text style={[styles.soft, { color: colors.soft }]}>{notice.under}</Text>}
+              </View>
+            </View>
+          </Pressable>
+        </GestureDetector>
+      </Animated.View>
+    </GestureHandlerRootView>
   );
 }
 
@@ -397,7 +440,8 @@ const styles = StyleSheet.create({
   options: { paddingHorizontal: 12 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, height: 64, paddingHorizontal: 12, borderRadius: RADIUS.medium },
   gap: { marginTop: 12 },
-  drop: { position: 'absolute', left: 12, right: 12, top: 116 }, // under the top bar: its X and Cancel stay free
+  drop: { position: 'absolute', left: 12, right: 12, top: 108 }, // with the reach above it, the card sits under the top bar: its X and Cancel stay free
+  reach: { paddingTop: 8, paddingBottom: 16 }, // unseen room around the card, so a thumb need not be exact
   notice: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, paddingHorizontal: 16, borderRadius: RADIUS.large, borderWidth: 1, ...FLOATING },
   badge: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
 });

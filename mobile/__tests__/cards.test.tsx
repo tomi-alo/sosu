@@ -1,6 +1,8 @@
 // The cards that stand in for the iPhone's own popups: questions, lists, names and notices.
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { AccessibilityInfo, Keyboard, StyleSheet, View } from 'react-native';
+import { State } from 'react-native-gesture-handler';
+import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 import { ask, askName, CardHost, dismissCard, notice, pick } from '../Cards';
 import { dark, light } from '../colors';
 
@@ -239,6 +241,59 @@ test('notices take turns and leave by themselves', async () => {
   expect(screen.getByText('!')).toBeTruthy();
   await wait(5000);
   expect(screen.toJSON()).toBeNull();
+});
+
+const drag = (y: number, speed = 0, gesture = getByGestureTestId('notice-swipe')) =>
+  run(() =>
+    fireGestureHandler(gesture, [
+      { state: State.BEGAN },
+      { state: State.ACTIVE, translationY: 0 },
+      { translationY: y },
+      { state: State.END, translationY: y, velocityY: speed },
+    ]),
+  );
+
+async function twoNotices() {
+  await show();
+  await run(() => {
+    notice('First', { sticky: true });
+    notice('Second', { sticky: true });
+  });
+}
+
+test('swiping a notice up far enough, or flicking it, sends it away', async () => {
+  await twoNotices();
+  await drag(-80);
+  await wait(500);
+  expect(screen.queryByText('First')).toBeNull();
+  expect(screen.getByText('Second')).toBeTruthy();
+  await drag(-20, -1500);
+  await wait(500);
+  expect(screen.queryByText('Second')).toBeNull();
+});
+
+test('a short swipe or a pull downward leaves the notice, and it can still be tapped', async () => {
+  await twoNotices();
+  await drag(-20);
+  await drag(120, 1500);
+  await wait(500);
+  await screen.rerender(<CardHost colors={light} />); // the pretend animations only show on a redraw
+  expect(styleOf('notice-place').transform[0].translateY).toBe(0);
+  await fireEvent.press(screen.getByText('First'));
+  expect(screen.getByText('Second')).toBeTruthy();
+});
+
+test('a swipe that ends after its notice has timed out leaves the next one alone', async () => {
+  await show();
+  await run(() => {
+    notice('First');
+    notice('Second', { sticky: true });
+  });
+  const late = getByGestureTestId('notice-swipe'); // the first one's
+  await wait(2500);
+  await drag(-80, 0, late);
+  await wait(500);
+  expect(screen.getByText('Second')).toBeTruthy();
 });
 
 test('the same notice twice is only shown once', async () => {

@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { screen } from '@testing-library/react-native';
+import { AccessibilityInfo, Animated } from 'react-native';
 import { standInServer } from '../standIn';
 import { openApp, openAppFresh, press, reopenApp, server, startApp, wait } from '../test-utils/helpers';
 
@@ -217,4 +218,16 @@ test('Play then Join starts her paused music once', async () => {
   await press(screen.getByLabelText('Play Car Mix'));
   await join('Join');
   expect(server.state.commands.map((c) => c.action)).toEqual(['resume']);
+});
+
+test('the live bar pulses three times and rests, and again for a new session', async () => {
+  jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
+  await herSession();
+  const loop = jest.spyOn(Animated, 'loop');
+  const thrice = () => loop.mock.calls.filter(([, config]) => config?.iterations === 3).length;
+  await notNow();
+  expect(thrice()).toBe(1);
+  await replacedBy('another');
+  await notNow();
+  expect(thrice()).toBe(2);
 });

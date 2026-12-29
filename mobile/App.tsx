@@ -455,6 +455,7 @@ export default function App({ server, player = null, onSignOut }: Props) {
 
   const auxLabel = mix.starting ? 'Starting…' : !mix.drive ? "I'm on aux" : mix.drive.hostId === mix.home?.me.id ? "You're on aux" : `${herName} is on aux`;
 
+  const offering = join.unanswered && !mix.noMixes && !searching && !finding && !menuOpen && editText === null && !asking && !playerOpen;
   const colors = isLight ? light : dark;
   const styles = makeStyles(colors);
   const hostColour = orange(mix.drive?.hostId ?? null) ? colors.me : colors.her;
@@ -695,9 +696,9 @@ export default function App({ server, player = null, onSignOut }: Props) {
       </Springy>
       )}
       {mix.noMixes && <MakeMix people={people} colors={colors} onPress={makeMix} />}
-      {!mix.noMixes && join.live && <LiveBar name={herName} tint={hostColour} colors={colors} onJoin={join.join} />}
+      {!mix.noMixes && join.live && !offering && <LiveBar key={mix.drive!.sessionId} name={herName} tint={hostColour} colors={colors} onJoin={join.join} />}
       {/* offered once per session, and not over something you are in the middle of */}
-      {join.unanswered && !mix.noMixes && !searching && !finding && !menuOpen && editText === null && !asking && !playerOpen && (
+      {offering && (
         <JoinSheet name={herName} tint={hostColour} colors={colors} onJoin={join.join} onNotNow={join.notNow} />
       )}
       {/* the note spans the screen's width, so it must not take the touches meant for the songs under it */}

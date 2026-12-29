@@ -7,7 +7,7 @@ import { Springy } from './Motion';
 const BEAT_MS = 2400;
 
 // a slow breath with a ring spreading from it, in the colour of whoever is on aux
-export function Breathing({ ring, children }: { ring: string; children: ReactNode }) {
+export function Breathing({ ring, times, children }: { ring: string; times?: number; children: ReactNode }) { // no times = until it goes
   const [still, setStill] = useState(true);
   const beat = useRef(new Animated.Value(0)).current;
   useEffect(() => {
@@ -17,10 +17,10 @@ export function Breathing({ ring, children }: { ring: string; children: ReactNod
   }, []);
   useEffect(() => {
     if (still) return;
-    const loop = Animated.loop(Animated.timing(beat, { toValue: 1, duration: BEAT_MS, easing: Easing.linear, useNativeDriver: true }));
+    const loop = Animated.loop(Animated.timing(beat, { toValue: 1, duration: BEAT_MS, easing: Easing.linear, useNativeDriver: true }), { iterations: times ?? -1 });
     loop.start();
     return () => loop.stop();
-  }, [still, beat]);
+  }, [still, beat, times]);
   const along = (range: number[], values: number[]) => beat.interpolate({ inputRange: range, outputRange: values });
   return (
     <View>
@@ -65,7 +65,8 @@ export function JoinSheet({ name, tint, colors, onJoin, onNotNow }: Props & { on
 export function LiveBar({ name, tint, colors, onJoin }: Props) {
   return (
     <View style={styles.barPlace}>
-      <Breathing ring={tint}>
+      {/* enough to catch your eye; an hour of pulsing would only be noise */}
+      <Breathing ring={tint} times={3}>
         <View style={[styles.bar, { backgroundColor: colors.panel, borderColor: tint }]}>
           <View style={[styles.dot, { backgroundColor: tint }]} />
           <Text style={[styles.words, styles.barText, { color: colors.text }]} numberOfLines={1}>{name}&apos;s session is live</Text>

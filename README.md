@@ -4,7 +4,7 @@ An iPhone app for two people on different music services (Spotify and Apple Musi
 
 ## Status
 
-In development, and on TestFlight for the two of us. Playing from the Apple Music phone has not been tried on a real iPhone yet.
+In development, and on TestFlight for the two of us.
 
 **Built**
 - Mixes with your real songs: tap one to play it, start a session with "I'm on aux", pause, skip, previous, shuffle, and a queue you can spin, reorder and remove from.
@@ -12,8 +12,9 @@ In development, and on TestFlight for the two of us. Playing from the Apple Musi
 - More than one Mix, with song counts and "Add to another Mix". Each Mix has a description and photo shared by both phones.
 - Swipe right to queue, swipe left to remove, or Select to remove many at once. Removing a song also removes it from the Spotify copy.
 - Importing Spotify playlists, Apple Music playlists picked on the iPhone, or a playlist link, with a history of what each import added and could not match.
+- Tapping a face to show only that person’s songs.
 - Searching to add a song or play it next, searching within a Mix, and dragging the time bar to jump.
-- A sidebar with Connect Spotify, your photo, names and light, dark or automatic theme.
+- A sidebar with Connect Spotify, photos and names for you both and light, dark or automatic theme.
 - Sign-in with email and password.
 - Spikes: Spotify login and API calls, reading an Apple Music playlist link, matching songs across the two.
 

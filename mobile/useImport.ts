@@ -2,7 +2,7 @@
 import * as Crypto from 'expo-crypto';
 import { useRef, useState } from 'react';
 import type { LibrarySong } from './modules/apple-player';
-import { type ImportReply, type Playlist, type Server, ServerError } from './server';
+import { type ImportedSource, type ImportReply, type Playlist, type Resync, type Server, ServerError } from './server';
 import { within } from './useMix';
 import { CODE } from './words';
 
@@ -10,6 +10,7 @@ export type Source = { name: string } & (
   | { apple_link: string }
   | { spotify_playlist_ids: string[]; only?: string[] } // only: the ticked songs
   | { library: { id: string; picked?: true; songs: () => Promise<LibrarySong[]> } } // a playlist on her iPhone
+  | { resync: Resync; fromPhone?: { id: string; songs: () => Promise<LibrarySong[]> } } // bring an imported one up to date
 );
 export type Line = { name: string; state: 'waiting' | 'working' | 'done' | 'failed'; note: string };
 
@@ -33,12 +34,22 @@ export function useImport(server: Server, mixId: string | undefined, onSongs: ()
   const [running, setRunning] = useState(false);
   const busy = useRef(false);
   const [mine, setMine] = useState<Playlist[] | null>(null); // kept here so the page has a list to show while it asks again
+  const [imported, setImported] = useState<{ mixId: string; list: ImportedSource[] } | null>(null); // and what of it the Mix has
 
   async function one(source: Source, show: (state: Line['state'], note: string) => void) {
     show('working', 'Importing…');
     const run_id = Crypto.randomUUID();
     let body: Parameters<Server['importSongs']>[1];
-    if ('library' in source) {
+    if ('resync' in source) {
+      const { resync, fromPhone } = source;
+      body = { run_id, resync };
+      if (fromPhone) {
+        const all = await within(fromPhone.songs(), SONGS_GIVE_UP_MS).catch(() => null);
+        if (!all) return show('failed', "Couldn't read this playlist from your iPhone. Try again.");
+        // total counts the unreadable ones too, so the server does not take them for dropped
+        body.apple_playlist = { id: fromPhone.id, total: all.length, songs: usable(all) };
+      }
+    } else if ('library' in source) {
       // read once: every call must carry the same list, or the server would see a playlist that changed halfway
       const songs = await within(source.library.songs(), SONGS_GIVE_UP_MS).then(usable).catch(() => null);
       if (!songs) return show('failed', "Couldn't read this playlist from your iPhone. Try again.");
@@ -52,6 +63,7 @@ export function useImport(server: Server, mixId: string | undefined, onSongs: ()
     } else if ('only' in source && source.only!.length > MOST_SONGS) {
       return show('failed', `More than ${MOST_SONGS} songs are ticked, which is too many to import at once.`);
     } else body = { ...source, run_id };
+    const again = 'resync' in source ? 'Resync' : 'Import';
     let added = 0;
     let left = Infinity;
     let waits = 0;
@@ -64,9 +76,9 @@ export function useImport(server: Server, mixId: string | undefined, onSongs: ()
         setUnmatched(reply.unmatched);
         const failure = reply.sources.find((s) => !s.ok)?.error;
         if (failure) return show('failed', failure.message);
-        if (!reply.remaining) return show('done', `${added} new`);
+        if (!reply.remaining) return show('done', 'resync' in source ? `${added} added · ${reply.removed ?? 0} removed` : `${added} new`);
         // no progress means another call would not help
-        if (reply.remaining >= left) return show('failed', `${reply.remaining} songs still to match. Import again to carry on.`);
+        if (reply.remaining >= left) return show('failed', `${reply.remaining} songs still to match. ${again} again to carry on.`);
         left = reply.remaining;
         show('working', `${left} songs left to match…`);
         onSongs();
@@ -77,7 +89,7 @@ export function useImport(server: Server, mixId: string | undefined, onSongs: ()
           await new Promise((done) => setTimeout(done, BUSY_WAIT_MS));
           continue;
         }
-        return show('failed', code === CODE.offline ? 'Some songs may be saved. Import again to carry on.' : (error as Error).message);
+        return show('failed', code === CODE.offline ? `Some songs may be saved. ${again} again to carry on.` : (error as Error).message);
       }
     }
   }
@@ -95,5 +107,5 @@ export function useImport(server: Server, mixId: string | undefined, onSongs: ()
     setRunning(false);
   }
 
-  return { lines, unmatched, running, run, mine, setMine };
+  return { lines, unmatched, running, run, mine, setMine, imported, setImported };
 }

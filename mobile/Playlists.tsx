@@ -3,8 +3,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
 import { Linking, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { AppleLibrary } from './modules/apple-player';
+import { ask, pick } from './Cards';
 import { Appear, Loading, Springy } from './Motion';
-import type { Playlist, Server } from './server';
+import type { ImportedSource, Playlist, Resync, Server } from './server';
 import type { useImport } from './useImport';
 import { within } from './useMix';
 import { CONTROL, RADIUS } from './sizes';
@@ -37,7 +38,8 @@ export function Playlists({ server, mixId, isTomi, blueName, library, run, color
   const { picked, setPicked, all, setAll } = ticked;
   const [failed, setFailed] = useState<string | null>(null);
   const styles = makeStyles(colors);
-  const { mine, setMine } = run;
+  const { mine, setMine, imported, setImported } = run;
+  const sources = imported && imported.mixId === mixId ? imported.list : [];
   const shown = mine?.filter((list, place) => all || place < FIRST || picked.includes(list.id)) ?? [];
   const chosen = mine?.filter((list) => picked.includes(list.id)) ?? [];
 
@@ -59,6 +61,28 @@ export function Playlists({ server, mixId, isTomi, blueName, library, run, color
   useEffect(() => {
     if (own) load();
   }, [mixId]);
+
+  // asked again after every run. Without an answer the tick boxes stay, and importing again is safe
+  useEffect(() => {
+    if (!mixId || run.running) return;
+    server.importedSources(mixId).then((list) => setImported({ mixId, list }), () => {});
+  }, [mixId, run.running]);
+
+  async function resync(list: Playlist, from: ImportedSource) {
+    let mode: Resync['mode'] = 'all';
+    if (from.picked) {
+      const choice = await pick({
+        title: `Resync “${list.name}”`,
+        message: `My picks checks only the ${from.songs} you chose. All brings in the whole playlist.`,
+        options: [{ label: 'My picks', primary: true }, { label: `All ${list.songs} songs` }],
+      });
+      if (choice === null) return;
+      if (choice === 0) mode = 'picks';
+      else if (!(await ask({ title: `Import all ${list.songs} songs?`, yes: 'Yes, import all' }))) return;
+    }
+    const fromPhone = own === 'apple' ? { id: list.id, songs: () => library!.songs(list.id) } : undefined;
+    run.run([{ name: list.name, resync: { source: from.source, mode }, ...(fromPhone && { fromPhone }) }]);
+  }
 
   function addLink() {
     const apple_link = link.trim();
@@ -110,6 +134,7 @@ export function Playlists({ server, mixId, isTomi, blueName, library, run, color
           {mine?.length === 0 && <Text style={styles.soft}>No playlists in your {isTomi ? 'Spotify' : 'Apple Music'} yet</Text>}
           {shown.map((list, place) => {
             const on = picked.includes(list.id);
+            const from = sources.find((each) => each.source === (own === 'apple' ? `library:${list.id}` : list.id));
             return (
               <Appear key={list.id} delay={Math.min(place, 8) * 40}>
                 <View style={[styles.row, !isTomi && list.songs === 0 && styles.off]}>
@@ -119,19 +144,27 @@ export function Playlists({ server, mixId, isTomi, blueName, library, run, color
                     </View>
                     <View style={styles.name}>
                       <Text style={styles.listName} numberOfLines={1}>{list.name}</Text>
-                      <Text style={styles.soft}>{list.songs} songs</Text>
+                      <Text style={styles.soft}>{from?.picked ? `${from.songs} of ${from.total ?? list.songs} picked` : `${list.songs} songs`}</Text>
                     </View>
                   </Springy>
-                  <Springy
-                    style={styles.circle}
-                    accessibilityRole="checkbox"
-                    accessibilityState={{ checked: on }}
-                    accessibilityLabel={list.name}
-                    onPress={() => (isTomi || list.songs > 0) && setPicked(on ? picked.filter((id) => id !== list.id) : [...picked, list.id])}>
-                    <View testID={`tick-${list.id}`} style={[styles.tick, on && { backgroundColor: tint, borderColor: tint }]}>
-                      {on && <Ionicons name="checkmark" size={16} color={colors.background} />}
-                    </View>
-                  </Springy>
+                  <View style={styles.end}>
+                    {from ? (
+                      <Springy style={[styles.resync, run.running && styles.off]} disabled={run.running} onPress={() => void resync(list, from)} accessibilityRole="button" accessibilityLabel={`Resync ${list.name}`}>
+                        <Text style={styles.resyncText}>Resync</Text>
+                      </Springy>
+                    ) : (
+                      <Springy
+                        style={styles.circle}
+                        accessibilityRole="checkbox"
+                        accessibilityState={{ checked: on }}
+                        accessibilityLabel={list.name}
+                        onPress={() => (isTomi || list.songs > 0) && setPicked(on ? picked.filter((id) => id !== list.id) : [...picked, list.id])}>
+                        <View testID={`tick-${list.id}`} style={[styles.tick, on && { backgroundColor: tint, borderColor: tint }]}>
+                          {on && <Ionicons name="checkmark" size={16} color={colors.background} />}
+                        </View>
+                      </Springy>
+                    )}
+                  </View>
                 </View>
               </Appear>
             );
@@ -191,7 +224,10 @@ const makeStyles = (colors: Colors) =>
     lists: { marginTop: 8 },
     row: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 4 },
     open: { flex: 1, minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 12 },
-    circle: { width: 44, height: 44, marginRight: -9, alignItems: 'center', justifyContent: 'center' },
+    end: { width: 88, alignItems: 'center' }, // the tick and Resync share it, so the rows line up
+    circle: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+    resync: { height: 36, paddingHorizontal: 16, borderRadius: 18, backgroundColor: colors.card, justifyContent: 'center' },
+    resyncText: { color: colors.text, fontSize: 14, fontWeight: '600' },
     cover: { width: 48, height: 48, borderRadius: RADIUS.small, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
     name: { flex: 1 },
     tick: { width: 26, height: 26, borderRadius: 13, borderWidth: 1, borderColor: colors.line, alignItems: 'center', justifyContent: 'center' },

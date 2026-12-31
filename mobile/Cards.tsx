@@ -16,7 +16,7 @@ import { CONTROL, RADIUS, FLOATING } from './sizes';
 
 export type AskRequest = { title: string; message?: string; yes: string; no?: string; destructive?: boolean };
 export type PickOption = { label: string; detail?: string; image?: string; checked?: boolean; destructive?: boolean; primary?: boolean };
-export type PickRequest = { title: string; song?: { title: string; artist: string; image?: string }; options: PickOption[] };
+export type PickRequest = { title: string; message?: string; song?: { title: string; artist: string; image?: string }; options: PickOption[] };
 export type NameRequest = { title: string; initial?: string; yes: string; max?: number };
 export type NoticeOptions = { under?: string; bad?: boolean; sticky?: boolean };
 
@@ -280,7 +280,7 @@ const isRow = (option: PickOption) => !option.primary && !option.destructive && 
 
 function List({ card, request, colors }: { card: Card; request: PickRequest; colors: typeof dark }) {
   const { height } = useWindowDimensions();
-  const { title, song, options } = request;
+  const { title, message, song, options } = request;
   const rows = options.some(isRow);
   return (
     <>
@@ -294,6 +294,7 @@ function List({ card, request, colors }: { card: Card; request: PickRequest; col
         </View>
       )}
       {title !== song?.title && <Title words={title} colors={colors} />}
+      {!!message && <Text style={[styles.soft, { color: colors.soft }]}>{message}</Text>}
       <ScrollView style={[styles.scroll, { maxHeight: height * 0.55 }]} contentContainerStyle={styles.options} alwaysBounceVertical={false}>
         {options.map((option, i) =>
           isRow(option) ? (

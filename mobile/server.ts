@@ -34,13 +34,17 @@ export type Outside = { trackId: string; title: string | null; artist: string | 
 export type ImportReply = {
   sources: { source: string; ok: boolean; songs?: number; error?: { code: string; message: string } }[];
   added: number;
+  removed?: number; // by a resync
   run_added?: number; // songs this run_id has brought in so far; absent from an older server
   matched: number;
   remaining: number;
   unmatched: { title: string; artist: string }[];
 };
 // a playlist read from her iPhone, sent whole with every call of its import
-export type ApplePlaylist = { id: string; picked?: true; songs: { title: string; artist: string; duration_ms: number }[] };
+export type ApplePlaylist = { id: string; picked?: true; total?: number; songs: { title: string; artist: string; duration_ms: number }[] };
+// one playlist the Mix has been given, and how: what Resync works from
+export type ImportedSource = { source: string; kind: 'link' | 'spotify' | 'library'; name: string; personId: string; picked: boolean; songs: number; total: number | null };
+export type Resync = { source: string; mode: 'picks' | 'all' };
 export type ImportedSong = { title: string; artist: string; image: string | null; status: 'matched' | 'unmatched' | 'pending' | 'duplicate' };
 export type Imported = { id: string; kind: 'link' | 'spotify' | 'library'; source: string; name: string; at: string; songs: ImportedSong[] };
 export type PlayerAction = 'pause' | 'resume' | 'next' | 'previous' | 'shuffle' | 'end' | 'play' | 'seek';
@@ -74,7 +78,8 @@ export interface Server {
   // the calls of one import share a run_id, so the history shows them as one line
   playlistSongs(mixId: string, playlistId: string): Promise<PlaylistSong[]>; // of his Spotify
   mixKeys(mixId: string): Promise<MixKey[]>; // every song not removed, matched or not
-  importSongs(mixId: string, source: { apple_link?: string; spotify_playlist_ids?: string[]; only?: string[]; apple_playlist?: ApplePlaylist; name?: string; run_id?: string }): Promise<ImportReply>;
+  importSongs(mixId: string, source: { apple_link?: string; spotify_playlist_ids?: string[]; only?: string[]; apple_playlist?: ApplePlaylist; name?: string; run_id?: string; resync?: Resync }): Promise<ImportReply>;
+  importedSources(mixId: string): Promise<ImportedSource[]>;
   imports(mixId: string): Promise<Imported[]>; // newest first
   search(q: string): Promise<Track[]>;
   addSong(mixId: string, to: 'mix' | 'queue', track: Track): Promise<{ already?: boolean }>;
@@ -258,6 +263,10 @@ export function supabaseServer(client: SupabaseClient): Server {
       }
     },
     importSongs: (mixId, source) => invoke('import', { mix_id: mixId, ...source }),
+    async importedSources(mixId) {
+      const rows = read(await client.rpc('imported_sources', { p_mix: mixId })) as any[];
+      return rows.map((r) => ({ source: r.source, kind: r.kind, name: r.name, personId: r.person_id, picked: r.picked, songs: r.songs, total: r.total }));
+    },
     async imports(mixId) {
       const rows = read(
         await client.from('imports').select('id, kind, source, name, created_at, songs:mix_songs(title, artist, image_url, match_status)')

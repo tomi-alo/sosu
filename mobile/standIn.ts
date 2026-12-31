@@ -205,6 +205,9 @@ export function standInServer(options: Options = {}) {
       }
       return { sources: [{ source: 'x', ok: true, songs: 2 }], added: 2, matched: 2, remaining: 0, unmatched: [] };
     },
+    async importedSources() {
+      return [];
+    },
     async imports() {
       return [...state.imports];
     },

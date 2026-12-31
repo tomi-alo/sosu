@@ -145,3 +145,11 @@ test('what is in a Mix is every song not removed, matched or not, however many',
   expect(got[0]).toEqual({ title: 't', artist: 'a', isrc: null });
   expect(asked.slice(0, 3)).toEqual([['select', 'title, artist, isrc'], ['eq', 'mix_id', 'm'], ['is', 'removed_at', null]]);
 });
+
+test('what has been imported is read with the names the app uses', async () => {
+  const asked: unknown[] = [];
+  const row = { source: 'p1', kind: 'spotify', name: 'Drive', person_id: 'u', picked: true, songs: 1, total: 3 };
+  const server = client({ rpc: async (name: string, args: object) => (asked.push([name, args]), { data: [row], error: null }) });
+  expect(await server.importedSources('m')).toEqual([{ source: 'p1', kind: 'spotify', name: 'Drive', personId: 'u', picked: true, songs: 1, total: 3 }]);
+  expect(asked).toEqual([['imported_sources', { p_mix: 'm' }]]);
+});

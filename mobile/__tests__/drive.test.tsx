@@ -5,7 +5,7 @@ import { AppState, Linking } from 'react-native';
 import { getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 import { ServerError } from '../server';
 import { standInServer } from '../standIn';
-import { choose, looked, miniTitle, openApp, openAppFresh, openPlayer, openQueue, playerTitle, press, server, startApp, swipe, wait } from '../test-utils/helpers';
+import { emptyQueue, choose, looked, miniTitle, openApp, openAppFresh, openPlayer, openQueue, playerTitle, press, server, startApp, swipe, wait } from '../test-utils/helpers';
 
 let appState: ((state: string) => void)[] = [];
 beforeEach(() => {
@@ -237,13 +237,15 @@ test('a refused control says why', async () => {
   expect(screen.getByLabelText('Pause')).toBeTruthy();
 });
 
+const removable = () => screen.getAllByTestId(/^queued-/).filter((row) => row.props.accessibilityActions);
+
 test('the song Spotify already has cannot be moved or removed', async () => {
   await openApp();
   server.state.queue[0].status = 'sent';
   await wait(4000);
   await openQueue();
   expect(screen.getAllByLabelText('Drag to reorder')).toHaveLength(3);
-  expect(screen.getAllByLabelText('Remove')).toHaveLength(3);
+  expect(removable()).toHaveLength(3);
   expect(screen.getAllByLabelText(/'s song$/)).toHaveLength(4); // the held one is still listed
 });
 
@@ -253,7 +255,7 @@ test('a song that may not have queued says so and can be removed', async () => {
   await wait(4000);
   await openQueue();
   expect(screen.getByText('may not have queued')).toBeTruthy();
-  expect(screen.getAllByLabelText('Remove')).toHaveLength(4);
+  expect(removable()).toHaveLength(4);
 });
 
 test('adding from the hold menu queues once and hands it to Spotify at once', async () => {
@@ -267,7 +269,7 @@ test('adding from the hold menu queues once and hands it to Spotify at once', as
 test('removing the last queued song leaves the playing one in the middle', async () => {
   await openApp();
   await openQueue();
-  while (screen.queryAllByLabelText('Remove').length) await press(screen.getAllByLabelText('Remove')[0]);
+  await emptyQueue();
   expect(called('queueRemove')).toHaveLength(4);
   await swipe('queue-swipe', 300);
   expect(screen.getByText('Queue is empty')).toBeTruthy();

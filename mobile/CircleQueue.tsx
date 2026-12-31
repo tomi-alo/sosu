@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useEffect, useState } from 'react';
-import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Image, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, ScrollView, usePanGesture } from 'react-native-gesture-handler';
 import Reanimated, {
   cancelAnimation,
@@ -18,6 +18,8 @@ import Reanimated, {
 import { scheduleOnRN } from 'react-native-worklets';
 import { RADIUS, FLOATING } from './sizes';
 import { NoArt } from './NoArt';
+import { SwipeToQueue } from './SwipeToQueue';
+import { useReduceMotion } from './useReduceMotion';
 
 export type QueueSong = { key: string; id: string; title: string; artist: string; mine: boolean; queuedByMe: boolean; locked?: boolean; unconfirmed?: boolean };
 
@@ -60,6 +62,7 @@ export function clock(seconds: number) {
 
 export function CircleQueue({ queue, onMove, onRemove, covers, ringSongs, myName, herName, colors, lengths, playing }: Props) {
   const screen = useWindowDimensions();
+  const still = useReduceMotion();
   const size = Math.min(screen.width - 96, screen.height * 0.32); // smaller, to leave room for the list
   const dot = size * 0.16;
   const big = size * 0.45; // the middle cover, with breathing room for its ring
@@ -268,6 +271,8 @@ export function CircleQueue({ queue, onMove, onRemove, covers, ringSongs, myName
               song={item}
               index={place}
               held={held === item.key}
+              dragging={held !== null}
+              still={still}
               drops={drops}
               drag={drag}
               cover={covers[item.id]}
@@ -306,6 +311,8 @@ type RowProps = {
   song: QueueSong;
   index: number;
   held: boolean;
+  dragging: boolean; // this song or another
+  still: boolean; // Reduce Motion is on
   drops: number;
   drag: Drag;
   cover?: string;
@@ -317,7 +324,7 @@ type RowProps = {
 };
 
 function Row(props: RowProps) {
-  const { song, index, held, drops, drag, cover, length, owner, queuedBy, colors, onRemove } = props;
+  const { song, index, held, dragging, still, drops, drag, cover, length, owner, queuedBy, colors, onRemove } = props;
   const { holding, from, grabbed, moved, dragged, to, heldY, finger, fingerStart, scrollStart, offset, follow, lift, drop } = drag;
   const y = useSharedValue(index * ROW);
   const key = song.key;
@@ -379,29 +386,35 @@ function Row(props: RowProps) {
     },
   });
   const placed = useAnimatedStyle(() => ({ transform: [{ translateY: y.value }] }));
+  const removable = !song.locked || !!song.unconfirmed; // Spotify already has a locked song, so it cannot be taken back
 
   return (
     <Reanimated.View style={[styles.row, placed, held && [styles.held, { backgroundColor: colors.card }]]}>
-      <View style={[styles.art, { backgroundColor: colors.card }]}>{cover ? <Image source={{ uri: cover }} style={styles.fill} /> : <NoArt colour={colors.soft} />}</View>
-      <View style={{ flex: 1 }}>
-        <Text style={[styles.songTitle, { color: colors.text }]} numberOfLines={1}>{song.title}</Text>
-        <Text style={[styles.small, { color: colors.soft }]} numberOfLines={1}>{song.artist}{length ? ` · ${clock(length)}` : ''}</Text>
-        <Text style={[styles.tiny, { color: colors.soft }]} numberOfLines={1}>{song.unconfirmed ? 'may not have queued' : `queued by ${queuedBy}`}</Text>
-      </View>
-      <Text accessibilityLabel={`${owner}'s song`}>{song.mine ? '🧡' : '🩵'}</Text>
-      {/* Spotify already has a locked song, so it cannot be taken back */}
-      {(!song.locked || song.unconfirmed) && (
-        <Pressable style={styles.tap} onPress={onRemove} accessibilityLabel="Remove">
-          <Ionicons name="close" size={20} color={colors.soft} />
-        </Pressable>
-      )}
-      {!song.locked && (
-        <GestureDetector gesture={grip}>
-          <View style={styles.tap} accessibilityLabel="Drag to reorder">
-            <Ionicons name="reorder-three" size={24} color={colors.soft} />
+      <SwipeToQueue id={`queued-${key}`} leaves={!still} off={dragging || !removable} onRemove={onRemove}>
+        <View style={styles.line}>
+          <View style={[styles.art, { backgroundColor: colors.card }]}>{cover ? <Image source={{ uri: cover }} style={styles.fill} /> : <NoArt colour={colors.soft} />}</View>
+          <View
+            testID={`queued-${song.title}`}
+            style={{ flex: 1 }}
+            accessible
+            accessibilityActions={removable ? [{ name: 'remove', label: 'Remove' }] : undefined}
+            onAccessibilityAction={onRemove}>
+            <Text style={[styles.songTitle, { color: colors.text }]} numberOfLines={1}>{song.title}</Text>
+            <Text style={[styles.small, { color: colors.soft }]} numberOfLines={1}>{song.artist}{length ? ` · ${clock(length)}` : ''}</Text>
+            <Text style={[styles.tiny, { color: colors.soft }]} numberOfLines={1}>{song.unconfirmed ? 'may not have queued' : `queued by ${queuedBy}`}</Text>
           </View>
-        </GestureDetector>
-      )}
+          <Text accessibilityLabel={`${owner}'s song`}>{song.mine ? '🧡' : '🩵'}</Text>
+          {song.locked ? (
+            <View style={styles.tap} />
+          ) : (
+            <GestureDetector gesture={grip}>
+              <View style={styles.tap} accessibilityLabel="Drag to reorder">
+                <Ionicons name="reorder-three" size={24} color={colors.soft} />
+              </View>
+            </GestureDetector>
+          )}
+        </View>
+      </SwipeToQueue>
     </Reanimated.View>
   );
 }
@@ -415,11 +428,12 @@ const styles = StyleSheet.create({
   place: { textAlign: 'center', fontSize: 13, fontWeight: '600', marginTop: 12 },
   fill: { width: '100%', height: '100%' },
   small: { fontSize: 14, marginTop: 4 },
-  tiny: { fontSize: 9 },
+  tiny: { fontSize: 9, marginTop: 4 },
   end: { textAlign: 'center', fontSize: 13, paddingVertical: 16 },
   scroller: { marginHorizontal: -24 }, // so the card under a held song can reach past the words with its shadow
   scrolled: { paddingHorizontal: 24, paddingBottom: 32 },
-  row: { position: 'absolute', left: -12, right: -12, paddingHorizontal: 12, top: 0, height: ROW, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: RADIUS.medium },
+  row: { position: 'absolute', left: -12, right: -12, paddingHorizontal: 12, top: 0, height: ROW, borderRadius: RADIUS.medium },
+  line: { height: ROW, flexDirection: 'row', alignItems: 'center', gap: 8 },
   held: { zIndex: 1, ...FLOATING },
   art: { width: 48, height: 48, borderRadius: RADIUS.small, overflow: 'hidden' },
   songTitle: { fontSize: 16 },

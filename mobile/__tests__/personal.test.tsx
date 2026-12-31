@@ -2,7 +2,7 @@
 import { screen, fireEvent } from '@testing-library/react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { StyleSheet } from 'react-native';
-import { looked, nameIt, openApp, openPlayer, openQueue, press, reopenApp } from '../test-utils/helpers';
+import { emptyQueue, looked, nameIt, openApp, openPlayer, openQueue, press, reopenApp } from '../test-utils/helpers';
 
 beforeEach(openApp);
 afterEach(() => jest.useRealTimers());
@@ -15,7 +15,7 @@ test('the queue page has the circle and the list together', async () => {
 
 test('an empty queue still shows the playing song in the middle', async () => {
   await openQueue();
-  while (screen.queryAllByLabelText('Remove').length) await press(screen.getAllByLabelText('Remove')[0]);
+  await emptyQueue();
   expect(screen.getByTestId('circle-caption').props.children).toBe('Great Guy is playing, nothing queued');
   expect(screen.getByTestId('circle-centre-art')).toBeTruthy();
   expect(screen.queryByTestId('circle-place')).toBeNull();

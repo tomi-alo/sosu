@@ -191,3 +191,21 @@ export async function dragSong(row: number, rows: number) {
     ]);
   });
 }
+
+// a finger on a queued song, moved sideways
+export async function swipeQueued(row: number, x: number) {
+  const key = server.state.queue[row].id;
+  await act(async () => {
+    fireGestureHandler(getByGestureTestId(`swipe-queued-${key}`), [
+      { state: State.BEGAN },
+      { state: State.ACTIVE, translationX: 0 },
+      { translationX: x },
+      { state: State.END, translationX: x },
+    ]);
+  });
+  await wait(900);
+}
+
+export async function emptyQueue() {
+  while (server.state.queue.length) await swipeQueued(0, -100);
+}

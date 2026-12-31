@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Image, Linking, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { AppleLibrary } from './modules/apple-player';
 import { ask, pick } from './Cards';
+import { CoverCheck } from './CoverCheck';
 import { Appear, Loading, Springy } from './Motion';
 import type { ImportedSource, Playlist, Resync, Server } from './server';
 import type { useImport } from './useImport';
@@ -208,6 +209,8 @@ export function Playlists({ server, mixId, isTomi, blueName, library, run, color
           )}
         </View>
       )}
+
+      {own === 'apple' && library?.coverCheck && <CoverCheck library={library} colors={colors} />}
 
       {run.lines.map((line, place) => (
         <View key={place} style={styles.line}>

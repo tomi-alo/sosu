@@ -1,6 +1,6 @@
 // One playlist's songs, to tick the ones to bring into the Mix instead of all of them.
 import { Ionicons } from '@expo/vector-icons';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { FlatList, Image, KeyboardAvoidingView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { ask } from './Cards';
 import { Loading, Springy } from './Motion';
@@ -11,11 +11,17 @@ import { CONTROL, RADIUS } from './sizes';
 import { readable } from './useImport';
 import { within } from './useMix';
 import { NoArt } from './NoArt';
+import { useSongCovers } from './useSongCovers';
 
 const GIVE_UP_MS = 60000; // a long playlist takes a while to read
 
 type Colors = { background: string; card: string; text: string; soft: string; line: string; me: string; her: string; aux: string; onAux: string };
-type Row = { key: string; title: string; artist: string; image: string | null; inMix: boolean };
+type Row = { key: string; title: string; artist: string; image: string | null; coverOf?: string; inMix: boolean }; // coverOf: a song of her library, whose cover is asked for
+// tells when a row has come near the screen, which is when the list makes it
+function Arrives({ onArrive, children }: { onArrive: () => void; children: ReactNode }) {
+  useEffect(onArrive, []);
+  return children;
+}
 type Loaded = { rows: Row[]; songs: { id: string; songs: () => ReturnType<typeof readable> } | null };
 
 // only letter case is forgiven: a near miss is offered, and the server settles it
@@ -35,6 +41,7 @@ export function SongPicker({ server, mixId, isTomi, library, run, playlist, colo
   const [filter, setFilter] = useState('');
   const [cut, setCut] = useState(false); // the link's page held more than it showed
   const [failed, setFailed] = useState<string | null>(null);
+  const { covers, want } = useSongCovers(library);
   const styles = makeStyles(colors);
   const tint = isTomi ? colors.me : colors.her;
 
@@ -64,7 +71,7 @@ export function SongPicker({ server, mixId, isTomi, library, run, playlist, colo
           .catch(() => Promise.reject(new Error("Couldn't read this playlist from your iPhone. Try again.")));
         const [songs, keys] = await Promise.all([read, mix]);
         const has = inMix(keys);
-        setRows(songs.map((song, place) => ({ key: String(place), title: song.title, artist: song.artist, image: null, inMix: has(song) })));
+        setRows(songs.map((song, place) => ({ key: String(place), title: song.title, artist: song.artist, image: null, coverOf: song.id, inMix: has(song) })));
         setSend(() => (keys: Set<string>) => {
           const chosen = songs.filter((_, place) => keys.has(String(place)));
           run.run([{ name: playlist.name, library: { id: playlist.id, picked: true, songs: async () => chosen } }]);
@@ -133,12 +140,16 @@ export function SongPicker({ server, mixId, isTomi, library, run, playlist, colo
       <FlatList
         style={styles.fill}
         data={shown}
+        extraData={covers}
+        windowSize={5}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         ListEmptyComponent={<Text style={styles.soft}>{rows.length ? 'No songs found' : 'This playlist has no songs.'}</Text>}
         renderItem={({ item }) => {
           const on = !item.inMix && ticked.has(item.key);
+          const cover = item.image ?? (item.coverOf && covers[item.coverOf]);
           return (
+            <Arrives onArrive={() => item.coverOf && want(item.coverOf)}>
             <Springy
               style={[styles.row, item.inMix && styles.off]}
               disabled={item.inMix}
@@ -146,7 +157,7 @@ export function SongPicker({ server, mixId, isTomi, library, run, playlist, colo
               accessibilityRole="checkbox"
               accessibilityState={{ checked: on, disabled: item.inMix }}
               accessibilityLabel={`${item.title}, ${item.artist}`}>
-              <View style={styles.art}>{item.image ? <Image source={{ uri: item.image }} style={styles.picture} /> : <NoArt colour={colors.soft} />}</View>
+              <View style={styles.art}>{cover ? <Image testID="song-cover" source={{ uri: cover }} style={styles.picture} /> : <NoArt colour={colors.soft} />}</View>
               <View style={styles.fill}>
                 <Text style={styles.name} numberOfLines={1}>{item.title}</Text>
                 <Text style={styles.soft} numberOfLines={1}>{item.artist}</Text>
@@ -159,6 +170,7 @@ export function SongPicker({ server, mixId, isTomi, library, run, playlist, colo
                 </View>
               )}
             </Springy>
+            </Arrives>
           );
         }}
       />

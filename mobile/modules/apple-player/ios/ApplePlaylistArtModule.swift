@@ -33,6 +33,7 @@ final class PlaylistArtView: ExpoView {
 
   func show(_ id: String) {
     shown = id
+    host.rootView = AnyView(EmptyView()) // not the last playlist's cover while this one loads
     Task { @MainActor in
       var request = MusicLibraryRequest<MusicKit.Playlist>()
       request.filter(matching: \.id, equalTo: MusicItemID(id))

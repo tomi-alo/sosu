@@ -31,14 +31,10 @@ internal final class LibraryPlaylistGoneException: Exception, @unchecked Sendabl
   }
 }
 
-// TEMPORARY, for the test build: what each of Apple's two libraries gives for a playlist.
-struct CoverRow: Record {
+// artId: the MusicKit playlist whose cover can be drawn. cover: its first song's, as a picture file.
+struct PlaylistCoverRecord: Record {
   @Field var id: String = ""
-  @Field var name: String = ""
-  @Field var sameId: Bool = false
-  @Field var sameName: Int = 0
-  @Field var sameSongs: Int = 0
-  @Field var kitId: String?
+  @Field var artId: String?
   @Field var cover: String?
 }
 
@@ -89,9 +85,8 @@ public class AppleLibraryModule: Module {
       return covers
     }.runOnQueue(coverQueue)
 
-    AsyncFunction("coverCheck") { () async throws -> [CoverRow] in
-      guard await MusicAuthorization.request() == .authorized else { throw LibraryNotAllowedException() }
-      return try await checkCovers()
+    AsyncFunction("playlistCovers") { () async throws -> [PlaylistCoverRecord] in
+      try await readPlaylistCovers()
     }
   }
 }
@@ -136,36 +131,47 @@ private func words(_ title: String, _ artist: String) -> String {
   "\(title.lowercased())\n\(artist.lowercased())"
 }
 
-// A MusicKit playlist is taken for the same one only if the IDs are equal, or if it alone has this
-// name and these songs in this order.
-private func checkCovers() async throws -> [CoverRow] {
+// Apple's two libraries share no IDs, so a playlist is matched by its name, which must be the only one of
+// that name on the phone. If MusicKit has several of it, the songs and their order decide.
+private func readPlaylistCovers() async throws -> [PlaylistCoverRecord] {
   let playlists = try libraryPlaylists()
-  let kit = try await MusicLibraryRequest<MusicKit.Playlist>().response().items
-  var rows: [CoverRow] = []
-  for playlist in playlists {
-    let row = CoverRow()
-    row.id = String(playlist.persistentID)
-    row.name = playlist.name ?? ""
-    let items = playlist.items
-    row.cover = items.lazy.compactMap { coverFile(of: $0) }.first
-    let mine = librarySongs(in: playlist).map { words($0.title, $0.artist) }
-    let named = kit.filter { $0.name == row.name }
-    row.sameName = named.count
-    var alike: [String] = []
-    for candidate in named where !mine.isEmpty {
-      guard var tracks = try await candidate.with([.tracks]).tracks else { continue }
-      var theirs = tracks.map { words($0.title, $0.artistName) }
-      while tracks.hasNextBatch, let more = try await tracks.nextBatch() {
-        tracks = more
-        theirs += more.map { words($0.title, $0.artistName) }
-      }
-      if theirs == mine { alike.append(candidate.id.rawValue) }
-    }
-    row.sameSongs = alike.count
-    row.sameId = kit.contains { $0.id.rawValue == row.id }
-    let twins = playlists.filter { $0.name == playlist.name }.count
-    row.kitId = row.sameId ? row.id : (alike.count == 1 && twins == 1 ? alike.first : nil)
-    rows.append(row)
+  // Without MusicKit there are still the songs' covers.
+  var kit: [MusicKit.Playlist] = []
+  if await MusicAuthorization.request() == .authorized,
+     let found = try? await MusicLibraryRequest<MusicKit.Playlist>().response() {
+    kit = Array(found.items)
   }
-  return rows
+  var records: [PlaylistCoverRecord] = []
+  for playlist in playlists {
+    let record = PlaylistCoverRecord()
+    record.id = String(playlist.persistentID)
+    record.cover = playlist.items.lazy.compactMap { coverFile(of: $0) }.first
+    let name = playlist.name ?? ""
+    if !name.isEmpty, playlists.filter({ $0.name == name }).count == 1 {
+      let named = kit.filter { $0.name == name }
+      var same = named.first
+      if named.count > 1 {
+        same = await withSongs(librarySongs(in: playlist).map { words($0.title, $0.artist) }, in: named)
+      }
+      // one with no cover of its own is better shown by its first song
+      if let same, same.artwork != nil { record.artId = same.id.rawValue }
+    }
+    records.append(record)
+  }
+  return records
+}
+
+private func withSongs(_ mine: [String], in named: [MusicKit.Playlist]) async -> MusicKit.Playlist? {
+  guard !mine.isEmpty else { return nil }
+  var alike: [MusicKit.Playlist] = []
+  for candidate in named {
+    guard var tracks = try? await candidate.with([.tracks]).tracks else { continue }
+    var theirs = tracks.map { words($0.title, $0.artistName) }
+    while tracks.hasNextBatch, let more = try? await tracks.nextBatch() {
+      tracks = more
+      theirs += more.map { words($0.title, $0.artistName) }
+    }
+    if theirs == mine { alike.append(candidate) }
+  }
+  return alike.count == 1 ? alike.first : nil
 }

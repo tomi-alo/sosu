@@ -25,7 +25,7 @@ const MOST_SONGS = 2000; // the server takes no more in one playlist
 const tidy = (text: string) => text.replace(/[\u0000-\u001f\u007f-\u009f]/g, '').slice(0, 300).replace(/[\ud800-\udbff]$/, '');
 export const readable = (songs: LibrarySong[]) =>
   songs
-    .map(({ title, artist, durationMs }) => ({ title: tidy(title), artist: tidy(artist), durationMs: Math.round(durationMs) }))
+    .map(({ id, title, artist, durationMs }) => ({ ...(id && { id }), title: tidy(title), artist: tidy(artist), durationMs: Math.round(durationMs) }))
     .filter((song) => song.title.trim() && song.artist.trim() && song.durationMs > 0);
 const usable = (songs: LibrarySong[]) => readable(songs).map(({ title, artist, durationMs }) => ({ title, artist, duration_ms: durationMs }));
 

@@ -25,7 +25,7 @@ export type Drive = {
 export type QueueStatus = 'waiting' | 'sent' | 'played' | 'removed' | 'refused' | 'unconfirmed';
 export type QueueRow = { id: string; trackId: string; isrc: string | null; title: string; artist: string; seconds: number; ownerId: string | null; queuedBy: string | null; status: QueueStatus };
 export type Track = { spotify_track_id: string; isrc: string | null; title: string; artist: string; duration_ms: number; image: string | null };
-export type Playlist = { id: string; name: string; songs: number; image?: string; link?: string }; // link: a pasted one
+export type Playlist = { id: string; name: string; songs: number; image?: string; artId?: string; link?: string }; // artId: her iPhone's own cover for it. link: a pasted one
 export type PlaylistSong = { id: string; title: string; artist: string; isrc: string | null; seconds: number; image: string | null };
 // what is needed to tell whether a song is already in a Mix
 export type MixKey = { title: string; artist: string; isrc: string | null };

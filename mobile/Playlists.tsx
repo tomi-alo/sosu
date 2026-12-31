@@ -4,12 +4,13 @@ import { useEffect, useState } from 'react';
 import { Image, Linking, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { AppleLibrary } from './modules/apple-player';
 import { ask, pick } from './Cards';
-import { CoverCheck } from './CoverCheck';
 import { Appear, Loading, Springy } from './Motion';
 import type { ImportedSource, Playlist, Resync, Server } from './server';
 import type { useImport } from './useImport';
 import { within } from './useMix';
 import { CONTROL, RADIUS } from './sizes';
+import { NoArt } from './NoArt';
+import { PlaylistArt } from './PlaylistArt';
 
 const FIRST = 5; // playlists shown before "Show more"
 const LIST_GIVE_UP_MS = 20000;
@@ -62,7 +63,14 @@ export function Playlists({ server, mixId, isTomi, blueName, library, run, color
         setRefused(!allowed);
         if (!allowed) return;
       }
-      setMine(await within(own === 'apple' ? library!.playlists() : server.playlists(mixId), LIST_GIVE_UP_MS));
+      const lists: Playlist[] = await within(own === 'apple' ? library!.playlists() : server.playlists(mixId), LIST_GIVE_UP_MS);
+      if (own !== 'apple' || !library!.playlistCovers) return setMine(lists);
+      // shown at once, with the covers of last time, and the covers when they come
+      setMine((before) => lists.map((list) => ({ ...before?.find((old) => old.id === list.id), ...list })));
+      library!.playlistCovers().then((covers) => {
+        const of = new Map(covers.map((each) => [each.id, each]));
+        setMine((now) => now && now.map((list) => ({ ...list, artId: of.get(list.id)?.artId ?? undefined, image: of.get(list.id)?.cover ?? undefined })));
+      }, () => {}); // the notes stay
     } catch (error) {
       setFailed(own === 'apple' ? "Couldn't read your Apple Music. Try again." : (error as Error).message);
     }
@@ -159,11 +167,16 @@ export function Playlists({ server, mixId, isTomi, blueName, library, run, color
               <Appear key={list.id} delay={Math.min(place, 8) * 40}>
                 <View style={[styles.row, !isTomi && list.songs === 0 && styles.off]}>
                   <Springy style={styles.open} onPress={() => onOpen(list)} accessibilityRole="button" accessibilityLabel={`Open ${list.name}`}>
-                    {list.image ? (
+                    {list.artId ? (
+                      <View style={styles.cover}>
+                        <NoArt colour={colors.soft} />
+                        <PlaylistArt testID={`playlist-art-${list.id}`} artId={list.artId} />
+                      </View>
+                    ) : list.image ? (
                       <Image testID={`playlist-cover-${list.id}`} source={{ uri: list.image }} style={styles.cover} />
                     ) : (
                       <View style={styles.cover}>
-                        <Ionicons name="musical-notes" size={20} color={colors.soft} />
+                        <NoArt colour={colors.soft} />
                       </View>
                     )}
                     <View style={styles.name}>
@@ -210,8 +223,6 @@ export function Playlists({ server, mixId, isTomi, blueName, library, run, color
         </View>
       )}
 
-      {own === 'apple' && library?.coverCheck && <CoverCheck library={library} colors={colors} />}
-
       {run.lines.map((line, place) => (
         <View key={place} style={styles.line}>
           <Text style={styles.body}>{line.name}</Text>
@@ -255,7 +266,7 @@ const makeStyles = (colors: Colors) =>
     circle: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
     resync: { height: 36, paddingHorizontal: 16, borderRadius: 18, backgroundColor: colors.card, justifyContent: 'center' },
     resyncText: { color: colors.text, fontSize: 14, fontWeight: '600' },
-    cover: { width: 48, height: 48, borderRadius: RADIUS.small, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
+    cover: { width: 48, height: 48, borderRadius: RADIUS.small, backgroundColor: colors.card, overflow: 'hidden' },
     name: { flex: 1 },
     tick: { width: 26, height: 26, borderRadius: 13, borderWidth: 1, borderColor: colors.line, alignItems: 'center', justifyContent: 'center' },
     more: { minHeight: 44, justifyContent: 'center' },

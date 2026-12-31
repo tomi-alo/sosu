@@ -14,7 +14,7 @@ import { ask, askEither, askName, CardHost, cardOpen, dismissCard, notice, pick,
 import { ShuffleButton } from './ShuffleButton';
 import { Sidebar, type Mode } from './Sidebar';
 import { useEffect, useRef, useState, useDeferredValue } from 'react';
-import { Animated, AppState, Easing, Image, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Animated, AppState, Easing, Image, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, useWindowDimensions, View } from 'react-native';
 import type { QueueSong } from './CircleQueue';
 import { Search } from './Search';
 import { plain } from './plain';
@@ -912,7 +912,11 @@ export default function App({ server, player = null, library = null, onSignOut }
         {(landed ? shown : shown.slice(0, SCREENFUL)).map((song) => (
           <View key={song.id}>{songRow(song, '', true)}</View>
         ))}
-        <Text style={styles.end}>{shown.length ? 'End of playlist' : `No songs from ${listOf ? orangeName : blueName} here yet`}</Text>
+        {!landed && shown.length > SCREENFUL ? (
+          <ActivityIndicator style={styles.end} color={colors.soft} accessibilityLabel="Loading songs" />
+        ) : (
+          <Text style={styles.end}>{shown.length ? 'End of playlist' : `No songs from ${listOf ? orangeName : blueName} here yet`}</Text>
+        )}
       </ScrollView>
       </Animated.View>
       )}

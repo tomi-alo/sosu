@@ -8,8 +8,8 @@ import { CODE } from './words';
 
 export type Source = { name: string } & (
   | { apple_link: string }
-  | { spotify_playlist_ids: string[] }
-  | { library: { id: string; songs: () => Promise<LibrarySong[]> } } // a playlist on her iPhone
+  | { spotify_playlist_ids: string[]; only?: string[] } // only: the ticked songs
+  | { library: { id: string; picked?: true; songs: () => Promise<LibrarySong[]> } } // a playlist on her iPhone
 );
 export type Line = { name: string; state: 'waiting' | 'working' | 'done' | 'failed'; note: string };
 
@@ -21,10 +21,11 @@ const MOST_SONGS = 2000; // the server takes no more in one playlist
 
 // The server refuses the whole list for one bad song, so each is tidied here. Never cut through a two-part character.
 const tidy = (text: string) => text.replace(/[\u0000-\u001f\u007f-\u009f]/g, '').slice(0, 300).replace(/[\ud800-\udbff]$/, '');
-const usable = (songs: LibrarySong[]) =>
+export const readable = (songs: LibrarySong[]) =>
   songs
-    .map(({ title, artist, durationMs }) => ({ title: tidy(title), artist: tidy(artist), duration_ms: Math.round(durationMs) }))
-    .filter((song) => song.title.trim() && song.artist.trim() && song.duration_ms > 0);
+    .map(({ title, artist, durationMs }) => ({ title: tidy(title), artist: tidy(artist), durationMs: Math.round(durationMs) }))
+    .filter((song) => song.title.trim() && song.artist.trim() && song.durationMs > 0);
+const usable = (songs: LibrarySong[]) => readable(songs).map(({ title, artist, durationMs }) => ({ title, artist, duration_ms: durationMs }));
 
 export function useImport(server: Server, mixId: string | undefined, onSongs: () => void) {
   const [lines, setLines] = useState<Line[]>([]);
@@ -42,8 +43,14 @@ export function useImport(server: Server, mixId: string | undefined, onSongs: ()
       const songs = await within(source.library.songs(), SONGS_GIVE_UP_MS).then(usable).catch(() => null);
       if (!songs) return show('failed', "Couldn't read this playlist from your iPhone. Try again.");
       if (!songs.length) return show('failed', 'This playlist has no songs.');
-      if (songs.length > MOST_SONGS) return show('failed', `This playlist has more than ${MOST_SONGS} songs, which is too many to import.`);
-      body = { name: source.name, run_id, apple_playlist: { id: source.library.id, songs } };
+      const { id, picked } = source.library;
+      if (songs.length > MOST_SONGS) {
+        const why = picked ? `More than ${MOST_SONGS} songs are ticked, which is too many to import at once.` : `This playlist has more than ${MOST_SONGS} songs, which is too many to import.`;
+        return show('failed', why);
+      }
+      body = { name: source.name, run_id, apple_playlist: { id, ...(picked && { picked }), songs } };
+    } else if ('only' in source && source.only!.length > MOST_SONGS) {
+      return show('failed', `More than ${MOST_SONGS} songs are ticked, which is too many to import at once.`);
     } else body = { ...source, run_id };
     let added = 0;
     let left = Infinity;

@@ -10,7 +10,8 @@ import { SpotifyCard } from './ConnectSpotify';
 import { ImportDetail, ImportHistory } from './ImportHistory';
 import { Appear, Springy } from './Motion';
 import { Playlists, type Importing } from './Playlists';
-import type { Imported } from './server';
+import type { Imported, Playlist } from './server';
+import { SongPicker } from './SongPicker';
 import { SERVICE_NAME } from './words';
 import { RADIUS } from './sizes';
 
@@ -40,7 +41,7 @@ type Props = {
 const WIDTH = 312;
 const AWAY = 80; // how far right counts as "take me back"
 
-type Page = 'menu' | 'lists' | 'history' | 'detail';
+type Page = 'menu' | 'lists' | 'songs' | 'history' | 'detail';
 
 const LAND = { damping: 32, stiffness: 260, overshootClamping: true }; // no bounce
 
@@ -69,6 +70,9 @@ export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, 
   const [page, setPage] = useState<Page>('menu');
   const [past, setPast] = useState<{ mixId: string; list: Imported[] } | null>(null); // the history last read, and whose
   const [opened, setOpened] = useState<Imported | null>(null);
+  const [list, setList] = useState<Playlist | null>(null); // the playlist whose songs are open
+  const [picked, setPicked] = useState<string[]>([]); // whole playlists ticked
+  const [all, setAll] = useState(false);
   const slide = useRef(new Animated.Value(WIDTH)).current;
   const [explaining, setExplaining] = useState(false); // why the service can't be switched
   const styles = makeStyles(colors);
@@ -77,9 +81,16 @@ export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, 
   const toMenu = useSwipeBack('lists-swipe', screen, () => setPage('menu'));
   const toLists = useSwipeBack('history-swipe', screen, () => setPage('lists'));
   const toHistory = useSwipeBack('detail-swipe', screen, () => setPage('history'));
+  const toListsFromSongs = useSwipeBack('songs-swipe', screen, () => setPage('lists'));
+  // ticks last until you leave the playlists
+  useEffect(() => {
+    if (page !== 'menu' && visible) return;
+    setPicked([]);
+    setAll(false);
+  }, [page, visible]);
   // whatever was swiped off comes back in its place the next time it is shown
   useEffect(() => {
-    if (visible) shut.x.value = toMenu.x.value = toLists.x.value = toHistory.x.value = 0;
+    if (visible) shut.x.value = toMenu.x.value = toListsFromSongs.x.value = toLists.x.value = toHistory.x.value = 0;
   }, [visible, page]);
 
   useEffect(() => {
@@ -94,6 +105,7 @@ export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, 
   // every page past the menu goes back exactly one step
   const under = {
     lists: { swipe: toMenu, back: 'menu', title: 'Our playlists' },
+    songs: { swipe: toListsFromSongs, back: 'lists', title: list?.name },
     history: { swipe: toLists, back: 'lists', title: 'Import history' },
     detail: { swipe: toHistory, back: 'history', title: opened?.name },
   } as const;
@@ -174,40 +186,59 @@ export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, 
         <View pointerEvents="none" style={styles.dim} />
         <Reanimated.View style={[styles.fill, here.swipe.style]}>
         <Appear from="right" style={styles.page}>
-        <ScrollView contentContainerStyle={styles.pageContent} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets alwaysBounceVertical={false} directionalLockEnabled>
-          <Springy style={styles.back} onPress={() => setPage(here.back)} accessibilityLabel="Back">
-            <Ionicons name="chevron-back" size={24} color={colors.text} />
-          </Springy>
-          <Text style={styles.title}>{here.title}</Text>
+        {page === 'songs' && list && importing.mixId ? (
+          // its own list scrolls, so a long playlist only draws what is on screen
+          <View style={[styles.fill, styles.pageContent]}>
+            <Springy style={styles.back} onPress={() => setPage(here.back)} accessibilityLabel="Back">
+              <Ionicons name="chevron-back" size={24} color={colors.text} />
+            </Springy>
+            <Text style={styles.title}>{here.title}</Text>
+            <SongPicker key={`${importing.mixId} ${list.id}`} {...importing} mixId={importing.mixId} playlist={list} colors={colors} onImport={() => setPage('lists')} />
+          </View>
+        ) : (
+          <ScrollView contentContainerStyle={styles.pageContent} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets alwaysBounceVertical={false} directionalLockEnabled>
+            <Springy style={styles.back} onPress={() => setPage(here.back)} accessibilityLabel="Back">
+              <Ionicons name="chevron-back" size={24} color={colors.text} />
+            </Springy>
+            <Text style={styles.title}>{here.title}</Text>
 
-          {page === 'lists' && (
-            <>
-              <Text style={[styles.soft, styles.under]}>Songs go into {importing.mixName}</Text>
-              <Springy style={[styles.card, styles.row, styles.past]} onPress={() => setPage('history')} accessibilityLabel="Import history">
-                <Text style={styles.strong}>Import history</Text>
-                {chevron}
-              </Springy>
-              <Playlists {...importing} colors={colors} />
-            </>
-          )}
-          {page === 'history' && importing.mixId && (
-            <>
-              <Text style={[styles.soft, styles.under]}>{importing.mixName}</Text>
-              <ImportHistory
-                server={importing.server}
-                mixId={importing.mixId}
-                list={past?.mixId === importing.mixId ? past.list : null}
-                onList={(list) => setPast({ mixId: importing.mixId!, list })}
-                onOpen={(one) => {
-                  setOpened(one);
-                  setPage('detail');
-                }}
-                colors={colors}
-              />
-            </>
-          )}
-          {page === 'detail' && opened && <ImportDetail one={opened} colors={colors} />}
-        </ScrollView>
+            {page === 'lists' && (
+              <>
+                <Text style={[styles.soft, styles.under]}>Songs go into {importing.mixName}</Text>
+                <Springy style={[styles.card, styles.row, styles.past]} onPress={() => setPage('history')} accessibilityLabel="Import history">
+                  <Text style={styles.strong}>Import history</Text>
+                  {chevron}
+                </Springy>
+                <Playlists
+                  {...importing}
+                  colors={colors}
+                  ticked={{ picked, setPicked, all, setAll }}
+                  onOpen={(one) => {
+                    setList(one);
+                    setPage('songs');
+                  }}
+                />
+              </>
+            )}
+            {page === 'history' && importing.mixId && (
+              <>
+                <Text style={[styles.soft, styles.under]}>{importing.mixName}</Text>
+                <ImportHistory
+                  server={importing.server}
+                  mixId={importing.mixId}
+                  list={past?.mixId === importing.mixId ? past.list : null}
+                  onList={(list) => setPast({ mixId: importing.mixId!, list })}
+                  onOpen={(one) => {
+                    setOpened(one);
+                    setPage('detail');
+                  }}
+                  colors={colors}
+                />
+              </>
+            )}
+            {page === 'detail' && opened && <ImportDetail one={opened} colors={colors} />}
+          </ScrollView>
+        )}
         </Appear>
         </Reanimated.View>
         </View>

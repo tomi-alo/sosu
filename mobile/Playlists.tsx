@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { Linking, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { AppleLibrary } from './modules/apple-player';
 import { Appear, Loading, Springy } from './Motion';
-import type { Server } from './server';
+import type { Playlist, Server } from './server';
 import type { useImport } from './useImport';
 import { within } from './useMix';
 import { CONTROL, RADIUS } from './sizes';
@@ -25,14 +25,16 @@ export type Importing = {
   run: ReturnType<typeof useImport>;
 };
 
-export function Playlists({ server, mixId, isTomi, blueName, library, run, colors }: Importing & { colors: Colors }) {
+// kept by the menu, so opening one playlist and coming back loses nothing
+export type Ticked = { picked: string[]; setPicked: (ids: string[]) => void; all: boolean; setAll: (all: boolean) => void };
+
+export function Playlists({ server, mixId, isTomi, blueName, library, run, colors, ticked, onOpen }: Importing & { colors: Colors; ticked: Ticked; onOpen: (list: Playlist) => void }) {
   const own = isTomi ? 'spotify' : library ? 'apple' : null; // whose playlists this phone can list
   const tint = isTomi ? colors.me : colors.her;
   const [side, setSide] = useState<'spotify' | 'apple' | 'link'>(own ?? 'link');
   const [refused, setRefused] = useState(false); // she said no to reading her library
   const [link, setLink] = useState('');
-  const [picked, setPicked] = useState<string[]>([]);
-  const [all, setAll] = useState(false);
+  const { picked, setPicked, all, setAll } = ticked;
   const [failed, setFailed] = useState<string | null>(null);
   const styles = makeStyles(colors);
   const { mine, setMine } = run;
@@ -110,23 +112,27 @@ export function Playlists({ server, mixId, isTomi, blueName, library, run, color
             const on = picked.includes(list.id);
             return (
               <Appear key={list.id} delay={Math.min(place, 8) * 40}>
-                <Springy
-                  style={[styles.row, !isTomi && list.songs === 0 && styles.off]}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: on }}
-                  accessibilityLabel={list.name}
-                  onPress={() => (isTomi || list.songs > 0) && setPicked(on ? picked.filter((id) => id !== list.id) : [...picked, list.id])}>
-                  <View style={styles.cover}>
-                    <Ionicons name="musical-notes" size={20} color={colors.soft} />
-                  </View>
-                  <View style={styles.name}>
-                    <Text style={styles.listName} numberOfLines={1}>{list.name}</Text>
-                    <Text style={styles.soft}>{list.songs} songs</Text>
-                  </View>
-                  <View testID={`tick-${list.id}`} style={[styles.tick, on && { backgroundColor: tint, borderColor: tint }]}>
-                    {on && <Ionicons name="checkmark" size={16} color={colors.background} />}
-                  </View>
-                </Springy>
+                <View style={[styles.row, !isTomi && list.songs === 0 && styles.off]}>
+                  <Springy style={styles.open} onPress={() => onOpen(list)} accessibilityRole="button" accessibilityLabel={`Open ${list.name}`}>
+                    <View style={styles.cover}>
+                      <Ionicons name="musical-notes" size={20} color={colors.soft} />
+                    </View>
+                    <View style={styles.name}>
+                      <Text style={styles.listName} numberOfLines={1}>{list.name}</Text>
+                      <Text style={styles.soft}>{list.songs} songs</Text>
+                    </View>
+                  </Springy>
+                  <Springy
+                    style={styles.circle}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: on }}
+                    accessibilityLabel={list.name}
+                    onPress={() => (isTomi || list.songs > 0) && setPicked(on ? picked.filter((id) => id !== list.id) : [...picked, list.id])}>
+                    <View testID={`tick-${list.id}`} style={[styles.tick, on && { backgroundColor: tint, borderColor: tint }]}>
+                      {on && <Ionicons name="checkmark" size={16} color={colors.background} />}
+                    </View>
+                  </Springy>
+                </View>
               </Appear>
             );
           })}
@@ -183,7 +189,9 @@ const makeStyles = (colors: Colors) =>
     dot: { width: 8, height: 8, borderRadius: 4 },
     below: { marginTop: 16 },
     lists: { marginTop: 8 },
-    row: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 12 },
+    row: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 4 },
+    open: { flex: 1, minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 12 },
+    circle: { width: 44, height: 44, marginRight: -9, alignItems: 'center', justifyContent: 'center' },
     cover: { width: 48, height: 48, borderRadius: RADIUS.small, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
     name: { flex: 1 },
     tick: { width: 26, height: 26, borderRadius: 13, borderWidth: 1, borderColor: colors.line, alignItems: 'center', justifyContent: 'center' },

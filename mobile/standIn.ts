@@ -189,6 +189,12 @@ export function standInServer(options: Options = {}) {
     async playlists() {
       return [{ id: 'p1', name: 'Drive', songs: 2 }, { id: 'p2', name: 'Gym', songs: 3 }];
     },
+    async playlistSongs(_mixId, playlistId) {
+      return state.songs.slice(0, playlistId === 'p1' ? 2 : 3).map((s) => ({ id: s.trackId, title: s.title, artist: s.artist, isrc: s.isrc, seconds: s.seconds, image: s.image }));
+    },
+    async mixKeys(mixId) {
+      return (mixId === 'mix' ? state.songs : (state.added[mixId] ?? [])).map(({ title, artist, isrc }) => ({ title, artist, isrc }));
+    },
     async importSongs(_mixId, source) {
       const from = source.apple_link ?? (source.apple_playlist ? `library:${source.apple_playlist.id}` : source.spotify_playlist_ids!.join());
       log(`import ${from}`);

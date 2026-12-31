@@ -122,3 +122,26 @@ test('each Mix comes with the number of songs it shows', async () => {
     ['is', 'mix_songs.removed_at', null],
   ]);
 });
+
+test('a playlist is opened by id, and ticked songs are sent as only', async () => {
+  const sent: unknown[] = [];
+  const songs = [{ id: 't', title: 'x', artist: 'y', isrc: null, seconds: 1, image: null }];
+  const server = client({ functions: { invoke: async (name: string, options: { body: object }) => (sent.push([name, options.body]), { data: { songs }, error: null }) } });
+  expect(await server.playlistSongs('m', 'p')).toEqual(songs);
+  expect(sent).toEqual([['import', { action: 'songs', mix_id: 'm', playlist_id: 'p' }]]);
+});
+
+test('what is in a Mix is every song not removed, matched or not, however many', async () => {
+  const asked: unknown[] = [];
+  const chain: any = {
+    select: (...args: unknown[]) => (asked.push(['select', ...args]), chain),
+    eq: (...args: unknown[]) => (asked.push(['eq', ...args]), chain),
+    is: (...args: unknown[]) => (asked.push(['is', ...args]), chain),
+    order: () => chain,
+    range: async (from: number, to: number) => ({ data: rows(from, Math.min(to + 1, 1200)).map((r) => ({ title: r.title, artist: r.artist, isrc: null })), error: null }),
+  };
+  const got = await client({ from: () => chain }).mixKeys('m');
+  expect(got).toHaveLength(1200);
+  expect(got[0]).toEqual({ title: 't', artist: 'a', isrc: null });
+  expect(asked.slice(0, 3)).toEqual([['select', 'title, artist, isrc'], ['eq', 'mix_id', 'm'], ['is', 'removed_at', null]]);
+});

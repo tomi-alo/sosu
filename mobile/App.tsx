@@ -15,6 +15,7 @@ import { useEffect, useRef, useState, useDeferredValue } from 'react';
 import { Animated, AppState, Easing, Image, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View } from 'react-native';
 import type { QueueSong } from './CircleQueue';
 import { Search } from './Search';
+import { plain } from './plain';
 import { FindPage } from './FindPage';
 import type { AppleLibrary, ApplePlayer } from './modules/apple-player';
 import type { MixSong, Server } from './server';
@@ -130,8 +131,7 @@ export default function App({ server, player = null, library = null, onSignOut }
     setFinding(false);
     setFilter('');
   };
-  // accents and apostrophes are not worth missing a song over, and the words may come in any order
-  const plain = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f'’]/g, '').toLowerCase();
+  // the words may come in any order
   const words = plain(filter).split(/\s+/).filter(Boolean);
   // before you type: what you played or picked from a search lately, newest first
   const [recent, setRecent] = useState<string[] | null>(null); // track ids; null while the phone is still reading them
@@ -158,9 +158,11 @@ export default function App({ server, player = null, library = null, onSignOut }
   // a playing song may be in the Mix, or only in the queue (from search). Anything else was started in Spotify.
   const nowRow = mix.queue.find((item) => item.trackId === mix.trackId);
   const known = (mix.trackId ? byTrack.get(mix.trackId) : undefined) ?? nowRow ?? (mix.trackId ? seen.current.get(mix.trackId) : undefined);
+  // what the server noted about a song of no one's, as long as it is still about this one
+  const outside = !known && mix.drive?.outside?.trackId === mix.trackId ? mix.drive?.outside : null;
   const playing: Song = known
     ? { id: known.trackId, title: known.title, artist: known.artist, mine: orange(known.ownerId) }
-    : { id: mix.trackId ?? '', title: mix.trackId ? 'Playing from Spotify' : 'Starting…', artist: '', mine: true };
+    : { id: mix.trackId ?? '', title: outside?.title ?? (mix.trackId ? 'Playing from Spotify' : 'Starting…'), artist: outside?.artist ?? '', mine: true };
   const length = known?.seconds || 0;
 
   const upcoming = mix.queue.filter((item) => ['sent', 'waiting', 'unconfirmed'].includes(item.status) && !(item.status === 'sent' && item.trackId === mix.trackId));
@@ -198,6 +200,7 @@ export default function App({ server, player = null, library = null, onSignOut }
   }, [mix.songs, mix.trackId, mix.queue]);
   const covers: Record<string, string> = { ...found };
   for (const song of songs) if (song.image) covers[song.trackId] = song.image;
+  if (outside?.image) covers[outside.trackId] = outside.image;
 
   const importing = useImport(server, mix.mixId, mix.reload);
 

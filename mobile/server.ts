@@ -20,11 +20,17 @@ export type Drive = {
   progressMs: number;
   lookedAt: string | null;
   shuffle: boolean;
+  outside?: Outside | null;
 };
 export type QueueStatus = 'waiting' | 'sent' | 'played' | 'removed' | 'refused' | 'unconfirmed';
 export type QueueRow = { id: string; trackId: string; isrc: string | null; title: string; artist: string; seconds: number; ownerId: string | null; queuedBy: string | null; status: QueueStatus };
 export type Track = { spotify_track_id: string; isrc: string | null; title: string; artist: string; duration_ms: number; image: string | null };
 export type Playlist = { id: string; name: string; songs: number };
+export type PlaylistSong = { id: string; title: string; artist: string; isrc: string | null; seconds: number; image: string | null };
+// what is needed to tell whether a song is already in a Mix
+export type MixKey = { title: string; artist: string; isrc: string | null };
+// what Spotify is playing when sosu has no such song
+export type Outside = { trackId: string; title: string | null; artist: string | null; image: string | null };
 export type ImportReply = {
   sources: { source: string; ok: boolean; songs?: number; error?: { code: string; message: string } }[];
   added: number;
@@ -34,7 +40,7 @@ export type ImportReply = {
   unmatched: { title: string; artist: string }[];
 };
 // a playlist read from her iPhone, sent whole with every call of its import
-export type ApplePlaylist = { id: string; songs: { title: string; artist: string; duration_ms: number }[] };
+export type ApplePlaylist = { id: string; picked?: true; songs: { title: string; artist: string; duration_ms: number }[] };
 export type ImportedSong = { title: string; artist: string; image: string | null; status: 'matched' | 'unmatched' | 'pending' | 'duplicate' };
 export type Imported = { id: string; kind: 'link' | 'spotify' | 'library'; source: string; name: string; at: string; songs: ImportedSong[] };
 export type PlayerAction = 'pause' | 'resume' | 'next' | 'previous' | 'shuffle' | 'end' | 'play' | 'seek';
@@ -66,7 +72,9 @@ export interface Server {
   queueRemove(itemId: string): Promise<void>;
   playlists(mixId: string): Promise<Playlist[]>;
   // the calls of one import share a run_id, so the history shows them as one line
-  importSongs(mixId: string, source: { apple_link?: string; spotify_playlist_ids?: string[]; apple_playlist?: ApplePlaylist; name?: string; run_id?: string }): Promise<ImportReply>;
+  playlistSongs(mixId: string, playlistId: string): Promise<PlaylistSong[]>; // of his Spotify
+  mixKeys(mixId: string): Promise<MixKey[]>; // every song not removed, matched or not
+  importSongs(mixId: string, source: { apple_link?: string; spotify_playlist_ids?: string[]; only?: string[]; apple_playlist?: ApplePlaylist; name?: string; run_id?: string }): Promise<ImportReply>;
   imports(mixId: string): Promise<Imported[]>; // newest first
   search(q: string): Promise<Track[]>;
   addSong(mixId: string, to: 'mix' | 'queue', track: Track): Promise<{ already?: boolean }>;
@@ -153,6 +161,7 @@ export function supabaseServer(client: SupabaseClient): Server {
         progressMs: row.progress_ms ?? 0,
         lookedAt: row.looked_at ?? null,
         shuffle: row.shuffle ?? false,
+        outside: row.outside ?? null,
       };
     },
 
@@ -236,6 +245,18 @@ export function supabaseServer(client: SupabaseClient): Server {
       read(await client.rpc('queue_remove', { p_item: itemId }));
     },
     playlists: async (mixId) => (await invoke<{ playlists: Playlist[] }>('import', { action: 'playlists', mix_id: mixId })).playlists,
+    playlistSongs: async (mixId, playlistId) =>
+      (await invoke<{ songs: PlaylistSong[] }>('import', { action: 'songs', mix_id: mixId, playlist_id: playlistId })).songs,
+    async mixKeys(mixId) {
+      const rows: MixKey[] = [];
+      for (let from = 0; ; from += PAGE) {
+        const page = read(
+          await client.from('mix_songs').select('title, artist, isrc').eq('mix_id', mixId).is('removed_at', null).order('id').range(from, from + PAGE - 1),
+        ) as MixKey[];
+        rows.push(...page);
+        if (page.length < PAGE) return rows;
+      }
+    },
     importSongs: (mixId, source) => invoke('import', { mix_id: mixId, ...source }),
     async imports(mixId) {
       const rows = read(

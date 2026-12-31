@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react-n
 import { State } from 'react-native-gesture-handler';
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 import App from '../App';
+import { dismissCard } from '../Cards';
 import type { AppleLibrary, ApplePlayer } from '../modules/apple-player';
 import { standInServer } from '../standIn';
 
@@ -42,7 +43,9 @@ export async function reopenApp() {
   await startApp(server);
 }
 
-export async function startApp(talkingTo: ReturnType<typeof standInServer>, player?: ApplePlayer, library?: AppleLibrary) {
+// A test that opens mid-session on the Spotify phone is asked "Still on aux?". It is swiped away, which changes
+// nothing, unless the test is about that question.
+export async function startApp(talkingTo: ReturnType<typeof standInServer>, player?: ApplePlayer, library?: AppleLibrary, keepQuestion = false) {
   server = talkingTo;
   jest.useFakeTimers();
   global.fetch = jest.fn(async () => ({
@@ -50,6 +53,11 @@ export async function startApp(talkingTo: ReturnType<typeof standInServer>, play
   })) as unknown as typeof fetch;
   await render(<App server={server} player={player} library={library} />);
   await wait(10);
+  const drive = server.state.drive;
+  if (!keepQuestion && drive?.service === 'spotify' && drive.hostId === 'tomi' && screen.queryByText('Still on aux?')) {
+    await act(async () => dismissCard());
+    await wait(900);
+  }
 }
 
 export const miniTitle = () => screen.getByTestId('mini-title').props.children;

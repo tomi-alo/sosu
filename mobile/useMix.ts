@@ -128,8 +128,14 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
         const sounding = await within(player.state(), STATE_GIVE_UP_MS).then((state) => state.playing, () => false);
         found = { sessionId: nextDrive.sessionId, silent: nextDrive.isPlaying && !sounding };
       }
+      // Spotify plays on without sosu, so there is nothing to hold back while he answers
+      if (!opened.current && nextDrive?.service === SERVICE.spotify && at.me.service === SERVICE.spotify && nextDrive.hostId === at.me.id) {
+        found = { sessionId: nextDrive.sessionId, silent: false };
+      }
       if (mine !== version.current || !alive.current) return;
       if (found && !opened.current) setReopened(found);
+      // once that session is gone or on the other phone, the question is never worth asking again
+      else setReopened((was) => (was && nextDrive?.sessionId === was.sessionId && nextDrive.hostId === at.me.id ? was : null));
       opened.current = true;
       driveRef.current = nextDrive;
       setDrive(nextDrive);
@@ -401,8 +407,8 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
   async function control(next: Intent | null, action: 'pause' | 'resume' | 'next' | 'previous' | 'play' | 'seek', what?: { song_id: string } | { position_ms: number; track_id: string }) {
     const at = homeRef.current;
     if (!at) return;
+    if (asking) setReopened(null); // closing the card is no answer, but using the player is
     if (onHold) {
-      setReopened(null); // closing the card is no answer, but using the player is
       if (action !== 'play' && action !== 'seek') return; // letting go of the hold starts the music
     }
     version.current++;
@@ -598,7 +604,11 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
     takeOver: () => start(undefined, false, true),
     stillOn: asking ? reopened!.sessionId : null,
     onHold,
-    keepPlaying: () => setReopened(null),
+    keepPlaying() {
+      setReopened(null);
+      // hers starts once the hold is let go; a paused Spotify has to be told
+      if (home?.me.service === SERVICE.spotify && drive && !drive.isPlaying) void control({ kind: 'playing', until: until() }, 'resume');
+    },
     drive,
     queue,
     offline,
@@ -632,6 +642,7 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
     async end() {
       const at = homeRef.current;
       if (!at) return;
+      setReopened(null); // ending answers it
       version.current++;
       const apple = driveRef.current?.service === SERVICE.apple;
       await playsHere()?.pause().catch(() => {});

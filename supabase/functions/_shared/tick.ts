@@ -1,5 +1,6 @@
 // One look at what Tomi's Spotify is doing. The database timer calls it while a drive is on.
 import { db, ok, SosuError } from "./http.ts";
+import { knownId } from "./known.ts";
 import { glance, spotify } from "./spotify.ts";
 import { CODE, QUEUE, SERVICE } from "./words.ts";
 
@@ -15,15 +16,22 @@ export async function tick(fromTimer = false) {
     const reply = await spotify("GET", "/me/player"); // 204, an empty reply, means nothing is on
     const playback = reply.status === 200 ? reply.body : null;
     for (const drive of drives) {
+      const item = playback?.item;
+      const known = item?.id ? await knownId(drive.id, drive.mix_id, item) : null;
       ok(await db.rpc("observe_playback", {
         p_session: drive.id,
         p_playing: !!playback?.is_playing && !!playback.item,
-        p_track: playback?.item?.id ?? null,
+        p_track: known ?? item?.id ?? null,
         p_progress: playback?.progress_ms ?? 0,
         p_device_id: playback?.device?.id ?? null,
         p_device_name: playback?.device?.name ?? null,
         p_looked_at: lookedAt,
       }));
+      if (item?.id) {
+        const outside = known ? null
+          : { trackId: item.id, title: item.name ?? null, artist: item.artists?.[0]?.name ?? null, image: item.album?.images?.[0]?.url ?? null };
+        ok(await db.from("sessions").update({ outside }).eq("id", drive.id));
+      }
       // someone may have flipped it inside Spotify
       if (typeof playback?.shuffle_state === "boolean") {
         ok(await db.from("sessions").update({ shuffle: playback.shuffle_state }).eq("id", drive.id));

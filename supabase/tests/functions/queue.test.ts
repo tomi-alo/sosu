@@ -311,3 +311,43 @@ test("queued again after a lost reply, one start marks only one of them", async 
   await startsNext();
   assert.deepEqual((await items()).map((i) => i.status), ["unconfirmed", "played"]);
 });
+
+// Spotify can play another copy of a song under its own ID ("Life Is Real").
+const playing = (name: string, artist: string, id = "swapped".padEnd(22, "x")) => {
+  music.player!.item = { id, uri: `spotify:track:${id}`, type: "track", name, artists: [{ name: artist }], album: { images: [{ url: "https://img.test/a.jpg" }] } } as never;
+  music.player!.progress_ms = 0;
+};
+const drive = async () => (await admin.select("sessions", "ended_at=is.null"))[0];
+
+test("a swapped copy of a queued song counts as that song, and the next one is handed over", async () => {
+  await added(world.tomi, "Three");
+  await added(world.tomi, "Four");
+  await tick();
+  playing("three", "Band");
+  await tick();
+  assert.equal((await items()).find((i) => i.title === "Three").status, "played");
+  assert.equal((await drive()).current_track_id, songs.Three.spotify_track_id);
+  assert.deepEqual(sent(), ["Three", "Four"]);
+});
+
+test("a swapped copy of a Mix song keeps the Mix song's ID, and can still be dragged and gone back from", async () => {
+  await startsNext("Two");
+  playing("Two", "Band");
+  await tick();
+  assert.equal((await drive()).current_track_id, songs.Two.spotify_track_id);
+  const seek = await invoke("player", world.tomi, { mix_id: world.carMix, action: "seek", track_id: songs.Two.spotify_track_id, position_ms: 30_000 });
+  assert.equal(seek.status, 200, seek.text);
+  assert.equal(music.player!.progress_ms, 30_000);
+  music.player!.progress_ms = 0;
+  await invoke("player", world.tomi, { mix_id: world.carMix, action: "previous" });
+  assert.equal(music.player!.item.id, songs.One.spotify_track_id);
+});
+
+test("a song sosu does not have is shown by Spotify's title, artist and cover, until a known one is on", async () => {
+  playing("BODYGUARD", "Beyoncé", "outside".padEnd(22, "x"));
+  await tick();
+  assert.deepEqual((await drive()).outside,
+    { trackId: "outside".padEnd(22, "x"), title: "BODYGUARD", artist: "Beyoncé", image: "https://img.test/a.jpg" });
+  await startsNext("Two");
+  assert.equal((await drive()).outside, null);
+});

@@ -1,4 +1,5 @@
 // "I'm on aux": pick Tomi's device, start a drive, play the Mix.
+import { knownId } from "../_shared/known.ts";
 import { chooseDevice, forgottenBySpotify, play, setShuffle } from "../_shared/device.ts";
 import { db, ok, type Person, requireMember, requirePerson, serve, SosuError } from "../_shared/http.ts";
 import { ensurePlaylist, songsFrom, syncPlaylistInTurn } from "../_shared/playlist.ts";
@@ -131,7 +132,8 @@ async function takeOver(person: Person, mixId: string, drive: any): Promise<bool
     // where his Spotify has got to, then stop it. Spotify being unreachable must not keep her from taking over
     const now = await spotify("GET", "/me/player").catch(() => null);
     if (now?.status === 200 && now.body?.item) {
-      ok(await db.from("sessions").update({ current_track_id: now.body.item.id, progress_ms: now.body.progress_ms }).eq("id", drive.id));
+      const current_track_id = await knownId(drive.id, drive.mix_id, now.body.item) ?? now.body.item.id;
+      ok(await db.from("sessions").update({ current_track_id, progress_ms: now.body.progress_ms }).eq("id", drive.id));
     }
     await claim("her iPhone");
     // 403 is Spotify's answer to "pause" when already paused, 404 that nothing is on

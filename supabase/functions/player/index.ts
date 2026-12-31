@@ -2,6 +2,7 @@
 // These act wherever the music already is, so a tap never moves it to another device.
 import { forgottenBySpotify, chooseDevice, noDevice, play, setShuffle } from "../_shared/device.ts";
 import { db, ok, type Person, requireMember, requirePerson, serve, SosuError } from "../_shared/http.ts";
+import { knownId } from "../_shared/known.ts";
 import { ensurePlaylist, syncPlaylistInTurn, songsFrom } from "../_shared/playlist.ts";
 import { forPerson, spotify } from "../_shared/spotify.ts";
 import { tick } from "../_shared/tick.ts";
@@ -82,6 +83,13 @@ const listening = (lookedAt: string | null) => !!lookedAt && Date.now() - Date.p
 async function nowPlaying() {
   const reply = await spotify("GET", "/me/player");
   return reply.status === 200 ? reply.body : null;
+}
+
+// What is on, under the ID sosu knows it by.
+async function onNow(drive: Drive) {
+  const now = await nowPlaying();
+  if (now?.item?.id) now.item.id = await knownId(drive.id, drive.mixId, now.item) ?? now.item.id;
+  return now;
 }
 
 const refused = () => new SosuError("spotify_refused", "Spotify would not do that.", 502);
@@ -180,7 +188,7 @@ async function shuffle(drive: Drive, on: unknown) {
 
 // The song may have changed while your finger was down, and the next one must not be jumped into.
 async function seek(drive: Drive, trackId: string, ms: number) {
-  const now = await nowPlaying();
+  const now = await onNow(drive);
   if (!now?.item) throw noDevice();
   if (now.item.id !== trackId) return;
   const reply = await spotify("PUT", `/me/player/seek?position_ms=${ms}`);
@@ -191,7 +199,7 @@ async function seek(drive: Drive, trackId: string, ms: number) {
 
 // sosu's own history, not Spotify's "previous", which knows nothing about the queue.
 async function previous(drive: Drive) {
-  const now = await nowPlaying();
+  const now = await onNow(drive);
   if (!now?.item) throw noDevice();
   const plays = ok(await db.from("session_plays").select("id, spotify_track_id, queue_item_id").eq("session_id", drive.id)
     .order("id", { ascending: false }).limit(50))!;
@@ -258,7 +266,7 @@ async function playNow(drive: Drive, body: any) {
   // cannot play twice, and skipping to it would land on the wrong song if Spotify no longer had it.
   if (held?.spotify_track_id === trackId) {
     // It may have started since the timer last looked. Then it is already what was asked for.
-    const now = await nowPlaying();
+    const now = await onNow(drive);
     if (now?.item?.id === trackId) {
       if (!now.is_playing) await play(now.device.id);
       return;

@@ -29,6 +29,7 @@ const { data, error } = await supabase.functions.invoke("on-aux", { body: { mix_
 | `import` | `{action:"playlists"}` (Tomi) | `{playlists:[{id,name,songs}]}` | |
 | `import` | `{mix_id, apple_link?, spotify_playlist_ids?, limit?}`; neither = resync her link | `{sources, added, run_added?, matched, remaining, unmatched:[{title,artist}]}` | `no_songs`, `bad_link`, `apple_unreachable`, `playlist_closed`, `import_running` |
 | `import` | `{mix_id, run_id, name, apple_playlist:{id, songs:[{title,artist,duration_ms}]}, limit?}` (her) | the same; `source` is `"apple"` | `not_allowed`, `bad_request`, `import_running` |
+| `import` | `{mix_id, run_id, resync:{source, mode:"picks"\|"all"}, limit?}`; her library also `apple_playlist:{id, songs, total?}` | `{sources, added, run_added, removed, matched, remaining, unmatched}` | `no_such_source`, `not_allowed`, `bad_request`, `no_songs`, `apple_unreachable`, `playlist_closed`, `import_running` |
 | `on-aux` | `{mix_id, shuffle?, take_over?, song_id?}` | `{session_id, device_name, already, started_song?, warning?}` | `no_device`, `empty_mix`, `import_running`, `taken`, `drive_ended`, `bad_request`, `not_allowed` |
 | `player` | `{mix_id, action:"pause"\|"resume"\|"next"}` (either of you, during a drive) | `{done, warning?}` | `no_drive`, `no_device` |
 | `player` | `{mix_id, action:"end"}` (either of you): pauses the music and ends the drive | `{done, paused}` | |
@@ -64,6 +65,25 @@ On `no_device`, open the Spotify app (`spotify:` link) on Tomi's phone and try a
   characters; `duration_ms` a positive whole number; `id` up to 100 letters, digits, `.`, `_` or `-`. One bad song refuses
   the whole call. Every batch and retry sends the same full body. A song already brought in by her link or an earlier pick
   (same title and artist) is not added again. History: `imports.kind = "library"`, `source = "library:<id>"`.
+- **Resync:** brings one imported playlist up to date. `source` is `imports.source` (his playlist's id,
+  `library:<id>`, or her link). Only someone who imported it may. Call again with the same `run_id` and body while
+  `remaining > 0`, or if the reply was lost: nothing is applied twice, and `added`, `removed` and `run_added` are
+  totals for the run.
+  - `picks`: only ticked songs are kept up to date. Refused (`bad_request`) if the playlist was ever imported whole.
+  - `all`: everything in the playlist comes in, and the source counts as whole from then on.
+  - Her library: `songs` is the **whole** playlist now (1 to 2000), and `total` the number of songs the phone saw
+    before dropping unreadable ones. Without `total`, a song the phone could not read looks dropped.
+  - Picked library imports must send `apple_playlist.picked: true` (and `total`, for the list below), or they are
+    written down as whole.
+  - A dropped song leaves the Mix and the Spotify copy unless another source holds it or a person added it.
+    A song a person removed never comes back by resync. One a resync removed does when the source has it again.
+  - **Adds but removes nothing** when: the source held more than could be read (short Spotify page or total, a hidden
+    entry, her page claiming more songs than it shows, `total` above the songs sent), or any other source's songs are
+    not all known (imported before song lists were kept, or only partly read). Resync that one with `all` to fix it.
+  - Never removed: songs with no `import_id` (imports sent without a `run_id` are not written down).
+- **What is imported:** `rpc("imported_sources", {p_mix})` gives one row per source, oldest first:
+  `{source, kind, name, person_id, picked, songs, total}`. `songs` of `total` is how many the source holds in sosu's
+  records out of how many the playlist had; `total` is `null` when not known.
 - **Removing songs** (`remove-song`): either of you. `song_ids` is all or nothing: one id that is not in that Mix and
   nothing is removed. Songs already removed are passed over. `removed` is true even if Spotify is down: the next sync
   takes them out of the copy, 100 at a time.
@@ -83,6 +103,7 @@ On `no_device`, open the Spotify app (`spotify:` link) on Tomi's phone and try a
 | `set_mix_description({p_mix, p_text})` | 500 characters at most |
 | `set_mix_photo({p_mix, p_path})` | After uploading; `null` removes |
 | `set_my_photo({p_path})` | Your own profile photo; `null` removes |
+| `imported_sources({p_mix})` | The imported playlists (see Resync) |
 
 ### Reading
 

@@ -1,10 +1,11 @@
 // run: her Apple Music link and/or Tomi's Spotify playlists into a Mix, or songs she picked on her iPhone.
 // Safe to repeat.
+// resync: brings one of those up to date, taking out what it dropped.
 // playlists: Tomi's Spotify playlists, to choose from.
 import { playlistPath, playlistSongs } from "../_shared/apple.ts";
 import { db, ok, type Person, requireMember, requirePerson, serve, SosuError } from "../_shared/http.ts";
 import { bestMatch, cleanTitle } from "../_shared/matching.ts";
-import { playlistTracks, syncPlaylist } from "../_shared/playlist.ts";
+import { readPlaylist, syncPlaylist } from "../_shared/playlist.ts";
 import { forPerson, spotify, spotifyOk } from "../_shared/spotify.ts";
 import { CODE, MATCH, SERVICE, UUID } from "../_shared/words.ts";
 
@@ -20,7 +21,7 @@ serve(async (request, body) => {
       throw new SosuError(CODE.importRunning, "An import is already running. Wait a moment.", 409);
     }
     try {
-      return await run(person, mixId, body);
+      return body.resync === undefined ? await run(person, mixId, body) : await resync(person, mixId, body);
     } finally {
       ok(await db.from("mixes").update({ import_started_at: null }).eq("id", mixId));
     }
@@ -46,9 +47,9 @@ async function myPlaylists(person: Person) {
 type Result = { source: string; ok: boolean; songs?: number; error?: { code: string; message: string } };
 
 async function spotifySongs(id: string) {
-  const tracks = await playlistTracks(id);
+  const { tracks, complete } = await readPlaylist(id);
   if (!tracks.length) throw new SosuError("no_songs", "Found 0 songs in that Spotify playlist.", 422);
-  return tracks.map((t) => ({
+  const songs = tracks.map((t) => ({
     title: t.name,
     artist: t.artists[0].name,
     duration_ms: t.duration_ms,
@@ -56,6 +57,7 @@ async function spotifySongs(id: string) {
     spotify_track_id: t.id,
     image_url: t.album?.images?.[0]?.url ?? null,
   }));
+  return { songs, complete };
 }
 
 const MAX_PICKED = 2000;
@@ -64,7 +66,7 @@ const MAX_PICKED = 2000;
 async function listSongs(person: Person, id: unknown) {
   onlyTomi(person);
   if (typeof id !== "string" || !/^\w+$/.test(id)) throw new SosuError("bad_request", "Which playlist?");
-  return (await spotifySongs(id)).map((s) => ({
+  return (await spotifySongs(id)).songs.map((s) => ({
     id: s.spotify_track_id, title: s.title, artist: s.artist, isrc: s.isrc, seconds: Math.round(s.duration_ms / 1000), image: s.image_url,
   }));
 }
@@ -87,13 +89,17 @@ function pickedPlaylist(person: Person, body: any) {
   if (body.apple_link !== undefined || body.spotify_playlist_ids !== undefined) {
     throw new SosuError("bad_request", "Send picked songs on their own.");
   }
-  const { id, songs } = body.apple_playlist ?? {};
+  const { id, songs, total } = body.apple_playlist ?? {};
   if (typeof id !== "string" || !/^[\w.-]{1,100}$/.test(id)) throw new SosuError("bad_request", "Which playlist?");
   if (!Array.isArray(songs) || !songs.length || songs.length > MAX_PICKED) {
     throw new SosuError("bad_request", `Pick 1 to ${MAX_PICKED} songs.`);
   }
+  if (total !== undefined && (!Number.isInteger(total) || total < 0 || total > 1_000_000)) {
+    throw new SosuError("bad_request", "Which playlist?");
+  }
   return {
     id,
+    total: total as number | undefined,
     songs: songs.map((song: any) => {
       const { title, artist, duration_ms: ms } = song ?? {};
       if (!words(title) || !words(artist) || !Number.isInteger(ms) || ms < 1 || ms > 2_147_483_647) {
@@ -125,6 +131,7 @@ async function run(person: Person, mixId: string, body: any) {
     if (!link && !ids.length) throw new SosuError("bad_request", "Paste her playlist link, or pick a playlist.");
   }
 
+  const partial = new Set<string>(); // sources holding more than could be read
   // Each source stands alone: one that fails is reported, and the others still come in.
   const sources: Result[] = [];
   let firstFailure: SosuError | undefined;
@@ -143,24 +150,31 @@ async function run(person: Person, mixId: string, body: any) {
   }
 
   const hers = picked ? await read("apple", async () => picked.songs)
-    : link ? await read("apple", () => playlistSongs(link)) : [];
+    : link ? await read("apple", async () => {
+      const page = await playlistSongs(link);
+      if (!page.complete) partial.add(link!);
+      return page.songs;
+    }) : [];
   const his = [];
   for (const id of ids as string[]) {
-    const songs = await read(id, () => spotifySongs(id));
+    const songs = await read(id, async () => {
+      const list = await spotifySongs(id);
+      if (!list.complete) partial.add(id);
+      return list.songs;
+    });
     const wanted = only ? songs.filter((song) => only.has(song.spotify_track_id)) : songs;
     if (only && songs.length && !wanted.length) throw new SosuError("bad_request", "Those songs are not in that playlist.");
-    his.push({ id, songs: wanted });
+    his.push({ id, songs: wanted, total: songs.length });
   }
   if (firstFailure && sources.every((s) => !s.ok)) throw firstFailure;
 
-  const people = ok(await db.from("people").select("user_id, service"))!;
-  const ownerOf = (service: string) => people.find((p) => p.service === service)?.user_id;
+  const ownerOf = await owners();
   // one line in the history for each source that could be read
-  async function note(kind: "link" | "spotify" | "library", source: string, picked: boolean, songs: any[]): Promise<string | null> {
+  async function note(kind: "link" | "spotify" | "library", source: string, picked: boolean, songs: any[], total: number | null): Promise<string | null> {
     if (!runId) return null;
     const name = (typeof body.name === "string" && body.name.trim()) || (kind === "spotify" ? "Spotify playlist" : "Apple Music playlist");
     return ok(await db.from("imports").upsert(
-      { mix_id: mixId, run_id: runId, person_id: person.id, kind, source, name: name.slice(0, 100), picked,
+      { mix_id: mixId, run_id: runId, person_id: person.id, kind, source, name: name.slice(0, 100), picked, total, read_all: !partial.has(source),
         songs: songs.map((s) => ({ id: s.spotify_track_id, title: s.title, artist: s.artist })) },
       { onConflict: "mix_id,run_id,source" },
     ).select("id").single())!.id;
@@ -168,18 +182,38 @@ async function run(person: Person, mixId: string, body: any) {
   let added = 0;
   if (hers.length) {
     const p_revive = body.apple_playlist?.picked === true;
-    const p_import = picked ? await note("library", `library:${picked.id}`, p_revive, hers) : await note("link", link!, false, hers);
+    const p_import = picked
+      ? await note("library", `library:${picked.id}`, p_revive, hers, picked.total ?? (p_revive ? null : hers.length))
+      : await note("link", link!, false, hers, hers.length);
     added += ok(await db.rpc("import_songs", { p_mix: mixId, p_owner: ownerOf(SERVICE.apple), p_source: "apple_playlist", p_songs: hers, p_import, p_revive }))!;
     if (link) ok(await db.from("mixes").update({ apple_link: link }).eq("id", mixId));
   }
-  for (const { id, songs } of his) {
+  for (const { id, songs, total } of his) {
     if (!songs.length) continue; // it could not be read
-    const p_import = await note("spotify", id, !!only, songs);
+    const p_import = await note("spotify", id, !!only, songs, total);
     added += ok(await db.rpc("import_songs", { p_mix: mixId, p_owner: ownerOf(SERVICE.spotify), p_source: "spotify_playlist", p_songs: songs, p_import, p_revive: !!only }))!;
   }
 
-  // Matching is the slow part, so each call does a batch and says how many are left.
-  const limit = Math.min(Math.max(Number(body.limit) || 50, 1), 200);
+  const rest = await matchSome(mixId, body.limit);
+
+  // Asked of the database, so a reply the phone never got does not turn into "0 new" on the next try.
+  const broughtIn = async () => {
+    const reply = await db.from("mix_songs").select("id, imports!inner(run_id)", { count: "exact", head: true })
+      .eq("mix_id", mixId).eq("imports.run_id", runId as string).neq("match_status", MATCH.duplicate);
+    ok(reply);
+    return reply.count!;
+  };
+  return { ...(runId ? { run_added: await broughtIn() } : {}), sources, added, ...rest };
+}
+
+async function owners() {
+  const people = ok(await db.from("people").select("user_id, service"))!;
+  return (service: string) => people.find((p) => p.service === service)?.user_id;
+}
+
+// Matching is the slow part, so each call does a batch and says how many are left. Then the Spotify copy follows.
+async function matchSome(mixId: string, asked: unknown) {
+  const limit = Math.min(Math.max(Number(asked) || 50, 1), 200);
   const waiting = ok(await db.from("mix_songs").select("id, title, artist, duration_ms").eq("mix_id", mixId)
     .eq("match_status", MATCH.pending).is("removed_at", null).order("position").limit(limit))!;
   for (const song of waiting) {
@@ -202,19 +236,61 @@ async function run(person: Person, mixId: string, body: any) {
     ok(reply);
     return reply.count!;
   };
-  // Asked of the database, so a reply the phone never got does not turn into "0 new" on the next try.
-  const broughtIn = async () => {
-    const reply = await db.from("mix_songs").select("id, imports!inner(run_id)", { count: "exact", head: true })
-      .eq("mix_id", mixId).eq("imports.run_id", runId as string).neq("match_status", MATCH.duplicate);
-    ok(reply);
-    return reply.count!;
-  };
   return {
-    ...(runId ? { run_added: await broughtIn() } : {}),
-    sources,
-    added,
     matched: await count(MATCH.matched),
     remaining: await count(MATCH.pending),
     unmatched: ok(await db.from("mix_songs").select("title, artist").eq("mix_id", mixId).eq("match_status", MATCH.unmatched).is("removed_at", null).order("title"))!,
   };
+}
+
+// The whole source as it is now. Anything unreadable is an error, so nothing is changed on a guess.
+async function current(person: Person, kind: string, source: string, body: any) {
+  if (kind === "spotify") {
+    onlyTomi(person);
+    return await spotifySongs(source);
+  }
+  if (kind === "link") return await playlistSongs(source);
+  const { songs, total } = pickedPlaylist(person, body);
+  return { songs, complete: !(songs.length < (total ?? 0)) };
+}
+
+async function resync(person: Person, mixId: string, body: any) {
+  const { source, mode } = body.resync ?? {};
+  const runId: unknown = body.run_id;
+  if (typeof source !== "string" || !source || (mode !== "picks" && mode !== "all")) throw new SosuError("bad_request", "Resync what?");
+  if (typeof runId !== "string" || !UUID.test(runId)) throw new SosuError("bad_request", "Which import?");
+  if (body.apple_link !== undefined || body.spotify_playlist_ids !== undefined || body.only !== undefined) {
+    throw new SosuError("bad_request", "Resync one playlist on its own.");
+  }
+  const history = ok(await db.from("imports").select("id, run_id, person_id, kind, picked, resync_mode")
+    .eq("mix_id", mixId).eq("source", source).order("created_at", { ascending: false }))!;
+  if (!history.length) throw new SosuError("no_such_source", "That playlist has not been imported.", 404);
+  if (!history.some((line) => line.person_id === person.id)) {
+    throw new SosuError("not_allowed", "Only the person who imported that playlist can resync it.", 403);
+  }
+  const { kind } = history[0];
+  // another playlist's songs here would look like everything was dropped
+  const sent = body.apple_playlist === undefined ? undefined : `library:${body.apple_playlist?.id}`;
+  if (sent !== (kind === "library" ? source : undefined)) throw new SosuError("bad_request", "Which playlist?");
+
+  // a repeat of a call whose reply was lost, or the next batch: the songs are already in
+  const done = history.find((line) => line.run_id === runId);
+  if (done && done.resync_mode !== mode) throw new SosuError("bad_request", "Which import?");
+  let line: string | undefined = done?.id;
+  if (!line) {
+    if (mode === "picks" && history.some((l) => !l.picked)) {
+      throw new SosuError("bad_request", "All of that playlist was imported, so resync all of it.");
+    }
+    const { songs, complete } = await current(person, kind, source, body);
+    const ownerOf = await owners();
+    line = ok(await db.rpc("resync_songs", {
+      p_mix: mixId, p_person: person.id, p_owner: ownerOf(kind === "spotify" ? SERVICE.spotify : SERVICE.apple),
+      p_source: source, p_mode: mode, p_run: runId, p_songs: songs, p_read_all: complete,
+    })) as string;
+  }
+
+  const rest = await matchSome(mixId, body.limit);
+  // counted after matching, which can find that a removed song is still there under a new name
+  const { added, removed, songs } = ok(await db.rpc("resync_counts", { p_import: line })) as { added: number; removed: number; songs: number };
+  return { sources: [{ source: kind === "spotify" ? source : "apple", ok: true, songs }], added, run_added: added, removed, ...rest };
 }

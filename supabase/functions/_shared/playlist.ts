@@ -4,18 +4,24 @@ import { spotify, spotifyOk } from "./spotify.ts";
 import { MATCH, SYNC } from "./words.ts";
 
 // Every entry of a playlist, following the pages. Spotify calls the entry "item" (it used to be "track").
-export async function playlistTracks(id: string): Promise<any[]> {
+// complete = false: it holds something that could not be read.
+export async function readPlaylist(id: string): Promise<{ tracks: any[]; complete: boolean }> {
   const tracks: any[] = [];
+  let complete = true;
   for (let offset = 0; ; ) {
     const reply = await spotify("GET", `/playlists/${encodeURIComponent(id)}/items?limit=100&offset=${offset}`);
     if (reply.status !== 200) {
       throw new SosuError("playlist_closed", "Spotify would not open that playlist. It has to be one of Tomi's own.", 502);
     }
-    tracks.push(...reply.body.items.map((entry: any) => entry.item).filter((t: any) => t?.type === "track" && t.id));
-    offset += reply.body.items.length; // Spotify may give fewer than asked for
-    if (!reply.body.next || !reply.body.items.length) return tracks;
+    const { items, next, total } = reply.body;
+    if (items.some((entry: any) => !entry.item)) complete = false;
+    tracks.push(...items.map((entry: any) => entry.item).filter((t: any) => t?.type === "track" && t.id));
+    offset += items.length; // Spotify may give fewer than asked for
+    if (!next || !items.length) return { tracks, complete: complete && !next && !(offset < total) };
   }
 }
+
+export const playlistTracks = async (id: string) => (await readPlaylist(id)).tracks;
 
 export async function ensurePlaylist(mixId: string): Promise<string> {
   const mix = ok(await db.from("mixes").select("name, spotify_playlist_id").eq("id", mixId).single())!;

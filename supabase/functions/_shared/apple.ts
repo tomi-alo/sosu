@@ -37,5 +37,7 @@ export async function playlistSongs(link: string) {
   if (!songs.length) {
     throw new SosuError("no_songs", "Found 0 songs on her playlist page. Is it public? Apple may have changed the page.", 422);
   }
-  return songs;
+  // the page says how many songs the playlist has, and may show fewer
+  const claimed = Number(html.match(/<meta[^>]*"music:song_count"[^>]*content="(\d+)"/)?.[1] ?? 0);
+  return { songs, complete: songs.length === items.length && !(songs.length < claimed) };
 }

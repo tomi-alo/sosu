@@ -7,6 +7,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { Appear, Loading, Pop, Springy, Still, Swap } from './Motion';
+import { DefaultCover } from './DefaultCover';
 import { SongRow } from './SongRow';
 import { ask, askEither, askName, CardHost, cardOpen, dismissCard, notice, pick, UnlessCard } from './Cards';
 import { ShuffleButton } from './ShuffleButton';
@@ -100,7 +101,11 @@ export default function App({ server, player = null, library = null, onSignOut }
   const onlyName = only === null ? '' : only ? orangeName : blueName;
   const [selection, setSelection] = useState<ReadonlySet<string> | null>(null); // null = not picking
   const selecting = selection !== null;
+  const lastChosen = useRef(0); // the Remove button keeps its number while it fades
+  // what the top bar said when Cancel was tapped, so it can still say it on the way out
+  const [closing, setClosing] = useState<{ count: number; all: boolean } | null>(null);
   const chosen = selection ? songs.filter((song) => selection.has(song.id)).map((song) => song.id) : [];
+  if (chosen.length) lastChosen.current = chosen.length;
   useEffect(() => {
     if (!mix.songs) return;
     setSelection((now) => {
@@ -270,6 +275,26 @@ export default function App({ server, player = null, library = null, onSignOut }
     };
   }, [mix.mixId, photoPath]);
 
+  // the other Mixes' photos, for Your Mixes. Saved as files: a link from the server stops working after ten minutes
+  const [mixArt, setMixArt] = useState<Record<string, string>>({});
+  const photos = mix.mixes.filter((m) => m.photoPath).map((m) => `${m.id} ${m.photoPath}`).join('\n');
+  useEffect(() => {
+    for (const line of photos ? photos.split('\n') : []) {
+      const [mixId, path] = line.split(' ');
+      if (mixArt[path]) continue;
+      const show = (uri: string) => setMixArt((now) => ({ ...now, [path]: uri }));
+      (async () => {
+        const kept = JSON.parse((await AsyncStorage.getItem(`photo:${mixId}`)) ?? 'null');
+        if (kept?.path === path) return show(new File(Paths.document, kept.name).uri);
+        const link = await mix.photoLink(path);
+        show(link);
+        const name = `shared-${path.split('/').pop()}`;
+        await File.downloadFileAsync(link, new File(Paths.document, name), { idempotent: true });
+        show(new File(Paths.document, name).uri);
+      })().catch(() => {}); // no signal: the two circles, until the list of Mixes changes or the app reopens
+    }
+  }, [photos]);
+
   async function pickCover() {
     const mixId = mix.mixId;
     if (!mixId) return;
@@ -403,7 +428,8 @@ export default function App({ server, player = null, library = null, onSignOut }
       // the Mix on screen is counted from its own rows, which change before the next read of the list
       ...others.map((m) => {
         const count = m.id === mix.mixId && mix.songs ? mix.songs.length : m.songs;
-        return { label: m.name, detail: count === undefined ? undefined : `${count} ${count === 1 ? 'song' : 'songs'}`, checked: m.id === mix.mixId };
+        const image = m.id === mix.mixId ? coverUri : m.photoPath ? mixArt[m.photoPath] : m.name === 'Car Mix' ? cover : null;
+        return { label: m.name, detail: count === undefined ? undefined : `${count} ${count === 1 ? 'song' : 'songs'}`, checked: m.id === mix.mixId, mix: true, image: image ?? undefined };
       }),
       { label: '+ New Mix', primary: true },
       ...(deletable ? [{ label: 'Delete this Mix', destructive: true }] : []),
@@ -517,9 +543,11 @@ export default function App({ server, player = null, library = null, onSignOut }
     }
     setSelection(next);
   }
+  // by the tap, not by what the list has caught up to: All must never reach the other person's songs
+  const theirs = only === null ? songs : songs.filter((song) => orange(song.ownerId) === only);
+  const allTicked = theirs.length > 0 && theirs.filter((song) => selection?.has(song.id)).length >= Math.min(theirs.length, MOST_REMOVED);
   function selectAll() {
-    // by the tap, not by what the list has caught up to: All must never reach the other person's songs
-    const theirs = only === null ? songs : songs.filter((song) => orange(song.ownerId) === only);
+    if (allTicked) return setSelection(new Set());
     if (theirs.length > MOST_REMOVED) tooMany();
     setSelection(new Set(theirs.slice(0, MOST_REMOVED).map((song) => song.id)));
   }
@@ -623,19 +651,22 @@ export default function App({ server, player = null, library = null, onSignOut }
     <GestureHandlerRootView style={styles.screen}>
     <View testID="screen" style={styles.screen}>
       <ScrollView contentContainerStyle={[styles.content, selecting && styles.contentPicking]} keyboardShouldPersistTaps="handled">
-        {selecting ? (
-        <View>
+        {selecting || closing ? (
+        <Pop show={selecting} onGone={() => setClosing(null)}>
           <View style={styles.header}>
-            <Springy style={styles.pickSide} onPress={() => setSelection(null)} accessibilityRole="button">
+            <Springy style={styles.pickSide} onPress={() => {
+              setClosing({ count: chosen.length, all: allTicked });
+              setSelection(null);
+            }} accessibilityRole="button">
               <Text style={styles.pickCancel}>Cancel</Text>
             </Springy>
             <Text style={styles.pickMix} numberOfLines={1}>{onlyName ? `${mixName} · ${onlyName}'s` : mixName}</Text>
             <Springy style={[styles.pickSide, styles.pickEnd]} onPress={selectAll} accessibilityRole="button">
-              <Text style={styles.pickAll}>All</Text>
+              <Text style={styles.pickAll}>{(closing && !selecting ? closing.all : allTicked) ? 'None' : 'All'}</Text>
             </Springy>
           </View>
-          <Text style={styles.pickCount}>{chosen.length} selected</Text>
-        </View>
+          <Text style={styles.pickCount}>{closing && !selecting ? closing.count : chosen.length} selected</Text>
+        </Pop>
         ) : (
         <View style={styles.header}>
           <Text style={[styles.title, styles.headerSide]}>sosu</Text>
@@ -659,14 +690,17 @@ export default function App({ server, player = null, library = null, onSignOut }
           <NoMixes people={people} colors={colors} />
         ) : (
         <>
-        {!selecting && (
+        {!selecting && !closing && (
         <>
         <View style={styles.coverShadow}>
           <Still testID="cover" style={styles.cover} onPress={pickCover}>
             {coverUri ? (
               <Image testID="cover-photo" source={{ uri: coverUri }} style={styles.coverImage} />
             ) : (
-              <Text style={styles.soft}>add any photo</Text>
+              <>
+                <DefaultCover size={128} colors={colors} />
+                <Text style={styles.soft}>add any photo</Text>
+              </>
             )}
           </Still>
         </View>
@@ -841,14 +875,14 @@ export default function App({ server, player = null, library = null, onSignOut }
       </Springy>
       )}
       {mix.noMixes && <MakeMix people={people} colors={colors} onPress={() => void nameMix()} />}
-      {chosen.length > 0 && (
-        <View testID="remove-place" pointerEvents="box-none" style={[styles.removePlace, { bottom: here ? 188 : 104 }]}>
-          <Springy style={styles.removeChosen} onPress={() => void askRemoveChosen()} accessibilityRole="button" accessibilityLabel={`Remove ${chosen.length}`}>
+      <View testID="remove-place" pointerEvents="box-none" style={[styles.removePlace, { bottom: here ? 188 : 104 }]}>
+        <Pop show={chosen.length > 0}>
+          <Springy style={styles.removeChosen} disabled={!chosen.length} onPress={() => void askRemoveChosen()} accessibilityRole="button" accessibilityState={{ disabled: !chosen.length }} accessibilityLabel={`Remove ${lastChosen.current}`}>
             <Ionicons name="trash-outline" size={20} color={isLight ? RED : RED_ON_DARK} />
-            <Text style={[styles.removeText, { color: isLight ? RED : RED_ON_DARK }]}>Remove {chosen.length}</Text>
+            <Text style={[styles.removeText, { color: isLight ? RED : RED_ON_DARK }]}>Remove {lastChosen.current}</Text>
           </Springy>
-        </View>
-      )}
+        </Pop>
+      </View>
       {!mix.noMixes && join.live && !offering && <LiveBar key={mix.drive!.sessionId} name={herName} tint={hostColour} colors={colors} onJoin={join.join} />}
       {/* offered once per session, and not over something you are in the middle of */}
       {offering && (

@@ -18,15 +18,23 @@ export function Still({ style, ...props }: Omit<PressableProps, 'style'> & { sty
 }
 
 // for things that appear and go away: it stays on screen long enough to animate out
-export function Pop({ show, style, children }: { show: boolean; style?: StyleProp<ViewStyle>; children: ReactNode }) {
+export function Pop({ show, style, onGone, children }: { show: boolean; style?: StyleProp<ViewStyle>; onGone?: () => void; children: ReactNode }) {
+  const still = useReduceMotion();
   const [mounted, setMounted] = useState(show);
   const amount = useRef(new Animated.Value(0)).current;
   if (show && !mounted) setMounted(true);
 
   useEffect(() => {
-    if (show) Animated.spring(amount, { toValue: 1, useNativeDriver: true, speed: 16, bounciness: 9 }).start();
-    else Animated.timing(amount, { toValue: 0, duration: 160, useNativeDriver: true }).start(({ finished }) => finished && setMounted(false));
-  }, [show, amount]);
+    const gone = () => {
+      setMounted(false);
+      onGone?.();
+    };
+    if (still) {
+      amount.setValue(show ? 1 : 0);
+      if (!show && mounted) gone();
+    } else if (show) Animated.spring(amount, { toValue: 1, useNativeDriver: true, speed: 16, bounciness: 9 }).start();
+    else if (mounted) Animated.timing(amount, { toValue: 0, duration: 160, useNativeDriver: true }).start(({ finished }) => finished && gone());
+  }, [show, amount, still]);
 
   if (!mounted) return null;
   const scale = amount.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1] });

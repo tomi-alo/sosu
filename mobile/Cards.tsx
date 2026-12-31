@@ -7,6 +7,7 @@ import { AccessibilityInfo, Image, Keyboard, Platform, Pressable, ScrollView, St
 import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
+import { DefaultCover } from './DefaultCover';
 import { dark, RED, RED_ON_DARK, VEIL } from './colors';
 import { Springy } from './Motion';
 import type { ServerError } from './server';
@@ -15,7 +16,7 @@ import { CODE } from './words';
 import { CONTROL, RADIUS, FLOATING } from './sizes';
 
 export type AskRequest = { title: string; message?: string; yes: string; no?: string; destructive?: boolean };
-export type PickOption = { label: string; detail?: string; image?: string; checked?: boolean; destructive?: boolean; primary?: boolean };
+export type PickOption = { label: string; detail?: string; image?: string; mix?: boolean; checked?: boolean; destructive?: boolean; primary?: boolean };
 export type PickRequest = { title: string; message?: string; song?: { title: string; artist: string; image?: string }; options: PickOption[] };
 export type NameRequest = { title: string; initial?: string; yes: string; max?: number };
 export type NoticeOptions = { under?: string; bad?: boolean; sticky?: boolean };
@@ -260,8 +261,11 @@ const Title = ({ words, colors }: { words: string; colors: typeof dark }) => (
   </Text>
 );
 
-const Art = ({ uri, colors }: { uri?: string; colors: typeof dark }) => (
-  <View style={[styles.art, { backgroundColor: colors.line }]}>{uri && <Image source={{ uri }} style={styles.fill} />}</View>
+// mix: the picture stands for a Mix, which has the two circles until it has a photo
+const Art = ({ uri, mix, colors }: { uri?: string; mix?: boolean; colors: typeof dark }) => (
+  <View style={[styles.art, { backgroundColor: colors.line }]}>
+    {uri ? <Image testID={mix ? 'mix-art' : undefined} source={{ uri }} style={styles.fill} /> : mix && <DefaultCover size={48} colors={colors} />}
+  </View>
 );
 
 function Question({ card, request, colors }: { card: Card; request: AskRequest; colors: typeof dark }) {
@@ -305,7 +309,7 @@ function List({ card, request, colors }: { card: Card; request: PickRequest; col
               accessibilityRole="button"
               accessibilityLabel={option.detail ? `${option.label}, ${option.detail}` : option.label}
               accessibilityState={{ selected: !!option.checked }}>
-              <Art uri={option.image} colors={colors} />
+              <Art uri={option.image} mix={option.mix} colors={colors} />
               <View style={styles.flex}>
                 <Text style={[styles.words, { color: colors.text }]} numberOfLines={1}>{option.label}</Text>
                 {!!option.detail && <Text style={[styles.soft, { color: colors.soft }]} numberOfLines={1}>{option.detail}</Text>}

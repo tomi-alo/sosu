@@ -1,7 +1,7 @@
 // "Our playlists": pick from your own library or paste an Apple Music link, then watch them come in.
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
-import { Linking, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Image, Linking, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { AppleLibrary } from './modules/apple-player';
 import { ask, pick } from './Cards';
 import { Appear, Loading, Springy } from './Motion';
@@ -147,14 +147,22 @@ export function Playlists({ server, mixId, isTomi, blueName, library, run, color
               <Appear key={list.id} delay={Math.min(place, 8) * 40}>
                 <View style={[styles.row, !isTomi && list.songs === 0 && styles.off]}>
                   <Springy style={styles.open} onPress={() => onOpen(list)} accessibilityRole="button" accessibilityLabel={`Open ${list.name}`}>
-                    <View style={styles.cover}>
-                      <Ionicons name="musical-notes" size={20} color={colors.soft} />
-                    </View>
+                    {list.image ? (
+                      <Image testID={`playlist-cover-${list.id}`} source={{ uri: list.image }} style={styles.cover} />
+                    ) : (
+                      <View style={styles.cover}>
+                        <Ionicons name="musical-notes" size={20} color={colors.soft} />
+                      </View>
+                    )}
                     <View style={styles.name}>
                       <Text style={styles.listName} numberOfLines={1}>{list.name}</Text>
                       <Text style={styles.soft}>{from?.picked ? `${from.songs} of ${from.total ?? list.songs} picked` : `${list.songs} songs`}</Text>
                     </View>
+                    <View testID={`arrow-${list.id}`}>
+                      <Ionicons name="chevron-forward" size={20} color={colors.soft} />
+                    </View>
                   </Springy>
+                  <View style={styles.divider} />
                   <View style={styles.end}>
                     {from ? (
                       <Springy style={[styles.resync, run.running && styles.off]} disabled={run.running} onPress={() => void resync(list, from)} accessibilityRole="button" accessibilityLabel={`Resync ${list.name}`}>
@@ -228,6 +236,7 @@ const makeStyles = (colors: Colors) =>
     row: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 4 },
     open: { flex: 1, minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 12 },
     end: { width: 88, alignItems: 'center' }, // the tick and Resync share it, so the rows line up
+    divider: { width: 1, height: 32, marginLeft: 8, backgroundColor: colors.line },
     circle: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
     resync: { height: 36, paddingHorizontal: 16, borderRadius: 18, backgroundColor: colors.card, justifyContent: 'center' },
     resyncText: { color: colors.text, fontSize: 14, fontWeight: '600' },

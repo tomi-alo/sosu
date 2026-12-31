@@ -155,3 +155,71 @@ test('his Next onto a queued song plays it once and takes it off the queue', asy
   await ends(at);
   expect(titles().slice(0, 2)).not.toContain(queued.title); // it is in the Mix too, so it comes round in its turn
 });
+
+const statuses = (fake: ReturnType<typeof standInServer>) => fake.state.queue.filter((item) => item.status === 'waiting').length;
+
+test('Previous back onto a queued song has the song just left come next', async () => {
+  const { fake, at, titles } = await herOnAux();
+  await fake.queueAdd('mix', fake.state.songs[6].id);
+  await seconds(5);
+  await ends(at); // the queued one
+  await ends(at); // and on down the Mix
+  const left = titles()[0];
+  await tapsFromHim(fake, 'previous');
+  await seconds(5);
+  expect(titles().slice(0, 2)).toEqual([fake.state.songs[6].title, left]);
+});
+
+test('a queued song that starts while sosu is reporting still leaves the queue', async () => {
+  const { fake, at } = await herOnAux();
+  await fake.queueAdd('mix', fake.state.songs[6].id);
+  await seconds(5);
+  const real = fake.hostReport;
+  let armed = true;
+  fake.hostReport = async (...args) => {
+    if (armed) at.index++;
+    armed = false;
+    return real(...args);
+  };
+  await seconds(5);
+  expect(statuses(fake)).toBe(0);
+});
+
+test('two songs passing unseen does not replay what was queued', async () => {
+  const { fake, at, titles } = await herOnAux();
+  for (let i = 0; i < 3; i++) await ends(at);
+  await fake.queueAdd('mix', fake.state.songs[6].id);
+  await fake.queueAdd('mix', fake.state.songs[1].id); // heard already
+  await seconds(5);
+  at.index += 2;
+  await seconds(5);
+  expect(titles()[0]).toBe(fake.state.songs[1].title);
+  expect(statuses(fake)).toBe(0);
+  expect(titles().slice(1, 3)).not.toContain(fake.state.songs[6].title);
+});
+
+test('his Next onto a queued copy of the playing song takes it off the queue', async () => {
+  const { fake, titles } = await herOnAux();
+  const song = fake.state.songs[0];
+  await fake.queueAdd('mix', song.id);
+  await seconds(5);
+  fake.state.commands.push({ action: 'next', trackId: null, itemId: null });
+  await seconds(5);
+  expect(statuses(fake)).toBe(0);
+  expect(titles()[1]).not.toBe(song.title);
+});
+
+test('tapping a song already heard, then Previous, keeps the queue', async () => {
+  const { fake, at, titles } = await herOnAux();
+  for (let i = 0; i < 3; i++) await ends(at);
+  const left = titles()[0];
+  await fake.queueAdd('mix', fake.state.songs[6].id);
+  await fake.queueAdd('mix', fake.state.songs[7].id);
+  await seconds(5);
+  await press(screen.getByText(fake.state.songs[1].title));
+  await seconds(5);
+  await tapsFromHim(fake, 'previous');
+  await seconds(5);
+  expect(titles()[0]).toBe(left);
+  expect(statuses(fake)).toBe(2);
+});

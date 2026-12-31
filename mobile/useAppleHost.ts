@@ -11,6 +11,7 @@ import { SERVICE } from './words';
 export const HOST_LOOP_MS = 1000;
 const SONGS_AGAIN_MS = 30000; // songs added to the Mix during the drive
 const AHEAD = 50; // loaded into the player, so music carries on if this app is asleep
+const SKIPPED = 3; // the most songs taken to have passed between two looks
 const START_MS = 30000; // a lookup that never answers must not leave her in silence
 const TRIES = 6; // songs in a row Apple Music may lack before giving up
 const FAILURES = 3; // the first ones can be a weak signal
@@ -62,7 +63,7 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
     const again = new Set<string>(); // ones asking for the song that was playing when they were added
     let at = 0; // how far into the song the last look was
     let playing: string | null = null;
-    const heard: string[] = []; // the songs before this one, so going back to any of them is seen as going back
+    const heard: string[] = []; // the songs behind this one, so going back to any of them is seen as going back
     // read here, not taken from the screen: the screen stops asking when the app is put away
     let drive: Drive | null = latest.current.drive;
     let queue: QueueRow[] = latest.current.queue;
@@ -137,6 +138,9 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
         if (queued) played.add(queued.id);
         else if (order.some((s) => s.trackId === one.trackId)) anchor = one.trackId;
         if (missing.includes(one.trackId)) continue;
+        // a song someone chose is a step forward, even one heard before
+        if (playing && playing !== one.trackId) heard.push(playing);
+        playing = one.trackId;
         keep();
         await lineUp(upcoming(one.trackId).slice(0, FIRST_FEW)).catch(() => {}); // the next turn tries again
         return;
@@ -148,8 +152,12 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
       if (command.action === 'pause') await player!.pause();
       if (command.action === 'resume') await player!.play();
       if (command.action === 'next' || command.action === 'previous') {
+        const was = playing;
         await player![command.action]();
-        notice((await player!.state()).trackId); // before the list is lined up again for the new song
+        const now = (await player!.state()).trackId;
+        // Next onto a queued copy of the same song: the track does not change, so nothing else would see it
+        if (command.action === 'next' && now === was) reachedRepeat(now);
+        notice(now); // before the list is lined up again for the new song
       }
       if (command.action === 'seek') {
         // the same songs from a new place, so nothing in the queue counts as played or skipped
@@ -173,15 +181,21 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
       if (current === playing) return; // nothing new was reached; a queued repeat is for repeated() to see
       // Previous lands on a song that, with the Mix wrapped round, is also at the far end of what comes next.
       // Taken as moving forward, it would mark the whole queue played
-      const wentBack = !!current && heard.includes(current) && current !== ahead[0]?.trackId;
-      if (playing) heard.push(playing);
-      if (heard.length > AHEAD) heard.shift();
+      const back = current ? heard.lastIndexOf(current) : -1;
+      const reach = ahead.findIndex((song) => song.trackId === current);
+      // The song just before is going back. An older one is too, unless it is close ahead: then songs passed unseen
+      const wentBack = back >= 0 && reach !== 0 && (back === heard.length - 1 || reach < 0 || reach >= SKIPPED);
+      const left = playing;
       playing = current;
       if (wentBack) {
-        // the Mix carries on from here, so the song just left is next
-        if (order.some((song) => song.trackId === current)) anchor = current;
+        heard.length = back; // only what is behind it now
+        // with the song left as the next of the Mix. One that came from the queue left no mark on the Mix
+        const from = order.findIndex((song) => song.trackId === left);
+        if (from >= 0 && anchor === left) anchor = order[(from - 1 + order.length) % order.length].trackId;
         return;
       }
+      if (left) heard.push(left);
+      if (heard.length > AHEAD) heard.shift();
       const at = ahead.findIndex((song) => song.trackId === current);
       if (at < 0) return;
       for (const passed of ahead.slice(0, at + 1)) {
@@ -196,9 +210,13 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
     // from the end back to the start shows it.
     function repeated(current: string | null, progressMs: number) {
       const length = (order.find((s) => s.trackId === current) ?? queue.find((row) => row.trackId === current))?.seconds ?? 0;
-      const over = current === playing && ahead[0]?.trackId === current && at > length * 1000 - 10000 && progressMs < 10000;
+      const over = current === playing && at > length * 1000 - 10000 && progressMs < 10000;
       at = progressMs;
-      if (!over) return;
+      if (over) reachedRepeat(current);
+    }
+
+    function reachedRepeat(current: string | null) {
+      if (ahead[0]?.trackId !== current) return;
       const item = queue.find((row) => row.trackId === current && row.status === 'waiting' && !played.has(row.id));
       if (item) played.add(item.id);
       ahead = ahead.slice(1);
@@ -242,7 +260,9 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
         ranOut = null;
         return;
       }
-      const next = upcoming((await player!.state()).trackId);
+      const now = (await player!.state()).trackId;
+      if (now) notice(now); // a song can end while the report is on its way
+      const next = upcoming(now);
       if (next.map((s) => s.trackId).join() !== ahead.map((s) => s.trackId).join()) {
         try {
           await lineUp(next);

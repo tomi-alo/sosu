@@ -1,0 +1,5 @@
+#!/bin/sh
+# Stops a commit that touches the app while lint finds an error. Turn on once per computer:
+#   git config core.hooksPath .githooks
+git diff --cached --quiet -- mobile && exit 0
+cd mobile && npx --no-install eslint --quiet .

@@ -24,7 +24,7 @@ Why things are the way they are: docs/DECISIONS.md. Backend: docs/BACKEND.md.
 - Waiting for a list shows its shape (`Loading`), never "empty" or the end of the list.
 - Animate only transform and opacity, so it stays smooth.
 - Small and calm beats big. No blur: it looked cheap and choppy.
-- New motion respects Reduce Motion (`useReduceMotion`): fade or appear instead of moving.
+- New motion respects Reduce Motion (`useReduceMotion`): fade or appear instead of moving, only when that setting is on. Never tone an animation down for everyone because of it, and leave the older motion as it is.
 - Not done until Tomi has watched it on a real screen.
 
 ## Look

@@ -363,3 +363,13 @@ test("if his Spotify will not start when he takes over, he is told to tap a song
   assert.equal(tap.status, 200, tap.text);
   assert.equal(music.player!.item.id, song.spotify_track_id);
 });
+
+test("Next while his Spotify is paused plays the next song", async () => {
+  await onAux();
+  music.player!.is_playing = false;
+  const before = music.player!.item.id;
+  const reply = await invoke("player", world.tomi, { mix_id: world.carMix, action: "next" });
+  assert.equal(reply.status, 200, reply.text);
+  assert.notEqual(music.player!.item.id, before);
+  assert.equal(music.player!.is_playing, true);
+});

@@ -173,7 +173,11 @@ async function next(drive: Drive) {
   await tick(); // a song queued a second ago must be in Spotify's queue first
   await new Promise((done) => setTimeout(done, 300)); // Spotify may not take two requests in order
   const reply = await spotify("POST", "/me/player/next");
-  if (reply.status < 300) return;
+  if (reply.status < 300) {
+    // from paused it plays too: 403 is Spotify saying it already is, and a skip that worked is not undone by this
+    await spotify("PUT", "/me/player/play").catch(() => {});
+    return;
+  }
   // Certainly not skipped, so the next tap must not be taken for a double tap.
   ok(await db.from("sessions").update({ skipped_at: null }).eq("id", drive.id));
   throw reply.status === 404 ? noDevice() : refused();

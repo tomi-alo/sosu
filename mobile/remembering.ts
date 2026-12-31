@@ -10,6 +10,7 @@ export function remembering(player: ApplePlayer): ApplePlayer {
   const behind: string[] = [];
   let current: string | null = null;
   let coming: Wanted[] = [];
+  let pauses = 0;
   const keep = (songs: Wanted[]) => songs.forEach((song) => known.set(song.trackId, song));
   const reached = (id: string | null) => {
     if (!id || id === current) return;
@@ -21,8 +22,16 @@ export function remembering(player: ApplePlayer): ApplePlayer {
   return {
     authorize: () => player.authorize(),
     play: () => player.play(),
-    pause: () => player.pause(),
-    next: () => player.next(),
+    pause: () => {
+      pauses++;
+      return player.pause();
+    },
+    // picking another song means you want to hear it, so it plays even from paused
+    async next() {
+      const before = pauses;
+      await player.next();
+      if (pauses === before) await player.play(); // unless it was paused, or ended, while the skip was on its way
+    },
     async start(songs, positionMs) {
       keep(songs);
       const missing = await player.start(songs, positionMs);
@@ -45,7 +54,7 @@ export function remembering(player: ApplePlayer): ApplePlayer {
       const state = await player.state();
       reached(state.trackId);
       const back = known.get(behind[behind.length - 1]);
-      if (state.progressMs > RESTARTS_MS || !back) return player.previous();
+      if (state.progressMs > RESTARTS_MS || !back) return player.previous(); // the same song again, paused or not
       const left = current && known.get(current);
       behind.pop();
       current = back.trackId;

@@ -5,6 +5,7 @@ import { Dimensions } from 'react-native';
 import { State } from 'react-native-gesture-handler';
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 import type { ApplePlayer, Wanted } from '../modules/apple-player';
+import { remembering } from '../remembering';
 import { standInServer } from '../standIn';
 import { openApp, openPlayer, press, startApp, wait } from '../test-utils/helpers';
 
@@ -222,4 +223,57 @@ test('tapping a song already heard, then Previous, keeps the queue', async () =>
   await seconds(5);
   expect(titles()[0]).toBe(left);
   expect(statuses(fake)).toBe(2);
+});
+
+const pausedThen = async (action: 'next' | 'previous', ms: number) => {
+  const her = await herOnAux();
+  await press(screen.getByText('Essence'));
+  await seconds(3);
+  her.fake.state.commands.push({ action: 'pause', trackId: null, itemId: null });
+  await seconds(3);
+  expect(her.at.playing).toBe(false);
+  her.at.ms = ms;
+  her.fake.state.commands.push({ action, trackId: null, itemId: null });
+  await seconds(3);
+  return her;
+};
+
+test('paused, Next plays the next song', async () => {
+  const { at, titles } = await pausedThen('next', 0);
+  expect(titles()[0]).not.toBe('Essence');
+  expect(at.playing).toBe(true);
+});
+
+test('paused at the start of a song, Previous goes back and plays', async () => {
+  const { at, titles } = await pausedThen('previous', 0);
+  expect(titles()[0]).not.toBe('Essence');
+  expect(at.playing).toBe(true);
+});
+
+test('paused well into a song, Previous restarts it and stays paused', async () => {
+  const { at, player } = await pausedThen('previous', 20000);
+  expect(player.previous).toHaveBeenCalled();
+  expect(at.playing).toBe(false);
+});
+
+test('a pause while Next is still on its way is not undone', async () => {
+  const { player, at } = pretendPlayer();
+  let arrive = () => {};
+  player.next = jest.fn(() => new Promise<void>((done) => (arrive = done)));
+  const wrapped = remembering(player);
+  at.playing = true;
+  const skip = wrapped.next();
+  await wrapped.pause();
+  arrive();
+  await skip;
+  expect(at.playing).toBe(false);
+});
+
+test('paused with nothing behind it, Previous stays paused', async () => {
+  const { player, at } = pretendPlayer();
+  const wrapped = remembering(player);
+  await wrapped.start([{ trackId: 'a', title: 'A', artist: 'B' } as Wanted], 0);
+  await wrapped.pause();
+  await wrapped.previous();
+  expect(at.playing).toBe(false);
 });

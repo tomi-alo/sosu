@@ -34,6 +34,7 @@ import { Player, type Song } from './Player';
 import { SERVICE, SERVICE_NAME } from './words';
 import { CONTROL, RADIUS, FLOATING } from './sizes';
 import { NoArt } from './NoArt';
+import { mixStats } from './mixStats';
 
 const COVER_LOOKUPS = 30; // Apple's free search allows only so many a minute
 const MOST_REMOVED = 500; // what one call to the server takes
@@ -778,6 +779,7 @@ export default function App({ server, player = null, library = null, onSignOut }
           </Springy>
           </View>
         </View>
+        {shown.length > 0 && <Text testID="mix-stats" style={styles.stats}>{mixStats(shown)}</Text>}
         </>
 
         {mix.offline && <Text style={styles.soft}>Reconnecting…</Text>}
@@ -1040,7 +1042,8 @@ const makeStyles = (colors: typeof dark) =>
     add: { height: 44, borderRadius: 22, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.card },
     addText: { color: colors.text, fontSize: 15, fontWeight: '600' },
     description: { color: colors.soft, fontSize: 15, marginTop: 8, padding: 0, minHeight: 24 },
-    playRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 16, marginTop: 8, marginBottom: 16 },
+    playRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 16, marginTop: 8, marginBottom: 8 },
+    stats: { color: colors.soft, fontSize: 13, fontWeight: '600', marginBottom: 8 },
     nudge: { marginLeft: 3 },
     playSide: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     playButton: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.aux, alignItems: 'center', justifyContent: 'center' },

@@ -400,3 +400,25 @@ test("the biggest picked playlist resyncs in time", async () => {
   const reply = await good(resyncLibrary([...titles.slice(1), "New"], "picks", {}));
   assert.deepEqual([reply.added, reply.removed], [0, 1]);
 });
+
+const asked = (more: object = {}) => call(world.tomi, { resync: { source: "road1", mode: "all", ask: true, ...more } });
+
+test("asked first: a resync that would remove songs changes nothing until it is told to", async () => {
+  await bring();
+  music.mine.road1.tracks = [essence, halo];
+  const question = await good(asked());
+  assert.equal(question.confirm, 1);
+  assert.deepEqual(await there(), ["Essence", "Peru"]); // nothing removed, and nothing added either
+  assert.deepEqual(copy(), uris(essence, peru));
+  const reply = await good(asked({ ok: true }));
+  assert.deepEqual([reply.added, reply.removed], [1, 1]);
+  assert.deepEqual(await there(), ["Essence", "Halo"]);
+});
+
+test("a resync with nothing to remove does not ask", async () => {
+  await bring();
+  music.mine.road1.tracks = [essence, peru, halo];
+  const reply = await good(asked());
+  assert.equal(reply.confirm, undefined);
+  assert.equal(reply.added, 1);
+});

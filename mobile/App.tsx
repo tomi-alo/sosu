@@ -47,7 +47,7 @@ type Wish = { song?: MixSong; queue?: MixSong; play?: boolean }; // what you wer
 export default function App({ server, player: native = null, library = null, onSignOut }: Props) {
   const player = useMemo(() => native && remembering(native), [native]);
   const mix = useMix(server, player);
-  useAppleHost(server, player, { home: mix.home, drive: mix.drive, queue: mix.queue, held: mix.onHold });
+  useAppleHost(server, player, { home: mix.home, drive: mix.drive, queue: mix.queue, held: mix.onHold, keep: mix.keepPlaying });
   const join = useJoin(mix.drive, mix.home?.me.id);
   const here = join.joined ? mix.drive : null; // the session as you see it: nothing until you are in
   const audible = !!here && mix.isPlaying;
@@ -422,6 +422,11 @@ export default function App({ server, player: native = null, library = null, onS
   function endSession() {
     endedIt.current = true;
     mix.end().then((done) => done || (endedIt.current = false)); // still on: a later end is news again
+  }
+
+  async function endTheirs() {
+    setAsking(false);
+    if (await ask({ title: `End ${herName}'s session?`, message: `The music stops on ${herName}'s phone.`, yes: 'End session' })) endSession();
   }
 
   function answer() {
@@ -976,6 +981,11 @@ export default function App({ server, player: native = null, library = null, onS
             <Springy style={styles.askNo} onPress={() => setAsking(false)}>
               <Text style={styles.songTitle}>{question === 'end' ? 'Keep going' : question === 'join' ? 'Cancel' : 'Not now'}</Text>
             </Springy>
+            {question === 'take' && (
+              <Springy style={styles.askNo} onPress={() => void endTheirs()}>
+                <Text style={styles.soft}>End {herName}&apos;s session</Text>
+              </Springy>
+            )}
           </View>
       </Pop>
       {/* the fade between light and dark; touches pass straight through it */}

@@ -338,3 +338,15 @@ test("a control sent with the Mix the session has left still works", async () =>
   assert.equal(reply.status, 200, reply.text);
   assert.equal(music.player!.is_playing, false);
 });
+
+test("only sosu's own songs keep a session alive: his other listening does not", async () => {
+  await onAux();
+  const other = track("Podcast", "Someone");
+  music.player!.item = { id: other.id, uri: other.uri, type: "track" };
+  await lastActivity(59);
+  await tick();
+  await lastActivity(61);
+  await tick();
+  assert.equal((await active()).length, 0);
+  assert.equal(music.player!.is_playing, true, "and nobody's music is paused");
+});

@@ -19,7 +19,7 @@ const PLACE = 'mixPlace'; // where the Mix had got to, kept for when sosu is clo
 const PLACE_MS = 500; // storage that does not answer must not keep the music waiting
 
 type Place = { sessionId: string; mixId: string; anchor: string };
-type Now = { home: Home | null; drive: Drive | null; queue: QueueRow[]; held?: boolean };
+type Now = { home: Home | null; drive: Drive | null; queue: QueueRow[]; held?: boolean; keep?: () => void };
 
 const shuffled = <T,>(list: T[]) => {
   const mixed = [...list];
@@ -273,6 +273,7 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
         }
       }
       let failures = 0;
+      const asleep: Awaited<ReturnType<Server['hostReport']>>['commands'] = []; // his taps while she was being asked
       while (running) {
         try {
           await read();
@@ -284,6 +285,17 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
           continue;
         }
         if (latest.current.held) {
+          try {
+            // said back as it was, only to hear whether he has tapped something
+            const reply = await within(server.hostReport(sessionId, epoch, { playing: drive.isPlaying, trackId: drive.trackId, progressMs: drive.progressMs, played: [] }));
+            const taps = reply.commands.filter((command) => command.action !== 'pause');
+            if (taps.length) {
+              asleep.push(...taps);
+              latest.current.keep?.();
+            }
+          } catch {
+            // she can still answer it herself
+          }
           await sleep();
           continue;
         }
@@ -292,6 +304,7 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
           const paused = !drive.isPlaying && !(await player.state()).playing; // never stop music already going
           await jump(drive.trackId ?? order[0]?.trackId ?? null, drive.progressMs, true);
           if (paused) await player.pause(); // sosu was closed and opened again on paused music
+          for (const command of asleep) await run(command).catch(() => {});
           break;
         } catch (error) {
           anchor = upTo; // or each retry would start a song further down

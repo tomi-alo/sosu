@@ -35,6 +35,7 @@ export type ImportReply = {
   sources: { source: string; ok: boolean; songs?: number; error?: { code: string; message: string } }[];
   added: number;
   removed?: number; // by a resync
+  confirm?: number; // a resync that would remove this many, so nothing has changed yet
   run_added?: number; // songs this run_id has brought in so far; absent from an older server
   matched: number;
   remaining: number;
@@ -47,7 +48,7 @@ export type ImportedSource = { source: string; kind: 'link' | 'spotify' | 'libra
 // what can be done with a line of the history, and what was
 export type ImportState = { id: string; canUndo: boolean; undone: boolean };
 export type Undone = { removed: number; blocked: string[] }; // blocked: playlists whose songs are not all known
-export type Resync = { source: string; mode: 'picks' | 'all' };
+export type Resync = { source: string; mode: 'picks' | 'all'; ok?: true }; // ok: the removal was agreed to
 export type ImportedSong = { title: string; artist: string; image: string | null; status: 'matched' | 'unmatched' | 'pending' | 'duplicate' };
 export type Imported = { id: string; kind: 'link' | 'spotify' | 'library'; source: string; name: string; at: string; songs: ImportedSong[] };
 export type PlayerAction = 'pause' | 'resume' | 'next' | 'previous' | 'shuffle' | 'end' | 'play' | 'seek';
@@ -270,7 +271,8 @@ export function supabaseServer(client: SupabaseClient): Server {
         if (page.length < PAGE) return rows;
       }
     },
-    importSongs: (mixId, source) => invoke('import', { mix_id: mixId, ...source }),
+    // ask: this app can put the question, so the server may hold a removal back until it is answered
+    importSongs: (mixId, source) => invoke('import', { mix_id: mixId, ...source, ...(source.resync && { resync: { ...source.resync, ask: true } }) }),
     async importedSources(mixId) {
       const rows = read(await client.rpc('imported_sources', { p_mix: mixId })) as any[];
       return rows.map((r) => ({ source: r.source, kind: r.kind, name: r.name, personId: r.person_id, picked: r.picked, songs: r.songs, total: r.total }));

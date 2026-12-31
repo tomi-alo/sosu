@@ -294,7 +294,7 @@ async function current(person: Person, kind: string, source: string, body: any) 
 }
 
 async function resync(person: Person, mixId: string, body: any) {
-  const { source, mode } = body.resync ?? {};
+  const { source, mode, ask, ok: agreed } = body.resync ?? {};
   const runId: unknown = body.run_id;
   if (typeof source !== "string" || !source || (mode !== "picks" && mode !== "all")) throw new SosuError("bad_request", "Resync what?");
   if (typeof runId !== "string" || !UUID.test(runId)) throw new SosuError("bad_request", "Which import?");
@@ -322,10 +322,12 @@ async function resync(person: Person, mixId: string, body: any) {
     }
     const { songs, complete } = await current(person, kind, source, body);
     const ownerOf = await owners();
-    line = ok(await db.rpc("resync_songs", {
+    const made = await db.rpc("resync_songs", {
       p_mix: mixId, p_person: person.id, p_owner: ownerOf(kind === "spotify" ? SERVICE.spotify : SERVICE.apple),
-      p_source: source, p_mode: mode, p_run: runId, p_songs: songs, p_read_all: complete,
-    })) as string;
+      p_source: source, p_mode: mode, p_run: runId, p_songs: songs, p_read_all: complete, p_ask: ask === true && agreed !== true,
+    });
+    if (made.error?.code === "SR001") return { confirm: Number(made.error.message) };
+    line = ok(made) as string;
   }
 
   const rest = await matchSome(mixId, body.limit);

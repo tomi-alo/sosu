@@ -1,6 +1,7 @@
 // Brings playlists in, one at a time. Lives in the app, so closing the menu does not stop it.
 import * as Crypto from 'expo-crypto';
 import { useRef, useState } from 'react';
+import { ask } from './Cards';
 import type { LibrarySong } from './modules/apple-player';
 import { type ImportedSource, type ImportReply, type Playlist, type Resync, type Server, ServerError } from './server';
 import { within } from './useMix';
@@ -71,6 +72,12 @@ export function useImport(server: Server, mixId: string | undefined, onSongs: ()
     for (;;) {
       try {
         const reply = await server.importSongs(mixId!, body);
+        if (reply.confirm) {
+          const title = `This removes ${reply.confirm === 1 ? '1 song' : `${reply.confirm} songs`}. Continue?`;
+          if (!(await ask({ title, yes: 'Continue', no: 'Keep them' }))) return show('done', 'Nothing changed');
+          body = { ...body, resync: { ...body.resync!, ok: true } };
+          continue;
+        }
         // the server's count of this run includes what a lost reply had added
         added = reply.run_added ?? added + reply.added;
         setUnmatched(reply.unmatched);

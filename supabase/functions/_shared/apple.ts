@@ -12,6 +12,9 @@ export function playlistPath(link: unknown): string {
   return url.pathname + url.search;
 }
 
+// the web page stops here, and then also says the playlist is this long (seen 2026-12-31 on two 500-song ones)
+const PAGE_STOPS_AT = 300;
+
 export async function playlistSongs(link: string) {
   const path = playlistPath(link);
   let html: string;
@@ -39,5 +42,14 @@ export async function playlistSongs(link: string) {
   }
   // the page says how many songs the playlist has, and may show fewer
   const claimed = Number(html.match(/<meta[^>]*"music:song_count"[^>]*content="(\d+)"/)?.[1] ?? 0);
-  return { songs, complete: songs.length === items.length && !(songs.length < claimed) };
+  const cut = items.length >= PAGE_STOPS_AT;
+  return { songs, complete: !cut && songs.length === items.length && !(songs.length < claimed), cut, name: title(html) };
+}
+
+const ENTITIES: Record<string, string> = { "&amp;": "&", "&quot;": '"', "&#39;": "'", "&#x27;": "'", "&lt;": "<", "&gt;": ">" };
+
+// what the playlist is called, if the page says
+function title(html: string): string | undefined {
+  const found = html.match(/<meta[^>]*"apple:title"[^>]*content="([^"]*)"/)?.[1];
+  return found?.replace(/&(amp|quot|#39|#x27|lt|gt);/g, (entity) => ENTITIES[entity]) || undefined;
 }

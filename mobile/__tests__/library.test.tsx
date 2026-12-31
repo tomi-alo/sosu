@@ -103,7 +103,7 @@ test('her link is its own side of the switch', async () => {
   await open(standInServer());
   await lists();
   expect(screen.queryByPlaceholderText('Paste a playlist link')).toBeNull();
-  await press(screen.getByText('Her link'));
+  await press(screen.getByText('Apple Music link'));
   expect(screen.getByPlaceholderText('Paste a playlist link')).toBeTruthy();
   expect(screen.queryByLabelText('Drive')).toBeNull();
 });
@@ -147,8 +147,8 @@ test('Add is off while an import is running', async () => {
   const imports = jest.spyOn(fake, 'importSongs').mockImplementation(() => new Promise(() => {}));
   await open(fake);
   await pick('Drive');
-  await press(screen.getByText('Her link'));
-  expect(screen.getByLabelText('Add link').props.accessibilityState.disabled).toBe(true);
+  await press(screen.getByText('Apple Music link'));
+  expect(screen.getByLabelText('Show songs').props.accessibilityState.disabled).toBe(true);
   expect(imports).toHaveBeenCalledTimes(1);
 });
 

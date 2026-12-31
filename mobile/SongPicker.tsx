@@ -2,6 +2,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
 import { FlatList, Image, KeyboardAvoidingView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ask } from './Cards';
 import { Loading, Springy } from './Motion';
 import type { Importing } from './Playlists';
 import { plain } from './plain';
@@ -26,11 +27,12 @@ function inMix(mix: MixKey[]) {
     (!!song.isrc && recordings.has(song.isrc)) || names.has(words(song.title, song.artist));
 }
 
-export function SongPicker({ server, mixId, isTomi, library, run, playlist, colors, onImport }: Importing & { mixId: string; playlist: Playlist; colors: Colors; onImport: () => void }) {
+export function SongPicker({ server, mixId, isTomi, library, run, playlist, colors, onImport, onName }: Importing & { mixId: string; playlist: Playlist; colors: Colors; onImport: () => void; onName: (name: string) => void }) {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [send, setSend] = useState<(keys: Set<string>) => void>(() => () => {});
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   const [filter, setFilter] = useState('');
+  const [cut, setCut] = useState(false); // the link's page held more than it showed
   const [failed, setFailed] = useState<string | null>(null);
   const styles = makeStyles(colors);
   const tint = isTomi ? colors.me : colors.her;
@@ -40,7 +42,16 @@ export function SongPicker({ server, mixId, isTomi, library, run, playlist, colo
     setFailed(null);
     try {
       const mix = within(server.mixKeys(mixId), GIVE_UP_MS);
-      if (isTomi) {
+      if (playlist.link) {
+        const link = playlist.link;
+        const [{ songs, name = playlist.name, cut }, keys] = await Promise.all([within(server.linkSongs(mixId, link), GIVE_UP_MS), mix]);
+        onName(name); // a pasted link has no name until its page is read
+        setCut(!!cut);
+        const has = inMix(keys);
+        setRows(songs.map((song) => ({ key: song.id, title: song.title, artist: song.artist, image: null, inMix: has(song) })));
+        setSend(() => (keys: Set<string>) =>
+          run.run([{ name, apple_link: link, only: songs.filter((song) => keys.has(song.id)).map(({ title, artist }) => ({ title, artist })) }]));
+      } else if (isTomi) {
         const [songs, keys] = await Promise.all([within(server.playlistSongs(mixId, playlist.id), GIVE_UP_MS), mix]);
         const has = inMix(keys);
         const once = [...new Map(songs.map((song) => [song.id, song])).values()]; // a song listed twice is one tick
@@ -78,6 +89,15 @@ export function SongPicker({ server, mixId, isTomi, library, run, playlist, colo
     setTicked(next);
   }
 
+  async function importTicked() {
+    // a link has no tick for the whole of it, so taking every song is asked about here
+    if (playlist.link && chosen.length === free.length && chosen.length > 1) {
+      if (!(await ask({ title: `Import all ${chosen.length} songs?`, yes: 'Yes, import all' }))) return;
+    }
+    send(new Set(chosen));
+    onImport();
+  }
+
   if (!rows) {
     return failed ? (
       <View>
@@ -94,6 +114,7 @@ export function SongPicker({ server, mixId, isTomi, library, run, playlist, colo
   return (
     <KeyboardAvoidingView style={styles.fill} behavior="padding">
       <Text style={styles.soft}>{rows.length} songs · {rows.length - free.length} in Mix · {chosen.length} ticked</Text>
+      {cut && <Text style={styles.soft}>Apple shows only the first 300 songs</Text>}
       <View style={styles.field}>
         <Ionicons name="search" size={16} color={colors.soft} />
         <TextInput style={styles.input} value={filter} onChangeText={setFilter} placeholder="Search this playlist" placeholderTextColor={colors.soft} autoCorrect={false} />
@@ -143,10 +164,7 @@ export function SongPicker({ server, mixId, isTomi, library, run, playlist, colo
       {chosen.length > 0 && !run.running && (
         <Springy
           style={styles.go}
-          onPress={() => {
-            send(new Set(chosen));
-            onImport();
-          }}>
+          onPress={() => void importTicked()}>
           <Text style={styles.goText}>Import {chosen.length} {chosen.length === 1 ? 'song' : 'songs'}</Text>
         </Springy>
       )}

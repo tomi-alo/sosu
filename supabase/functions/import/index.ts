@@ -17,7 +17,7 @@ serve(async (request, body) => {
   try {
     if (body.action === "playlists") return { playlists: await myPlaylists(person) };
     const mixId = await requireMember(person, body.mix_id);
-    if (body.action === "songs") return { songs: await listSongs(person, body.playlist_id) };
+    if (body.action === "songs") return body.apple_link === undefined ? { songs: await listSongs(person, body.playlist_id) } : await listLink(body.apple_link);
     if (!ok(await db.rpc("claim_import", { p_mix: mixId }))) {
       throw new SosuError(CODE.importRunning, "An import is already running. Wait a moment.", 409);
     }
@@ -73,6 +73,29 @@ async function listSongs(person: Person, id: unknown) {
   }));
 }
 
+// The songs on a pasted link, to tick. The page gives them no id, so their place in the list stands in.
+async function listLink(link: string) {
+  const { songs, name, cut } = await playlistSongs(link);
+  return {
+    name,
+    cut: cut || undefined,
+    songs: songs.map((s, place) => ({
+      id: String(place), title: s.title, artist: s.artist, isrc: null, seconds: Math.round(s.duration_ms / 1000), image: null,
+    })),
+  };
+}
+
+// as the app tells whether a song is already in the Mix: by name, forgiving only letter case
+const named = (song: { title: string; artist: string }) => `${song.title.toLowerCase()}\n${song.artist.toLowerCase()}`;
+
+// The songs ticked from a link, by name. Anything odd is refused, as below.
+function tickedByName(only: unknown) {
+  if (!Array.isArray(only) || !only.length || only.length > MAX_PICKED || only.some((s) => typeof s?.title !== "string" || typeof s?.artist !== "string")) {
+    throw new SosuError("bad_request", "Which songs?");
+  }
+  return new Set<string>(only.map(named));
+}
+
 // The songs he ticked. Anything odd is refused: it must never fall back to the whole playlist.
 function ticked(only: unknown, ids: string[]) {
   if (only === undefined) return null;
@@ -120,7 +143,8 @@ async function run(person: Person, mixId: string, body: any) {
     throw new SosuError("bad_request", "Which playlists?");
   }
   if (ids.length) onlyTomi(person);
-  const only = ticked(body.only, ids as string[]);
+  const linkTicks = body.only !== undefined && body.apple_link !== undefined && !ids.length ? tickedByName(body.only) : null;
+  const only = linkTicks ? null : ticked(body.only, ids as string[]);
   if (body.apple_link !== undefined) playlistPath(body.apple_link);
   // older builds send none, and their imports are not written down
   const runId: unknown = body.run_id;
@@ -156,12 +180,19 @@ async function run(person: Person, mixId: string, body: any) {
     }
   }
 
-  const hers = picked ? await read("apple", async () => picked.songs)
+  let linkTotal = 0;
+  let hers = picked ? await read("apple", async () => picked.songs)
     : link ? await read("apple", async () => {
       const page = await playlistSongs(link);
-      if (!page.complete) partial.add(link!);
+      // ticked songs are all known, however little of the playlist the page showed
+      if (!page.complete && !linkTicks) partial.add(link!);
+      linkTotal = page.songs.length;
       return page.songs;
     }) : [];
+  if (linkTicks && hers.length) {
+    hers = hers.filter((song) => linkTicks.has(named(song)));
+    if (!hers.length) throw new SosuError("bad_request", "Those songs are not in that playlist.");
+  }
   const his = [];
   for (const id of ids as string[]) {
     const songs = await read(id, async () => {
@@ -188,12 +219,13 @@ async function run(person: Person, mixId: string, body: any) {
   }
   let added = 0;
   if (hers.length) {
-    const p_revive = body.apple_playlist?.picked === true;
+    const p_revive = !!linkTicks || body.apple_playlist?.picked === true;
     const p_import = picked
       ? await note("library", `library:${picked.id}`, p_revive, hers, picked.total ?? (p_revive ? null : hers.length))
-      : await note("link", link!, false, hers, hers.length);
+      : await note("link", link!, !!linkTicks, hers, linkTotal);
     added += ok(await db.rpc("import_songs", { p_mix: mixId, p_owner: ownerOf(SERVICE.apple), p_source: "apple_playlist", p_songs: hers, p_import, p_revive }))!;
-    if (link) ok(await db.from("mixes").update({ apple_link: link }).eq("id", mixId));
+    // only a whole import saves the link: a later blank import must not pull what was not ticked
+    if (link && !linkTicks) ok(await db.from("mixes").update({ apple_link: link }).eq("id", mixId));
   }
   for (const { id, songs, total } of his) {
     if (!songs.length) continue; // it could not be read

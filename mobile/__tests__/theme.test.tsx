@@ -72,6 +72,6 @@ test('on a light phone your two colours are deeper, for bars and for words', asy
   await press(screen.getByLabelText('Our playlists'));
   const dot = () => StyleSheet.flatten(screen.getByTestId('side-dot').props.style).backgroundColor;
   expect(dot()).toBe('#d96f0e');
-  await press(screen.getByText('Her link'));
+  await press(screen.getByText('Apple Music link'));
   expect(dot()).toBe('#1586b8');
 });

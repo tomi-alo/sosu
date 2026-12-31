@@ -1,7 +1,7 @@
 // "Import history": what each import brought in, and one import up close.
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ask } from './Cards';
 import { Appear, Loading, Springy } from './Motion';
 import type { Imported, ImportedSong, ImportState, Server, Undone } from './server';
@@ -95,20 +95,25 @@ export function ImportHistory({ server, mixId, list, onList, onOpen, running, on
         const state = states.find((each) => each.id === one.id);
         return (
           <Appear key={one.id} delay={Math.min(place, 8) * 40}>
-            <View style={styles.entry}>
+            <View testID={`entry-${one.id}`} style={styles.entry}>
               <Springy style={styles.open} onPress={() => onOpen(one)} accessibilityLabel={one.name}>
                 <View testID={`dot-${one.id}`} style={[styles.dot, { backgroundColor: one.kind === 'spotify' ? colors.me : colors.her }]} />
                 <View style={styles.words}>
                   <Text style={styles.name} numberOfLines={1}>{one.name}</Text>
                   <Text style={styles.soft}>{state?.undone ? 'Undone' : outcome(one.songs)} · {day(new Date(one.at))}</Text>
                 </View>
-                <Ionicons name="chevron-forward" size={20} color={colors.soft} />
               </Springy>
-              {state?.canUndo && (
-                <Springy style={[styles.undo, running && styles.off]} disabled={running} onPress={() => void undo(one)} accessibilityRole="button" accessibilityLabel={`Undo ${one.name}`}>
-                  <Text style={styles.undoText}>Undo</Text>
-                </Springy>
-              )}
+              {/* empty on a line with no Undo, so every arrow stays in one column */}
+              <View testID={`undo-slot-${one.id}`} style={styles.slot}>
+                {state?.canUndo && (
+                  <Springy style={[styles.undo, running && styles.off]} disabled={running} onPress={() => void undo(one)} accessibilityRole="button" accessibilityLabel={`Undo ${one.name}`}>
+                    <Ionicons name="arrow-undo" size={20} color={colors.text} />
+                  </Springy>
+                )}
+              </View>
+              <Pressable testID={`open-${one.id}`} style={styles.arrow} onPress={() => onOpen(one)} accessible={false}>
+                <Ionicons name="chevron-forward" size={20} color={colors.soft} />
+              </Pressable>
             </View>
           </Appear>
         );
@@ -162,8 +167,9 @@ const makeStyles = (colors: Colors) =>
     list: { marginTop: 12 },
     entry: { height: 72, flexDirection: 'row', alignItems: 'center', gap: 12, borderBottomWidth: 1, borderBottomColor: colors.card },
     open: { flex: 1, height: 71, flexDirection: 'row', alignItems: 'center', gap: 12 },
-    undo: { height: 36, paddingHorizontal: 16, borderRadius: 18, backgroundColor: colors.card, justifyContent: 'center' },
-    undoText: { color: colors.text, fontSize: 14, fontWeight: '600' },
+    slot: { width: 44 },
+    undo: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
+    arrow: { height: 71, justifyContent: 'center' },
     off: { opacity: 0.4 },
     said: { color: colors.text, fontSize: 14, marginBottom: 8 },
     dot: { width: 10, height: 10, borderRadius: 5 },

@@ -164,3 +164,10 @@ test('undo names the import, and the states say which lines can be undone', asyn
   expect(await server.importStates('m')).toEqual([{ id: 'i', canUndo: true, undone: false }]);
   expect(asked).toEqual([['import', { body: { mix_id: 'm', undo: 'i' } }], ['import_states', { p_mix: 'm' }]]);
 });
+
+test('a link is listed by the server from the link itself', async () => {
+  const asked: unknown[] = [];
+  const client = { functions: { invoke: async (...args: unknown[]) => (asked.push(args), { data: { songs: [] }, error: null }) } };
+  expect(await supabaseServer(client as never).linkSongs('m', 'https://music.apple.com/x')).toEqual({ songs: [] });
+  expect(asked).toEqual([['import', { body: { action: 'songs', mix_id: 'm', apple_link: 'https://music.apple.com/x' } }]]);
+});

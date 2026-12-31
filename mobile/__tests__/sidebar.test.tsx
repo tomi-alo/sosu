@@ -2,7 +2,7 @@
 import { fireEvent, screen } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { standInServer } from '../standIn';
-import { openAppFresh, press, server, startApp } from '../test-utils/helpers';
+import { choose, openAppFresh, press, server, startApp, wait } from '../test-utils/helpers';
 
 beforeEach(openAppFresh);
 afterEach(() => jest.useRealTimers());
@@ -40,10 +40,15 @@ test('Switch music service says why it cannot, and hides it again', async () => 
 test('a pasted link is sent to be imported, and stays in the box', async () => {
   await open();
   await press(screen.getByLabelText('Our playlists'));
-  await press(screen.getByText('Her link'));
+  await press(screen.getByText('Apple Music link'));
   const box = screen.getByPlaceholderText('Paste a playlist link');
   await fireEvent.changeText(box, 'https://music.apple.com/x');
-  await press(screen.getByLabelText('Add link'));
+  jest.spyOn(server, 'mixKeys').mockResolvedValue([]); // none of the link's songs are in the Mix yet
+  await press(screen.getByLabelText('Show songs'));
+  await press(screen.getByText('All 4'));
+  await press(screen.getByText('Import 4 songs'));
+  await choose('Yes, import all');
+  await wait(900);
   expect(server.state.calls).toContain('import https://music.apple.com/x');
   expect(screen.getByDisplayValue('https://music.apple.com/x')).toBeTruthy();
 });

@@ -7,7 +7,7 @@ import { within } from './useMix';
 import { CODE } from './words';
 
 export type Source = { name: string } & (
-  | { apple_link: string }
+  | { apple_link: string; only?: { title: string; artist: string }[] }
   | { spotify_playlist_ids: string[]; only?: string[] } // only: the ticked songs
   | { library: { id: string; picked?: true; songs: () => Promise<LibrarySong[]> } } // a playlist on her iPhone
   | { resync: Resync; fromPhone?: { id: string; songs: () => Promise<LibrarySong[]> } } // bring an imported one up to date

@@ -1,5 +1,6 @@
 // Importing whole playlists asks first, and an import of your own can be taken back out.
 import { fireEvent, screen } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
 import { type Imported, ServerError } from '../server';
 import { choose, openAppFresh, press, server, wait } from '../test-utils/helpers';
 
@@ -58,6 +59,24 @@ test('only your own imports offer Undo, and an undone one says so', async () => 
   expect(screen.queryByLabelText('Undo Theirs')).toBeNull();
   expect(screen.queryByLabelText('Undo Gone')).toBeNull();
   expect(screen.getByText('Undone · Today')).toBeTruthy();
+});
+
+test('Undo is a round icon, and every arrow sits in the same column whether or not the row has one', async () => {
+  await history([mine, { id: 'i2', canUndo: false, undone: false }], record(), record({ id: 'i2', name: 'Theirs' }));
+  expect(screen.queryByText('Undo')).toBeNull();
+  const button = StyleSheet.flatten(screen.getByLabelText('Undo Night drive').props.style);
+  expect([button.width, button.height, button.borderRadius]).toEqual([44, 44, 22]);
+  for (const id of ['i1', 'i2']) {
+    expect(StyleSheet.flatten(screen.getByTestId(`undo-slot-${id}`).props.style).width).toBe(44);
+    const row = screen.getByTestId(`entry-${id}`);
+    expect(row.children.map((child) => (child as { props: { testID?: string } }).props.testID)).toEqual([undefined, `undo-slot-${id}`, `open-${id}`]);
+  }
+});
+
+test('the arrow still opens the import', async () => {
+  await history([mine], record());
+  await press(screen.getByTestId('open-i1'));
+  expect(screen.getByText('Added')).toBeTruthy();
 });
 
 test('Undo asks first, then takes the import out and says how many songs went', async () => {

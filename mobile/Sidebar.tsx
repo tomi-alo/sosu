@@ -73,6 +73,8 @@ export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, 
   const [list, setList] = useState<Playlist | null>(null); // the playlist whose songs are open
   const [picked, setPicked] = useState<string[]>([]); // whole playlists ticked
   const [all, setAll] = useState(false);
+  const [onLink, setOnLink] = useState(false); // the link side of the playlists, and what was pasted there
+  const [link, setLink] = useState('');
   const slide = useRef(new Animated.Value(WIDTH)).current;
   const [explaining, setExplaining] = useState(false); // why the service can't be switched
   const styles = makeStyles(colors);
@@ -87,6 +89,8 @@ export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, 
     if (page !== 'menu' && visible) return;
     setPicked([]);
     setAll(false);
+    setOnLink(false);
+    setLink('');
   }, [page, visible]);
   // whatever was swiped off comes back in its place the next time it is shown
   useEffect(() => {
@@ -193,7 +197,7 @@ export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, 
               <Ionicons name="chevron-back" size={24} color={colors.text} />
             </Springy>
             <Text style={styles.title}>{here.title}</Text>
-            <SongPicker key={`${importing.mixId} ${list.id}`} {...importing} mixId={importing.mixId} playlist={list} colors={colors} onImport={() => setPage('lists')} />
+            <SongPicker key={`${importing.mixId} ${list.id}`} {...importing} mixId={importing.mixId} playlist={list} colors={colors} onImport={() => setPage('lists')} onName={(name) => setList({ ...list, name })} />
           </View>
         ) : (
           <ScrollView contentContainerStyle={styles.pageContent} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets alwaysBounceVertical={false} directionalLockEnabled>
@@ -212,7 +216,7 @@ export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, 
                 <Playlists
                   {...importing}
                   colors={colors}
-                  ticked={{ picked, setPicked, all, setAll }}
+                  ticked={{ picked, setPicked, all, setAll, onLink, setOnLink, link, setLink }}
                   onOpen={(one) => {
                     setList(one);
                     setPage('songs');

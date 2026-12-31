@@ -53,7 +53,7 @@ test('a phone that cannot read the library keeps the paste box it had', async ()
   expect(screen.getByText('Her, from Apple Music')).toBeTruthy();
   expect(screen.getByPlaceholderText('Paste a playlist link')).toBeTruthy();
   expect(screen.queryByText('Your Apple Music')).toBeNull();
-  expect(screen.queryByText('Paste a link')).toBeNull();
+  expect(screen.queryByText('Apple Music link')).toBeNull();
 });
 
 test('his phone never touches an Apple Music library', async () => {
@@ -69,7 +69,7 @@ test('the paste box is the other side of the switch', async () => {
   await open(fakeLibrary());
   await lists();
   expect(screen.queryByPlaceholderText('Paste a playlist link')).toBeNull();
-  await press(screen.getByText('Paste a link'));
+  await press(screen.getByText('Apple Music link'));
   expect(screen.getByPlaceholderText('Paste a playlist link')).toBeTruthy();
   expect(screen.queryByLabelText('Road')).toBeNull();
   await press(screen.getByText('Your Apple Music'));
@@ -137,7 +137,7 @@ test('saying no offers Settings, and the link can still be pasted', async () => 
   expect(library.playlists).not.toHaveBeenCalled();
   await press(screen.getByText('Open Settings'));
   expect(settings).toHaveBeenCalled();
-  await press(screen.getByText('Paste a link'));
+  await press(screen.getByText('Apple Music link'));
   expect(screen.getByPlaceholderText('Paste a playlist link')).toBeTruthy();
 });
 

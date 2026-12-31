@@ -1,4 +1,4 @@
-// "Our playlists": pick from your own library or paste an Apple Music link, then watch them come in.
+// "Our playlists": pick from your own library or an Apple Music link, then watch them come in.
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
 import { Image, Linking, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -27,15 +27,23 @@ export type Importing = {
 };
 
 // kept by the menu, so opening one playlist and coming back loses nothing
-export type Ticked = { picked: string[]; setPicked: (ids: string[]) => void; all: boolean; setAll: (all: boolean) => void };
+export type Ticked = {
+  picked: string[];
+  setPicked: (ids: string[]) => void;
+  all: boolean;
+  setAll: (all: boolean) => void;
+  onLink: boolean;
+  setOnLink: (onLink: boolean) => void;
+  link: string;
+  setLink: (link: string) => void;
+};
 
 export function Playlists({ server, mixId, isTomi, blueName, library, run, colors, ticked, onOpen }: Importing & { colors: Colors; ticked: Ticked; onOpen: (list: Playlist) => void }) {
   const own = isTomi ? 'spotify' : library ? 'apple' : null; // whose playlists this phone can list
   const tint = isTomi ? colors.me : colors.her;
-  const [side, setSide] = useState<'spotify' | 'apple' | 'link'>(own ?? 'link');
   const [refused, setRefused] = useState(false); // she said no to reading her library
-  const [link, setLink] = useState('');
-  const { picked, setPicked, all, setAll } = ticked;
+  const { picked, setPicked, all, setAll, onLink, setOnLink, link, setLink } = ticked;
+  const side = own && !onLink ? own : 'link';
   const [failed, setFailed] = useState<string | null>(null);
   const styles = makeStyles(colors);
   const { mine, setMine, imported, setImported } = run;
@@ -92,9 +100,9 @@ export function Playlists({ server, mixId, isTomi, blueName, library, run, color
     setPicked([]);
   }
 
-  function addLink() {
-    const apple_link = link.trim();
-    if (apple_link && !run.running) run.run([{ name: 'Apple Music playlist', apple_link }]);
+  function showLink() {
+    const pasted = link.trim();
+    if (pasted && !run.running) onOpen({ id: pasted, name: 'Apple Music playlist', songs: 0, link: pasted });
   }
 
   return (
@@ -102,10 +110,10 @@ export function Playlists({ server, mixId, isTomi, blueName, library, run, color
       {own ? (
         <View style={styles.sides}>
           {([own, 'link'] as const).map((each) => (
-            <Springy key={each} style={[styles.side, side === each && styles.chosenSide]} onPress={() => setSide(each)} accessibilityState={{ selected: side === each }}>
+            <Springy key={each} style={[styles.side, side === each && styles.chosenSide]} onPress={() => setOnLink(each === 'link')} accessibilityState={{ selected: side === each }}>
               {side === each && <View testID="side-dot" style={[styles.dot, { backgroundColor: each === 'spotify' ? colors.me : colors.her }]} />}
               <Text style={side === each ? styles.sideText : styles.soft}>
-                {each === 'spotify' ? 'Your Spotify' : each === 'apple' ? 'Your Apple Music' : !isTomi ? 'Paste a link' : blueName === 'Her' ? 'Her link' : `${blueName}'s link`}
+                {each === 'spotify' ? 'Your Spotify' : each === 'apple' ? 'Your Apple Music' : 'Apple Music link'}
               </Text>
             </Springy>
           ))}
@@ -115,11 +123,14 @@ export function Playlists({ server, mixId, isTomi, blueName, library, run, color
       )}
 
       {side === 'link' ? (
-        <View style={[styles.entry, own && styles.below]}>
-          <TextInput style={styles.input} value={link} onChangeText={setLink} placeholder="Paste a playlist link" placeholderTextColor={colors.soft} autoCapitalize="none" autoCorrect={false} />
-          <Springy style={[styles.add, run.running && styles.off]} onPress={addLink} accessibilityLabel="Add link" accessibilityState={{ disabled: run.running }}>
-            <Text style={styles.addText}>Add</Text>
-          </Springy>
+        <View style={own && styles.below}>
+          <View style={styles.entry}>
+            <TextInput style={styles.input} value={link} onChangeText={setLink} placeholder="Paste a playlist link" placeholderTextColor={colors.soft} autoCapitalize="none" autoCorrect={false} />
+            <Springy style={[styles.add, run.running && styles.off]} onPress={showLink} accessibilityLabel="Show songs" accessibilityState={{ disabled: run.running }}>
+              <Text style={styles.addText}>Show songs</Text>
+            </Springy>
+          </View>
+          <Text style={[styles.soft, styles.note]}>The playlist has to be viewable by anyone with the link.</Text>
         </View>
       ) : refused ? (
         <View style={styles.lists}>
@@ -232,6 +243,7 @@ const makeStyles = (colors: Colors) =>
     sideText: { color: colors.text, fontSize: 14, fontWeight: '600' },
     dot: { width: 8, height: 8, borderRadius: 4 },
     below: { marginTop: 16 },
+    note: { marginTop: 8 },
     lists: { marginTop: 8 },
     row: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 4 },
     open: { flex: 1, minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 12 },

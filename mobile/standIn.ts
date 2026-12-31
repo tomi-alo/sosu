@@ -193,6 +193,10 @@ export function standInServer(options: Options = {}) {
     async playlistSongs(_mixId, playlistId) {
       return state.songs.slice(0, playlistId === 'p1' ? 2 : 3).map((s) => ({ id: s.trackId, title: s.title, artist: s.artist, isrc: s.isrc, seconds: s.seconds, image: s.image }));
     },
+    async linkSongs(_mixId, link) {
+      log(`linkSongs ${link}`);
+      return { songs: state.songs.slice(0, 4).map((s, i) => ({ id: String(i), title: s.title, artist: s.artist, isrc: null, seconds: s.seconds, image: null })) };
+    },
     async mixKeys(mixId) {
       return (mixId === 'mix' ? state.songs : (state.added[mixId] ?? [])).map(({ title, artist, isrc }) => ({ title, artist, isrc }));
     },

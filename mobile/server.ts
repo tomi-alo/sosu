@@ -25,7 +25,7 @@ export type Drive = {
 export type QueueStatus = 'waiting' | 'sent' | 'played' | 'removed' | 'refused' | 'unconfirmed';
 export type QueueRow = { id: string; trackId: string; isrc: string | null; title: string; artist: string; seconds: number; ownerId: string | null; queuedBy: string | null; status: QueueStatus };
 export type Track = { spotify_track_id: string; isrc: string | null; title: string; artist: string; duration_ms: number; image: string | null };
-export type Playlist = { id: string; name: string; songs: number; image?: string };
+export type Playlist = { id: string; name: string; songs: number; image?: string; link?: string }; // link: a pasted one
 export type PlaylistSong = { id: string; title: string; artist: string; isrc: string | null; seconds: number; image: string | null };
 // what is needed to tell whether a song is already in a Mix
 export type MixKey = { title: string; artist: string; isrc: string | null };
@@ -81,7 +81,9 @@ export interface Server {
   // the calls of one import share a run_id, so the history shows them as one line
   playlistSongs(mixId: string, playlistId: string): Promise<PlaylistSong[]>; // of his Spotify
   mixKeys(mixId: string): Promise<MixKey[]>; // every song not removed, matched or not
-  importSongs(mixId: string, source: { apple_link?: string; spotify_playlist_ids?: string[]; only?: string[]; apple_playlist?: ApplePlaylist; name?: string; run_id?: string; resync?: Resync }): Promise<ImportReply>;
+  linkSongs(mixId: string, link: string): Promise<{ name?: string; cut?: boolean; songs: PlaylistSong[] }>; // of a pasted Apple Music link
+  // only: ids of his songs, or names of a link's songs, which have no id
+  importSongs(mixId: string, source: { apple_link?: string; spotify_playlist_ids?: string[]; only?: string[] | { title: string; artist: string }[]; apple_playlist?: ApplePlaylist; name?: string; run_id?: string; resync?: Resync }): Promise<ImportReply>;
   importedSources(mixId: string): Promise<ImportedSource[]>;
   imports(mixId: string): Promise<Imported[]>; // newest first
   importStates(mixId: string): Promise<ImportState[]>;
@@ -257,6 +259,7 @@ export function supabaseServer(client: SupabaseClient): Server {
     playlists: async (mixId) => (await invoke<{ playlists: Playlist[] }>('import', { action: 'playlists', mix_id: mixId })).playlists,
     playlistSongs: async (mixId, playlistId) =>
       (await invoke<{ songs: PlaylistSong[] }>('import', { action: 'songs', mix_id: mixId, playlist_id: playlistId })).songs,
+    linkSongs: (mixId, link) => invoke('import', { action: 'songs', mix_id: mixId, apple_link: link }),
     async mixKeys(mixId) {
       const rows: MixKey[] = [];
       for (let from = 0; ; from += PAGE) {

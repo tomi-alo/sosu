@@ -213,3 +213,62 @@ test("the app can ask which lines are yours to undo", async () => {
   assert.deepEqual((await states(world.her))[road], [false, false]);
   assert.deepEqual(await states(world.stranger), {});
 });
+
+test("with Spotify down an undo still answers, and the next sync takes the songs off the copy", async () => {
+  await bring("road2");
+  await bring();
+  // Halo has not reached the copy, so the sync after the undo has something to send too
+  await admin.update("mix_songs", "title=eq.Halo", { sync_status: "failed" });
+  const down = { status: 503 };
+  fake.on("GET /spotify/playlists/made1/items", down);
+  fake.on("POST /spotify/playlists/made1/items", down);
+  fake.on("DELETE /spotify/playlists/made1/items", down);
+  const reply = await undone("road1");
+  assert.deepEqual([reply.removed, reply.blocked], [2, []]);
+  assert.deepEqual(await there(), ["Halo"]);
+  assert.deepEqual(copy(), uris(essence, halo, peru), "Spotify was down, so its copy is as it was");
+  fake.reset();
+  assert.equal((await invoke("add-song", world.tomi, { mix_id: world.carMix, to: "sync" })).status, 200);
+  assert.deepEqual(copy(), uris(halo));
+});
+
+// Apple's page stops at 300 songs, so a link that long is never known in full, however often it is imported
+const longLink = () => {
+  music.apple = [appleSong("Rush", "Ayra Starr"), ...Array.from({ length: 299 }, (_, i) => appleSong(`Song ${i}`, "Nobody"))];
+  return good(call(world.her, { apple_link: APPLE_LINK, name: "Hers", limit: 1 }));
+};
+
+test("a cut-off link holds an undo back and is named as cut, and undoing it lets the other undo go ahead", async () => {
+  await bring();
+  await longLink();
+  const held = await undone("road1");
+  assert.deepEqual([held.removed, held.blocked, held.cut], [0, ["Hers"], ["Hers"]]);
+  await longLink(); // importing it again does not help
+  assert.deepEqual((await undone("road1")).removed, 0);
+  assert.deepEqual((await there()).filter((title) => ["Essence", "Peru"].includes(title)), ["Essence", "Peru"]);
+  // it was imported twice, so both go, the newest first
+  for (const line of (await lines()).filter((l) => l.source === APPLE_LINK).reverse()) await good(undo(line.id, world.her));
+  const reply = await undone("road1");
+  assert.deepEqual([reply.removed, reply.blocked, reply.cut], [2, [], []]);
+  assert.deepEqual(await there(), []);
+});
+
+test("an import with no recorded songs is not called cut, even from a link", async () => {
+  await bring();
+  await bringLink();
+  await bring("road2");
+  await admin.update("imports", "source=neq.road1", { songs: null });
+  const reply = await undone("road1");
+  assert.deepEqual([reply.removed, reply.blocked, reply.cut], [0, ["Gym", "Hers"], []]);
+});
+
+test("the reply says when the cut-off link is the other person's to undo", async () => {
+  await bring();
+  await longLink();
+  assert.deepEqual((await undone("road1")).cut_theirs, ["Hers"]);
+  assert.equal((await undo(await lineOf(APPLE_LINK))).status, 403, "still not his to undo");
+  await undone(APPLE_LINK, world.her);
+  await good(call(world.tomi, { apple_link: APPLE_LINK, name: "Pasted", limit: 1 }));
+  const reply = await undone("road1");
+  assert.deepEqual([reply.cut, reply.cut_theirs], [["Pasted"], []]);
+});

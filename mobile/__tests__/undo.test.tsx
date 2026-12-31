@@ -132,3 +132,22 @@ test('nothing is undone while an import is running', async () => {
   expect(screen.queryByText('Undo “Night drive”?')).toBeNull();
   expect(calls).not.toHaveBeenCalled();
 });
+
+test.each([
+  [['Hers'], "Nothing removed: Apple only shows part of Hers. Undo that link first, then undo this."],
+  [['Gym', 'Hers'], "Nothing removed: Apple only shows part of Hers. Undo that link first, then undo this. sosu doesn't have every song of Gym. Import it again first, then undo."],
+])('held back by a link Apple cuts off, the message says to undo that link (%j)', async (blocked, words) => {
+  await history([mine], record());
+  jest.spyOn(server, 'undoImport').mockResolvedValue({ removed: 0, blocked, cut: ['Hers'] } as never);
+  await undo();
+  await answer('Undo');
+  expect(screen.getByText(words)).toBeTruthy();
+});
+
+test('when the cut-off link is the other person\'s, the message says to ask them, by the name the app shows', async () => {
+  await history([mine], record());
+  jest.spyOn(server, 'undoImport').mockResolvedValue({ removed: 0, blocked: ['Hers'], cut: ['Hers'], cut_theirs: ['Hers'] } as never);
+  await undo();
+  await answer('Undo');
+  expect(screen.getByText('Nothing removed: Apple only shows part of Hers. Ask Her to undo that link first, then undo this.')).toBeTruthy();
+});

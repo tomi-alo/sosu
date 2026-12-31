@@ -607,8 +607,8 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
     onHold,
     keepPlaying() {
       setReopened(null);
-      // hers starts once the hold is let go; a paused Spotify has to be told
-      if (home?.me.service === SERVICE.spotify && drive && !drive.isPlaying) void control({ kind: 'playing', until: until() }, 'resume');
+      // on hold, hers starts once that is let go. Anything else that is paused has to be told
+      if (!(onHold && home?.me.service === SERVICE.apple) && drive && !drive.isPlaying) void control({ kind: 'playing', until: until() }, 'resume');
     },
     drive,
     queue,

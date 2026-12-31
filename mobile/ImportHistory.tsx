@@ -25,6 +25,18 @@ function outcome(songs: ImportedSong[]) {
   return only(songs, 'pending').length ? 'Not finished' : 'Nothing new';
 }
 
+// importing a cut-off link again reads no more of it, so that is only advised for the rest
+function heldBack({ blocked, cut = [], cut_theirs: theirs = [] }: Undone, theirName: string) {
+  const mine = cut.filter((name) => !theirs.includes(name));
+  const rest = blocked.filter((name) => !cut.includes(name));
+  const parts = [
+    mine.length && `Apple only shows part of ${mine.join(', ')}. Undo that link first, then undo this.`,
+    theirs.length && `Apple only shows part of ${theirs.join(', ')}. Ask ${theirName} to undo that link first, then undo this.`,
+    rest.length && `sosu doesn't have every song of ${rest.join(', ')}. Import it again first, then undo.`,
+  ];
+  return `Nothing removed: ${parts.filter(Boolean).join(' ')}`;
+}
+
 type HistoryProps = {
   server: Server;
   mixId: string;
@@ -33,10 +45,11 @@ type HistoryProps = {
   onOpen: (one: Imported) => void;
   running: boolean;
   onUndo: (importId: string) => Promise<Undone | null>; // null: something else is running
+  theirName: string;
   colors: Colors;
 };
 
-export function ImportHistory({ server, mixId, list, onList, onOpen, running, onUndo, colors }: HistoryProps) {
+export function ImportHistory({ server, mixId, list, onList, onOpen, running, onUndo, theirName, colors }: HistoryProps) {
   const [failed, setFailed] = useState<string | null>(null);
   const [states, setStates] = useState<ImportState[]>([]);
   const [said, setSaid] = useState<string | null>(null); // what the last undo came to
@@ -71,7 +84,7 @@ export function ImportHistory({ server, mixId, list, onList, onOpen, running, on
     try {
       const done = await onUndo(one.id);
       if (!done) return;
-      if (done.blocked.length) setSaid(`Nothing removed: sosu doesn't have every song of ${done.blocked.join(', ')}. Import it again first, then undo.`);
+      if (done.blocked.length) setSaid(heldBack(done, theirName));
       else setSaid(`${done.removed} ${done.removed === 1 ? 'song' : 'songs'} removed`);
     } catch (error) {
       setSaid((error as Error).message);

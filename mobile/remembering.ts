@@ -5,12 +5,22 @@ import type { ApplePlayer, Wanted } from './modules/apple-player';
 const RESTARTS_MS = 3000; // further in than this, "previous" starts the song again, as the player does
 const MOST = 100;
 
-export function remembering(player: ApplePlayer): ApplePlayer {
+export type Remembering = ApplePlayer & {
+  forget(): void; // a new session: nothing before it can be gone back to
+  moves(): number; // goes up when a tap moves the clock, so that is not taken for a song beginning by itself
+  movedTo(): number; // where in the song the last one put it
+};
+
+export function remembering(player: ApplePlayer): Remembering {
   const known = new Map<string, Wanted>();
   const behind: string[] = [];
   let current: string | null = null;
   let coming: Wanted[] = [];
   let pauses = 0;
+  let moved = 0;
+  let place = 0;
+  let session = 0;
+  let leftOver = false; // the player still holds the last session's song, until this one starts its own
   const keep = (songs: Wanted[]) => songs.forEach((song) => known.set(song.trackId, song));
   const reached = (id: string | null) => {
     if (!id || id === current) return;
@@ -18,8 +28,28 @@ export function remembering(player: ApplePlayer): ApplePlayer {
     if (behind.length > MOST) behind.shift();
     current = id;
   };
+  // counted before and after: a look at the clock can fall on either side of the move itself
+  const moving = async <T,>(to: number, work: () => Promise<T>) => {
+    moved++;
+    place = to;
+    try {
+      return await work();
+    } finally {
+      moved++;
+    }
+  };
 
   return {
+    moves: () => moved,
+    movedTo: () => place,
+    forget() {
+      session++;
+      leftOver = true;
+      known.clear();
+      behind.length = 0;
+      current = null;
+      coming = [];
+    },
     authorize: () => player.authorize(),
     play: () => player.play(),
     pause: () => {
@@ -34,7 +64,10 @@ export function remembering(player: ApplePlayer): ApplePlayer {
     },
     async start(songs, positionMs) {
       keep(songs);
-      const missing = await player.start(songs, positionMs);
+      const mine = session;
+      const missing = await moving(positionMs, () => player.start(songs, positionMs));
+      if (mine !== session) return missing; // it was for a session that is over
+      leftOver = false;
       const first = songs.find((song) => !missing.includes(song.trackId));
       if (first) reached(first.trackId);
       coming = songs.filter((song) => song !== first);
@@ -46,19 +79,20 @@ export function remembering(player: ApplePlayer): ApplePlayer {
       coming = songs;
     },
     async state() {
+      const mine = session;
       const state = await player.state();
-      reached(state.trackId);
+      if (mine === session && !leftOver) reached(state.trackId);
       return state;
     },
     async previous() {
       const state = await player.state();
-      reached(state.trackId);
+      if (!leftOver) reached(state.trackId);
       const back = known.get(behind[behind.length - 1]);
-      if (state.progressMs > RESTARTS_MS || !back) return player.previous(); // the same song again, paused or not
+      if (state.progressMs > RESTARTS_MS || !back) return moving(0, () => player.previous()); // the same song again, paused or not
       const left = current && known.get(current);
       behind.pop();
       current = back.trackId;
-      await player.start([back], 0);
+      await moving(0, () => player.start([back], 0));
       // the song just left comes next again, so she does not stop after one
       coming = left ? [left, ...coming] : coming;
       await player.setUpcoming(coming);

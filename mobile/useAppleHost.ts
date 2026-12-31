@@ -3,7 +3,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useRef } from 'react';
 import { notice as tell } from './Cards';
-import type { ApplePlayer, Wanted } from './modules/apple-player';
+import type { Wanted } from './modules/apple-player';
+import type { Remembering } from './remembering';
 import type { Drive, Home, HostCommand, MixSong, QueueRow, Server } from './server';
 import { within } from './useMix';
 import { SERVICE } from './words';
@@ -32,11 +33,12 @@ const shuffled = <T,>(list: T[]) => {
 };
 const wanted = (song: MixSong | QueueRow): Wanted => ({ trackId: song.trackId, isrc: song.isrc, title: song.title, artist: song.artist });
 
-export function useAppleHost(server: Server, player: ApplePlayer | null, now: Now) {
+export function useAppleHost(server: Server, player: Remembering | null, now: Now) {
   const latest = useRef(now);
   latest.current = now;
   const hosting = !!player && !!now.drive && now.drive.service === SERVICE.apple && now.home?.me.service === SERVICE.apple && now.drive.hostId === now.home.me.id;
   const runs = useRef(0); // the newest hosting loop: the player is shared, so only it may silence it
+  const lastSession = useRef<string | null>(null);
   const key = hosting ? `${now.drive!.sessionId}:${now.drive!.epoch}` : null;
 
   useEffect(() => {
@@ -44,6 +46,8 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
     const { sessionId, epoch } = latest.current.drive!;
     let running = true;
     const mine = ++runs.current;
+    if (lastSession.current && lastSession.current !== sessionId) player.forget();
+    lastSession.current = sessionId;
     const quiet = () => (runs.current === mine ? player.pause() : Promise.resolve());
     let sounding = false; // the last song seen was playing, not paused
     let ranOut: string | null = null; // the song the player stopped after, until another is going
@@ -62,6 +66,7 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
     const seen = new Set<string>(); // queue items noticed so far
     const again = new Set<string>(); // ones asking for the song that was playing when they were added
     let at = 0; // how far into the song the last look was
+    let moves = 0; // taps that had moved the clock by then
     let playing: string | null = null;
     const heard: string[] = []; // the songs behind this one, so going back to any of them is seen as going back
     // read here, not taken from the screen: the screen stops asking when the app is put away
@@ -207,8 +212,9 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
     }
 
     // The queued copy of the playing song has begun: the track is the same, so only the clock going
-    // from the end back to the start shows it.
-    function repeated(current: string | null, progressMs: number) {
+    // from the end back to the start shows it. If a tap moved the clock, it is from where that put it.
+    function repeated(current: string | null, progressMs: number, tapped: boolean) {
+      if (tapped) at = player!.movedTo();
       const length = (order.find((s) => s.trackId === current) ?? queue.find((row) => row.trackId === current))?.seconds ?? 0;
       const over = current === playing && at > length * 1000 - 10000 && progressMs < 10000;
       at = progressMs;
@@ -225,14 +231,17 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
     async function turn() {
       await read();
       if (drive?.sessionId === sessionId) await load(drive);
+      const before = player!.moves();
       const state = await player!.state();
+      const tapped = before !== moves || player!.moves() !== before;
+      moves = before; // a tap during the look counts for the next one too
       const last = playing;
       for (const item of queue) {
         if (seen.has(item.id)) continue;
         seen.add(item.id);
         if (item.trackId === state.trackId) again.add(item.id);
       }
-      repeated(state.trackId, state.progressMs);
+      repeated(state.trackId, state.progressMs, tapped);
       notice(state.trackId);
       keep();
       if (state.trackId) {
@@ -299,6 +308,9 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
       }
       let failures = 0;
       const asleep: Awaited<ReturnType<Server['hostReport']>>['commands'] = []; // his taps while she was being asked
+      let asked = false; // she has been asked, so leaving that is someone wanting music
+      let quieted = false; // he paused meanwhile
+      let hisAnswer = false; // it was a tap of his that answered for her
       while (running) {
         try {
           await read();
@@ -310,12 +322,14 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
           continue;
         }
         if (latest.current.held) {
+          asked = true;
           try {
             // said back as it was, only to hear whether he has tapped something
-            const reply = await within(server.hostReport(sessionId, epoch, { playing: drive.isPlaying, trackId: drive.trackId, progressMs: drive.progressMs, played: [] }));
-            const taps = reply.commands.filter((command) => command.action !== 'pause');
-            if (taps.length) {
-              asleep.push(...taps);
+            const reply = await within(server.hostReport(sessionId, epoch, { playing: drive.isPlaying && !quieted, trackId: drive.trackId, progressMs: drive.progressMs, played: [] }));
+            asleep.push(...reply.commands);
+            if (reply.commands.some((command) => command.action === 'pause')) quieted = true;
+            if (reply.commands.some((command) => command.action !== 'pause')) {
+              hisAnswer = true;
               latest.current.keep?.();
             }
           } catch {
@@ -326,10 +340,11 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
         }
         const upTo: string | null = anchor;
         try {
-          const paused = !drive.isPlaying && !(await player.state()).playing; // never stop music already going
+          const paused = !asked && !drive.isPlaying && !(await player.state()).playing; // never stop music already going
           await jump(drive.trackId ?? order[0]?.trackId ?? null, drive.progressMs, true);
           if (paused) await player.pause(); // sosu was closed and opened again on paused music
-          for (const command of asleep) await run(command).catch(() => {});
+          // her own Keep playing came after his taps, so they no longer count
+          for (const command of hisAnswer ? asleep : []) await run(command).catch(() => {});
           break;
         } catch (error) {
           anchor = upTo; // or each retry would start a song further down

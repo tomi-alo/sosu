@@ -342,7 +342,11 @@ async function undo(person: Person, mixId: string, id: unknown) {
   if (!line) throw new SosuError("no_such_import", "That import is not there any more.", 404);
   if (line.person_id !== person.id) throw new SosuError("not_allowed", "You can only undo your own imports.", 403);
   if (line.resync_mode) throw new SosuError("bad_request", "A resync cannot be undone.");
-  const reply = ok(await db.rpc("undo_import", { p_mix: mixId, p_import: id })) as { removed: number; blocked: string[] };
-  await syncPlaylist(mixId);
+  const reply = ok(await db.rpc("undo_import", { p_mix: mixId, p_import: id })) as { removed: number; blocked: string[]; cut: string[]; cut_theirs: string[] };
+  try {
+    await syncPlaylist(mixId);
+  } catch (error) {
+    if (!(error instanceof SosuError)) throw error; // Spotify is in trouble: the undo is done, and the next sync takes the songs off
+  }
   return reply;
 }

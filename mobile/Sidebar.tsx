@@ -234,6 +234,7 @@ export function Sidebar({ visible, onClose, myName, herName, onRename, myPhoto, 
                   onList={(list) => setPast({ mixId: importing.mixId!, list })}
                   running={importing.run.running}
                   onUndo={importing.run.undo}
+                  theirName={herName}
                   onOpen={(one) => {
                     setOpened(one);
                     setPage('detail');

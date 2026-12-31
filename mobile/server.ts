@@ -47,7 +47,9 @@ export type ApplePlaylist = { id: string; picked?: true; total?: number; songs: 
 export type ImportedSource = { source: string; kind: 'link' | 'spotify' | 'library'; name: string; personId: string; picked: boolean; songs: number; total: number | null };
 // what can be done with a line of the history, and what was
 export type ImportState = { id: string; canUndo: boolean; undone: boolean };
-export type Undone = { removed: number; blocked: string[] }; // blocked: playlists whose songs are not all known
+// blocked: playlists whose songs are not all known. cut: those of them that are links Apple's page cuts off, and
+// cut_theirs the ones the other person imported. An older server sends neither
+export type Undone = { removed: number; blocked: string[]; cut?: string[]; cut_theirs?: string[] };
 export type Resync = { source: string; mode: 'picks' | 'all'; ok?: true }; // ok: the removal was agreed to
 export type ImportedSong = { title: string; artist: string; image: string | null; status: 'matched' | 'unmatched' | 'pending' | 'duplicate' };
 export type Imported = { id: string; kind: 'link' | 'spotify' | 'library'; source: string; name: string; at: string; songs: ImportedSong[] };

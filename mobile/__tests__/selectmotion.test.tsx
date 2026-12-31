@@ -1,6 +1,6 @@
-// Select mode comes and goes like sosu's pop-ups, and All turns into None once everything is ticked.
+// Select slides up over the Mix and back down, the way Add does, and All turns into None once everything is ticked.
 import { act, fireEvent, screen } from '@testing-library/react-native';
-import { AccessibilityInfo, Animated } from 'react-native';
+import { AccessibilityInfo, Animated, StyleSheet } from 'react-native';
 import { manySongs, standInServer } from '../standIn';
 import { openAppFresh, press, server, startApp, wait } from '../test-utils/helpers';
 
@@ -12,13 +12,18 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
+const SLIDE_UP = 320;
+const SLIDE_DOWN = 260;
+const behind = { includeHiddenElements: true }; // the Mix under the page, which fingers and VoiceOver cannot reach
+const offset = () => StyleSheet.flatten(screen.getByTestId('select-page').props.style).transform[0].translateY;
+
 // Tests finish every animation at once, so hold the fade-outs open to see what is on screen during one.
 function holdFades() {
   const running: ((result: { finished: boolean }) => void)[] = [];
   const real = Animated.timing;
   const spy = jest.spyOn(Animated, 'timing').mockImplementation((value, config) =>
-    config.toValue === 0 && config.duration === 160
-      ? ({ start: (done: (result: { finished: boolean }) => void) => running.push(done), stop() {}, reset() {} } as never)
+    (config.toValue === 0 && config.duration === 160) || config.duration === SLIDE_UP || config.duration === SLIDE_DOWN
+      ? ({ start: (done: (result: { finished: boolean }) => void) => done && running.push(done), stop() {}, reset() {} } as never)
       : real(value, config),
   );
   spies.push(spy);
@@ -34,30 +39,30 @@ const tap = async (title: string) => {
   await wait(10);
 };
 
-test('Cancel fades the whole page out before swapping it, so no hearts show under the top bar', async () => {
-  await openAppFresh();
-  await select();
-  const finish = holdFades();
-  await fireEvent.press(screen.getByText('Cancel'));
-  await wait(10);
-  expect(screen.getByText('Cancel')).toBeTruthy(); // still on its way out
-  expect(screen.getByTestId('tick-Calm Down')).toBeTruthy(); // and the songs have not changed under it
-  await finish();
-  expect(screen.queryByText('Cancel')).toBeNull();
-  expect(screen.queryByTestId('tick-Calm Down')).toBeNull();
-  expect(screen.getByLabelText('Add songs')).toBeTruthy();
-});
-
-test('Select fades the page out before the ticks come', async () => {
+test('Select brings its page up from the bottom, with the Mix still there above it', async () => {
   await openAppFresh();
   const finish = holdFades();
   await fireEvent.press(screen.getByText('Select'));
   await wait(10);
-  expect(screen.getByLabelText('Add songs')).toBeTruthy(); // the page is still the page
-  expect(screen.queryByText('Cancel')).toBeNull();
+  expect(offset()).toBeGreaterThan(0); // on its way up
+  expect(screen.getByText('Cancel')).toBeTruthy(); // it comes with what it holds, not filled in after
+  expect(screen.getByLabelText('Add songs', behind)).toBeTruthy(); // no black screen: the Mix is underneath
   await finish();
-  expect(screen.getByText('Cancel')).toBeTruthy();
   expect(screen.queryByLabelText('Add songs')).toBeNull();
+});
+
+test('Cancel slides it back down, and the Mix is already there', async () => {
+  await openAppFresh();
+  await select();
+  expect(offset()).toBe(0);
+  const finish = holdFades();
+  await fireEvent.press(screen.getByText('Cancel'));
+  await wait(10);
+  expect(screen.getByTestId('tick-Calm Down')).toBeTruthy(); // the page leaves as it was
+  expect(screen.getByLabelText('Add songs', behind)).toBeTruthy();
+  await finish();
+  expect(screen.queryByTestId('select-page')).toBeNull();
+  expect(screen.getByLabelText('Add songs')).toBeTruthy();
 });
 
 test('the count does not drop to nothing while the bar leaves', async () => {
@@ -83,12 +88,13 @@ test('the Remove button fades out when nothing is ticked any more', async () => 
   expect(screen.queryByLabelText(/^Remove \d+$/)).toBeNull();
 });
 
-test('with Reduce Motion on, the bar and the button just go', async () => {
+test('with Reduce Motion on, the page and the button just come and go', async () => {
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
   await openAppFresh();
+  holdFades(); // nothing should be waiting on an animation
   await select();
+  expect(offset()).toBe(0);
   await tap('Calm Down');
-  holdFades(); // nothing should be waiting on a fade
   await tap('Calm Down');
   expect(screen.queryByLabelText(/^Remove \d+$/)).toBeNull();
   await fireEvent.press(screen.getByText('Cancel'));

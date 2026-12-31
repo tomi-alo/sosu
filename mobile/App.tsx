@@ -14,7 +14,7 @@ import { ask, askEither, askName, CardHost, cardOpen, dismissCard, notice, pick,
 import { ShuffleButton } from './ShuffleButton';
 import { Sidebar, type Mode } from './Sidebar';
 import { useEffect, useRef, useState, useDeferredValue } from 'react';
-import { Animated, AppState, Easing, Image, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View } from 'react-native';
+import { Animated, AppState, Easing, Image, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, useWindowDimensions, View } from 'react-native';
 import type { QueueSong } from './CircleQueue';
 import { Search } from './Search';
 import { plain } from './plain';
@@ -105,15 +105,29 @@ export default function App({ server, player = null, library = null, onSignOut }
   const lastChosen = useRef(0); // the Remove button keeps its number while it fades
   const chosen = selection ? songs.filter((song) => selection.has(song.id)).map((song) => song.id) : [];
   if (chosen.length) lastChosen.current = chosen.length;
-  // the page is swapped while it cannot be seen: swapped in view, the hearts and the cover jumped
+  // the picking page rises over the Mix and drops away again, the way Add does. 1 = below the screen
   const still = useReduceMotion();
-  const page = useRef(new Animated.Value(1)).current;
-  function turn(change: () => void) {
-    if (still) return change();
-    Animated.timing(page, { toValue: 0, duration: 160, useNativeDriver: true }).start(({ finished }) => {
+  const drop = useRef(new Animated.Value(1)).current;
+  const [leaving, setLeaving] = useState(false);
+  const [, setLanded] = useState(0);
+  const { height } = useWindowDimensions();
+  function startPicking() {
+    drop.setValue(still ? 0 : 1);
+    setLeaving(false);
+    setSelection(new Set());
+    if (!still) Animated.timing(drop, { toValue: 0, duration: 320, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(({ finished }) => {
       if (!finished) return;
-      change();
-      Animated.timing(page, { toValue: 1, duration: 240, useNativeDriver: true }).start();
+      drop.setValue(0); // the phone moved it without React, so tell React where it ended
+      setLanded((n) => n + 1);
+    });
+  }
+  function stopPicking() {
+    if (still) return setSelection(null);
+    setLeaving(true);
+    Animated.timing(drop, { toValue: 1, duration: 260, easing: Easing.in(Easing.cubic), useNativeDriver: true }).start(({ finished }) => {
+      if (!finished) return;
+      setSelection(null);
+      setLeaving(false);
     });
   }
   useEffect(() => {
@@ -615,7 +629,7 @@ export default function App({ server, player = null, library = null, onSignOut }
   }));
 
   // `where` keeps the search page's rows apart from the Mix's own
-  function songRow(song: MixSong, where: '' | 'found-') {
+  function songRow(song: MixSong, where: '' | 'found-', picking = false) {
     const now = !!here && mix.trackId === song.trackId;
     const warm = orange(song.ownerId);
     return (
@@ -629,7 +643,7 @@ export default function App({ server, player = null, library = null, onSignOut }
         now={now}
         paused={now && !mix.isPlaying}
         queueColour={isTomi ? colors.me : colors.her}
-        selecting={selecting && where === ''}
+        selecting={picking}
         selected={!!selection?.has(song.id)}
         byHand={song.byHand}
         {...rowCalls}
@@ -660,21 +674,8 @@ export default function App({ server, player = null, library = null, onSignOut }
   return (
     <GestureHandlerRootView style={styles.screen}>
     <View testID="screen" style={styles.screen}>
-      <Animated.ScrollView style={{ opacity: page }} contentContainerStyle={[styles.content, selecting && styles.contentPicking]} keyboardShouldPersistTaps="handled">
-        {selecting ? (
-        <View>
-          <View style={styles.header}>
-            <Springy style={styles.pickSide} onPress={() => turn(() => setSelection(null))} accessibilityRole="button">
-              <Text style={styles.pickCancel}>Cancel</Text>
-            </Springy>
-            <Text style={styles.pickMix} numberOfLines={1}>{onlyName ? `${mixName} · ${onlyName}'s` : mixName}</Text>
-            <Springy style={[styles.pickSide, styles.pickEnd]} onPress={selectAll} accessibilityRole="button">
-              <Text style={styles.pickAll}>{allTicked ? 'None' : 'All'}</Text>
-            </Springy>
-          </View>
-          <Text style={styles.pickCount}>{chosen.length} selected</Text>
-        </View>
-        ) : (
+      {/* it stays where it was under the picking page, so it is already there when that drops away */}
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" accessibilityElementsHidden={selecting} importantForAccessibility={selecting ? 'no-hide-descendants' : 'auto'}>
         <View style={styles.header}>
           <Text style={[styles.title, styles.headerSide]}>sosu</Text>
           {songs.length > 0 && (
@@ -690,14 +691,12 @@ export default function App({ server, player = null, library = null, onSignOut }
             )}
           </Springy>
         </View>
-        )}
 
         {}
         {mix.noMixes ? (
           <NoMixes people={people} colors={colors} />
         ) : (
         <>
-        {!selecting && (
         <>
         <View style={styles.coverShadow}>
           <Still testID="cover" style={styles.cover} onPress={pickCover}>
@@ -751,7 +750,7 @@ export default function App({ server, player = null, library = null, onSignOut }
             <Text style={styles.addText}>Add</Text>
           </Springy>
           {songs.length > 0 && (
-            <Springy style={styles.add} onPress={() => turn(() => setSelection(new Set()))} accessibilityRole="button">
+            <Springy style={styles.add} onPress={startPicking} accessibilityRole="button">
               <Text style={styles.addText}>Select</Text>
             </Springy>
           )}
@@ -764,7 +763,6 @@ export default function App({ server, player = null, library = null, onSignOut }
           </View>
         </View>
         </>
-        )}
 
         {mix.offline && <Text style={styles.soft}>Reconnecting…</Text>}
         {here?.device && <Text style={styles.soft}>Playing on {here.device}</Text>}
@@ -792,7 +790,7 @@ export default function App({ server, player = null, library = null, onSignOut }
         {songs.length > 0 && <Text style={styles.end}>{shown.length ? 'End of playlist' : `No songs from ${listOf ? orangeName : blueName} here yet`}</Text>}
         </>
         )}
-      </Animated.ScrollView>
+      </ScrollView>
 
       {finding && (
         <FindPage amount={opened} words={filter} onWords={setFilter} onClose={closeSearch} onGone={dropSearch} colors={colors}>
@@ -882,8 +880,30 @@ export default function App({ server, player = null, library = null, onSignOut }
       </Springy>
       )}
       {mix.noMixes && <MakeMix people={people} colors={colors} onPress={() => void nameMix()} />}
+      {selecting && (
+      <Animated.View testID="select-page" style={[StyleSheet.absoluteFill, styles.screen, { transform: [{ translateY: drop.interpolate({ inputRange: [0, 1], outputRange: [0, height] }) }] }]}>
+      <ScrollView contentContainerStyle={[styles.content, styles.contentPicking]}>
+        <View>
+          <View style={styles.header}>
+            <Springy style={styles.pickSide} onPress={stopPicking} accessibilityRole="button">
+              <Text style={styles.pickCancel}>Cancel</Text>
+            </Springy>
+            <Text style={styles.pickMix} numberOfLines={1}>{onlyName ? `${mixName} · ${onlyName}'s` : mixName}</Text>
+            <Springy style={[styles.pickSide, styles.pickEnd]} onPress={selectAll} accessibilityRole="button">
+              <Text style={styles.pickAll}>{allTicked ? 'None' : 'All'}</Text>
+            </Springy>
+          </View>
+          <Text style={styles.pickCount}>{chosen.length} selected</Text>
+        </View>
+        {shown.map((song) => (
+          <View key={song.id}>{songRow(song, '', true)}</View>
+        ))}
+        <Text style={styles.end}>{shown.length ? 'End of playlist' : `No songs from ${listOf ? orangeName : blueName} here yet`}</Text>
+      </ScrollView>
+      </Animated.View>
+      )}
       <View testID="remove-place" pointerEvents="box-none" style={[styles.removePlace, { bottom: here ? 188 : 104 }]}>
-        <Pop show={chosen.length > 0}>
+        <Pop show={chosen.length > 0 && !leaving}>
           <Springy style={styles.removeChosen} disabled={!chosen.length} onPress={() => void askRemoveChosen()} accessibilityRole="button" accessibilityState={{ disabled: !chosen.length }} accessibilityLabel={`Remove ${lastChosen.current}`}>
             <Ionicons name="trash-outline" size={20} color={isLight ? RED : RED_ON_DARK} />
             <Text style={[styles.removeText, { color: isLight ? RED : RED_ON_DARK }]}>Remove {lastChosen.current}</Text>

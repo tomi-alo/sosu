@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { Image, Linking, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { AppleLibrary } from './modules/apple-player';
 import { ask, pick } from './Cards';
-import { Appear, Loading, Springy } from './Motion';
+import { Appear, Loading, Springy, Still } from './Motion';
 import type { ImportedSource, Playlist, Resync, Server } from './server';
 import type { useImport } from './useImport';
 import { within } from './useMix';
@@ -166,7 +166,7 @@ export function Playlists({ server, mixId, isTomi, blueName, library, run, color
             return (
               <Appear key={list.id} delay={Math.min(place, 8) * 40}>
                 <View style={[styles.row, !isTomi && list.songs === 0 && styles.off]}>
-                  <Springy style={styles.open} onPress={() => onOpen(list)} accessibilityRole="button" accessibilityLabel={`Open ${list.name}`}>
+                  <Still style={styles.open} onPress={() => onOpen(list)} accessibilityRole="button" accessibilityLabel={`Open ${list.name}`}>
                     {list.artId ? (
                       <View style={styles.cover}>
                         <NoArt colour={colors.soft} />
@@ -186,7 +186,7 @@ export function Playlists({ server, mixId, isTomi, blueName, library, run, color
                     <View testID={`arrow-${list.id}`}>
                       <Ionicons name="chevron-forward" size={20} color={colors.soft} />
                     </View>
-                  </Springy>
+                  </Still>
                   <View style={styles.divider} />
                   <View style={styles.end}>
                     {from ? (

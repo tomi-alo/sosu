@@ -3,7 +3,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useState, type ReactNode } from 'react';
 import { FlatList, Image, KeyboardAvoidingView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { ask } from './Cards';
-import { Loading, Springy } from './Motion';
+import { Loading, Springy, Still } from './Motion';
 import type { Importing } from './Playlists';
 import { plain } from './plain';
 import type { MixKey, Playlist } from './server';
@@ -150,7 +150,7 @@ export function SongPicker({ server, mixId, isTomi, library, run, playlist, colo
           const cover = item.image ?? (item.coverOf && covers[item.coverOf]);
           return (
             <Arrives onArrive={() => item.coverOf && want(item.coverOf)}>
-            <Springy
+            <Still
               style={[styles.row, item.inMix && styles.off]}
               disabled={item.inMix}
               onPress={() => toggle(item.key)}
@@ -169,7 +169,7 @@ export function SongPicker({ server, mixId, isTomi, library, run, playlist, colo
                   {on && <Ionicons name="checkmark" size={16} color={colors.background} />}
                 </View>
               )}
-            </Springy>
+            </Still>
             </Arrives>
           );
         }}

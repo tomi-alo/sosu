@@ -9,7 +9,7 @@ import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } fr
 import { scheduleOnRN } from 'react-native-worklets';
 import { DefaultCover } from './DefaultCover';
 import { dark, RED, RED_ON_DARK, VEIL } from './colors';
-import { Springy } from './Motion';
+import { Springy, Still } from './Motion';
 import type { ServerError } from './server';
 import { useReduceMotion } from './useReduceMotion';
 import { CODE } from './words';
@@ -303,7 +303,7 @@ function List({ card, request, colors }: { card: Card; request: PickRequest; col
       <ScrollView style={[styles.scroll, { maxHeight: height * 0.55 }]} contentContainerStyle={styles.options} alwaysBounceVertical={false}>
         {options.map((option, i) =>
           isRow(option) ? (
-            <Springy
+            <Still
               key={i}
               style={[styles.row, option.checked && { backgroundColor: colors.line }]}
               onPress={() => settle(card, i)}
@@ -316,7 +316,7 @@ function List({ card, request, colors }: { card: Card; request: PickRequest; col
                 {!!option.detail && <Text style={[styles.soft, { color: colors.soft }]} numberOfLines={1}>{option.detail}</Text>}
               </View>
               {option.checked && <Ionicons name="checkmark" size={20} color={colors.text} />}
-            </Springy>
+            </Still>
           ) : (
             <View key={i} style={i > 0 && styles.gap}>
               <Button label={option.label} kind={option.primary ? 'main' : option.destructive ? 'red' : 'other'} colors={colors} onPress={() => settle(card, i)} />

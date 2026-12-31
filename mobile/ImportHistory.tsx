@@ -3,7 +3,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ask } from './Cards';
-import { Appear, Loading, Springy } from './Motion';
+import { Appear, Loading, Springy, Still } from './Motion';
 import type { Imported, ImportedSong, ImportState, Server, Undone } from './server';
 import { within } from './useMix';
 import { RADIUS } from './sizes';
@@ -110,13 +110,13 @@ export function ImportHistory({ server, mixId, list, onList, onOpen, running, on
         return (
           <Appear key={one.id} delay={Math.min(place, 8) * 40}>
             <View testID={`entry-${one.id}`} style={styles.entry}>
-              <Springy style={styles.open} onPress={() => onOpen(one)} accessibilityLabel={one.name}>
+              <Still style={styles.open} onPress={() => onOpen(one)} accessibilityLabel={one.name}>
                 <View testID={`dot-${one.id}`} style={[styles.dot, { backgroundColor: one.kind === 'spotify' ? colors.me : colors.her }]} />
                 <View style={styles.words}>
                   <Text style={styles.name} numberOfLines={1}>{one.name}</Text>
                   <Text style={styles.soft}>{state?.undone ? 'Undone' : outcome(one.songs)} · {day(new Date(one.at))}</Text>
                 </View>
-              </Springy>
+              </Still>
               {/* empty on a line with no Undo, so every arrow stays in one column */}
               <View testID={`undo-slot-${one.id}`} style={styles.slot}>
                 {state?.canUndo && (

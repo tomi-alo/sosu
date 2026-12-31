@@ -189,3 +189,26 @@ test('while the rest of a long Mix is built, a spinner shows instead of the end 
   expect(screen.queryByLabelText('Loading songs')).toBeNull();
   expect(screen.getByText('End of playlist')).toBeTruthy();
 });
+
+test('tapping Cancel while the page leaves after Remove does not call the removal off', async () => {
+  await openAppFresh();
+  await select();
+  await tap('Calm Down');
+  // as on the phone: a second slide stops the first, which then reports that it did not finish
+  const downs: ((result: { finished: boolean }) => void)[] = [];
+  const real = Animated.timing;
+  spies.push(jest.spyOn(Animated, 'timing').mockImplementation((value, config) => {
+    if (config.duration !== SLIDE_DOWN) return real(value, config);
+    return { start: (done: (result: { finished: boolean }) => void) => (downs.at(-1)?.({ finished: false }), downs.push(done)), stop() {}, reset() {} } as never;
+  }));
+  await fireEvent.press(screen.getByLabelText('Remove 1'));
+  await wait(10);
+  await choose('Remove');
+  await wait(10);
+  await fireEvent.press(screen.getByText('Cancel'));
+  await wait(10);
+  await act(async () => downs.at(-1)!({ finished: true }));
+  await wait(900);
+  expect(screen.queryByTestId('select-page')).toBeNull();
+  expect(screen.queryByTestId('row-Calm Down')).toBeNull();
+});

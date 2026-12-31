@@ -134,6 +134,7 @@ export default function App({ server, player = null, library = null, onSignOut }
     return () => cancelAnimationFrame(tick);
   }, [selecting]);
   function stopPicking(after?: () => void) {
+    if (leaving) return; // a second slide would stop the first, and drop what was to happen after it
     if (still) {
       setSelection(null);
       return after?.();

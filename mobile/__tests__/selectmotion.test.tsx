@@ -2,7 +2,7 @@
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import { AccessibilityInfo, Animated, StyleSheet } from 'react-native';
 import { manySongs, standInServer } from '../standIn';
-import { openAppFresh, press, server, startApp, wait } from '../test-utils/helpers';
+import { choose, openAppFresh, press, server, startApp, wait } from '../test-utils/helpers';
 
 const spies: jest.SpyInstance[] = [];
 // the phone's Reduce Motion is off unless a test turns it on
@@ -149,4 +149,31 @@ test('at the 500 limit, All has done all it can, so it reads None', async () => 
   await select();
   await press(screen.getByText('All'));
   expect(screen.getByText('None')).toBeTruthy();
+});
+
+// building a long Mix's rows is what froze the screen before the page could move
+test('a long Mix is built a screenful at first, and the rest once the page is up', async () => {
+  await startApp(standInServer({ songs: manySongs(100) }));
+  const finish = holdFades();
+  await fireEvent.press(screen.getByText('Select'));
+  await wait(50);
+  expect(screen.getAllByTestId(/^tick-/).length).toBeLessThanOrEqual(15);
+  await finish();
+  expect(screen.getAllByTestId(/^tick-/)).toHaveLength(100);
+});
+
+test('Remove slides the page down like Cancel, with the songs still on it as it goes', async () => {
+  await openAppFresh();
+  await select();
+  await tap('Calm Down');
+  const finish = holdFades();
+  await fireEvent.press(screen.getByLabelText('Remove 1'));
+  await wait(10);
+  await choose('Remove'); // the card asking to be sure
+  await wait(10);
+  expect(screen.getByTestId('select-page')).toBeTruthy(); // still on its way out
+  expect(screen.getByTestId('tick-Calm Down')).toBeTruthy(); // and nothing has been pulled off it
+  await finish();
+  expect(screen.queryByTestId('select-page')).toBeNull();
+  expect(screen.queryByTestId('row-Calm Down')).toBeNull();
 });

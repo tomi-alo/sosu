@@ -109,11 +109,14 @@ export default function App({ server, player = null, library = null, onSignOut }
   const still = useReduceMotion();
   const drop = useRef(new Animated.Value(1)).current;
   const [leaving, setLeaving] = useState(false);
-  const [, setLanded] = useState(0);
+  const [landed, setLanded] = useState(false);
+  // a screenful to move with: building every row of a long Mix froze the phone until the slide was over
+  const SCREENFUL = 12;
   const { height } = useWindowDimensions();
   function startPicking() {
     drop.setValue(still ? 0 : 1);
     setLeaving(false);
+    setLanded(!!still);
     setSelection(new Set());
   }
   // Only once the page is there: building a long Mix's rows takes longer than the slide, which then never showed
@@ -124,18 +127,22 @@ export default function App({ server, player = null, library = null, onSignOut }
       Animated.timing(drop, { toValue: 0, duration: 320, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(({ finished }) => {
         if (!finished) return;
         drop.setValue(0); // the phone moved it without React, so tell React where it ended
-        setLanded((n) => n + 1);
+        setLanded(true);
       }),
     );
     return () => cancelAnimationFrame(tick);
   }, [selecting]);
-  function stopPicking() {
-    if (still) return setSelection(null);
+  function stopPicking(after?: () => void) {
+    if (still) {
+      setSelection(null);
+      return after?.();
+    }
     setLeaving(true);
     Animated.timing(drop, { toValue: 1, duration: 260, easing: Easing.in(Easing.cubic), useNativeDriver: true }).start(({ finished }) => {
       if (!finished) return;
       setSelection(null);
       setLeaving(false);
+      after?.();
     });
   }
   useEffect(() => {
@@ -561,8 +568,7 @@ export default function App({ server, player = null, library = null, onSignOut }
   async function askRemoveChosen() {
     const ids = chosen;
     if (!(await cardAbout({ songs: ids }, () => ask(removeRequest(`Remove ${ids.length} ${ids.length === 1 ? 'song' : 'songs'}?`))))) return;
-    setSelection(null);
-    mix.removeSongs(ids);
+    stopPicking(() => mix.removeSongs(ids)); // after the page is gone, so nothing is pulled off it on the way down
   }
 
   const tooMany = () => notice(`You can remove ${MOST_REMOVED} songs at a time`, { bad: true });
@@ -893,7 +899,7 @@ export default function App({ server, player = null, library = null, onSignOut }
       <ScrollView contentContainerStyle={[styles.content, styles.contentPicking]}>
         <View>
           <View style={styles.header}>
-            <Springy style={styles.pickSide} onPress={stopPicking} accessibilityRole="button">
+            <Springy style={styles.pickSide} onPress={() => stopPicking()} accessibilityRole="button">
               <Text style={styles.pickCancel}>Cancel</Text>
             </Springy>
             <Text style={styles.pickMix} numberOfLines={1}>{onlyName ? `${mixName} · ${onlyName}'s` : mixName}</Text>
@@ -903,7 +909,7 @@ export default function App({ server, player = null, library = null, onSignOut }
           </View>
           <Text style={styles.pickCount}>{chosen.length} selected</Text>
         </View>
-        {shown.map((song) => (
+        {(landed ? shown : shown.slice(0, SCREENFUL)).map((song) => (
           <View key={song.id}>{songRow(song, '', true)}</View>
         ))}
         <Text style={styles.end}>{shown.length ? 'End of playlist' : `No songs from ${listOf ? orangeName : blueName} here yet`}</Text>

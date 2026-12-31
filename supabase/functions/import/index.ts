@@ -15,6 +15,7 @@ serve(async (request, body) => {
   try {
     if (body.action === "playlists") return { playlists: await myPlaylists(person) };
     const mixId = await requireMember(person, body.mix_id);
+    if (body.action === "songs") return { songs: await listSongs(person, body.playlist_id) };
     if (!ok(await db.rpc("claim_import", { p_mix: mixId }))) {
       throw new SosuError(CODE.importRunning, "An import is already running. Wait a moment.", 409);
     }
@@ -59,6 +60,24 @@ async function spotifySongs(id: string) {
 
 const MAX_PICKED = 2000;
 
+// One of his playlists, to tick songs in.
+async function listSongs(person: Person, id: unknown) {
+  onlyTomi(person);
+  if (typeof id !== "string" || !/^\w+$/.test(id)) throw new SosuError("bad_request", "Which playlist?");
+  return (await spotifySongs(id)).map((s) => ({
+    id: s.spotify_track_id, title: s.title, artist: s.artist, isrc: s.isrc, seconds: Math.round(s.duration_ms / 1000), image: s.image_url,
+  }));
+}
+
+// The songs he ticked. Anything odd is refused: it must never fall back to the whole playlist.
+function ticked(only: unknown, ids: string[]) {
+  if (only === undefined) return null;
+  if (ids.length !== 1 || !Array.isArray(only) || !only.length || only.length > MAX_PICKED || only.some((id) => typeof id !== "string")) {
+    throw new SosuError("bad_request", "Which songs?");
+  }
+  return new Set<string>(only);
+}
+
 const words = (text: unknown) =>
   typeof text === "string" && text.trim() !== "" && text.length <= 300 && !/\p{Cc}/u.test(text) && text.isWellFormed(); // half a character breaks the database
 
@@ -93,6 +112,7 @@ async function run(person: Person, mixId: string, body: any) {
     throw new SosuError("bad_request", "Which playlists?");
   }
   if (ids.length) onlyTomi(person);
+  const only = ticked(body.only, ids as string[]);
   if (body.apple_link !== undefined) playlistPath(body.apple_link);
   // older builds send none, and their imports are not written down
   const runId: unknown = body.run_id;
@@ -126,31 +146,36 @@ async function run(person: Person, mixId: string, body: any) {
     : link ? await read("apple", () => playlistSongs(link)) : [];
   const his = [];
   for (const id of ids as string[]) {
-    his.push({ id, songs: await read(id, () => spotifySongs(id)) });
+    const songs = await read(id, () => spotifySongs(id));
+    const wanted = only ? songs.filter((song) => only.has(song.spotify_track_id)) : songs;
+    if (only && songs.length && !wanted.length) throw new SosuError("bad_request", "Those songs are not in that playlist.");
+    his.push({ id, songs: wanted });
   }
   if (firstFailure && sources.every((s) => !s.ok)) throw firstFailure;
 
   const people = ok(await db.from("people").select("user_id, service"))!;
   const ownerOf = (service: string) => people.find((p) => p.service === service)?.user_id;
   // one line in the history for each source that could be read
-  async function note(kind: "link" | "spotify" | "library", source: string): Promise<string | null> {
+  async function note(kind: "link" | "spotify" | "library", source: string, picked: boolean, songs: any[]): Promise<string | null> {
     if (!runId) return null;
     const name = (typeof body.name === "string" && body.name.trim()) || (kind === "spotify" ? "Spotify playlist" : "Apple Music playlist");
     return ok(await db.from("imports").upsert(
-      { mix_id: mixId, run_id: runId, person_id: person.id, kind, source, name: name.slice(0, 100) },
+      { mix_id: mixId, run_id: runId, person_id: person.id, kind, source, name: name.slice(0, 100), picked,
+        songs: songs.map((s) => ({ id: s.spotify_track_id, title: s.title, artist: s.artist })) },
       { onConflict: "mix_id,run_id,source" },
     ).select("id").single())!.id;
   }
   let added = 0;
   if (hers.length) {
-    const p_import = picked ? await note("library", `library:${picked.id}`) : await note("link", link!);
-    added += ok(await db.rpc("import_songs", { p_mix: mixId, p_owner: ownerOf(SERVICE.apple), p_source: "apple_playlist", p_songs: hers, p_import }))!;
+    const p_revive = body.apple_playlist?.picked === true;
+    const p_import = picked ? await note("library", `library:${picked.id}`, p_revive, hers) : await note("link", link!, false, hers);
+    added += ok(await db.rpc("import_songs", { p_mix: mixId, p_owner: ownerOf(SERVICE.apple), p_source: "apple_playlist", p_songs: hers, p_import, p_revive }))!;
     if (link) ok(await db.from("mixes").update({ apple_link: link }).eq("id", mixId));
   }
   for (const { id, songs } of his) {
     if (!songs.length) continue; // it could not be read
-    const p_import = await note("spotify", id);
-    added += ok(await db.rpc("import_songs", { p_mix: mixId, p_owner: ownerOf(SERVICE.spotify), p_source: "spotify_playlist", p_songs: songs, p_import }))!;
+    const p_import = await note("spotify", id, !!only, songs);
+    added += ok(await db.rpc("import_songs", { p_mix: mixId, p_owner: ownerOf(SERVICE.spotify), p_source: "spotify_playlist", p_songs: songs, p_import, p_revive: !!only }))!;
   }
 
   // Matching is the slow part, so each call does a batch and says how many are left.

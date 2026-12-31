@@ -97,6 +97,7 @@ export function musicWorld(fake: Fake) {
       world.shuffle = call.query.get("state") === "true";
       return { status: 204 };
     }
+    if (path === "/me/player/repeat") return world.player ? { status: 204 } : { status: 404 };
     if (path === "/me/player/seek") {
       if (!world.player) return { status: 404 };
       world.player.progress_ms = Number(call.query.get("position_ms"));

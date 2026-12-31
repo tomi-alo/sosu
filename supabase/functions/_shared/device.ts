@@ -36,4 +36,6 @@ export async function play(deviceId: string, what?: object) {
   }
   if (reply.status === 404) throw noDevice();
   if (reply.status >= 300) throw new SosuError("spotify_refused", "Spotify would not start the music.", 502);
+  // The Mix must never just run out. Not worth failing a start that has already worked.
+  await spotify("PUT", `/me/player/repeat?state=context&device_id=${encodeURIComponent(deviceId)}`).catch(() => {});
 }

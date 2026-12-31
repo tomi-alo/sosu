@@ -204,3 +204,43 @@ test("her phone counts as listening for 10 seconds", async () => {
     await invoke("player", world.tomi, { mix_id: world.carMix, action: "end" });
   }
 });
+
+const quietFor = (hours: number) =>
+  admin.update("sessions", "ended_at=is.null", { last_activity_at: new Date(Date.now() - hours * 3_600_000).toISOString() });
+const REPEAT = "PUT /spotify/me/player/repeat";
+
+// Her phone pauses as soon as it is told the session is over, so a time limit that ends it stops the music.
+test("her sleeping phone is never cut off by a quiet time limit, playing or paused", async () => {
+  for (const playing of [true, false]) {
+    await onAux(world.her);
+    await report(world.her, { p_playing: playing });
+    await quietFor(24);
+    assert.ok((await rpc("current_drive", world.her)).body, `gone when she woke, playing: ${playing}`);
+    assert.equal((await report(world.her, { p_playing: playing })).host, true);
+    await player(world.tomi, "end");
+    assert.equal(await drive(), undefined, "End still ends it");
+  }
+});
+
+test("his quiet session still closes, without pausing Spotify", async () => {
+  await onAux(world.tomi);
+  await quietFor(2);
+  await rpc("current_drive", world.tomi);
+  assert.equal(await drive(), undefined);
+  assert.equal(fake.to("PUT /spotify/me/player/pause").length, 0);
+});
+
+test("on his Spotify the Mix starts over after the last song, shuffled or not", async () => {
+  for (const shuffle of [false, true]) {
+    fake.calls.length = 0;
+    await onAux(world.tomi, { shuffle });
+    assert.equal(fake.to(REPEAT).at(-1)?.query.get("state"), "context", `shuffle: ${shuffle}`);
+    await player(world.tomi, "end");
+  }
+});
+
+test("Spotify refusing to repeat does not stop the session starting", async () => {
+  fake.on(REPEAT, { status: 500 });
+  await onAux(world.tomi);
+  assert.equal(music.player!.is_playing, true);
+});

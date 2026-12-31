@@ -412,6 +412,7 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
       if (action !== 'play' && action !== 'seek') return; // letting go of the hold starts the music
     }
     version.current++;
+    if (action === 'next' || action === 'previous' || action === 'play') sought.current = null; // that was for the song being left
     want(next);
     const back = action === 'previous';
     const skip: Skip | null = action !== 'next' && !back ? null

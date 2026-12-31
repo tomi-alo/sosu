@@ -150,3 +150,11 @@ test("Spotify failing part way keeps what went, and the next sync takes the rest
   await invoke("on-aux", world.tomi, { mix_id: world.carMix });
   assert.deepEqual(playlist(), [one.uri, two.uri, three.uri]);
 });
+
+test("a song added from search says so, even when the Spotify copy cannot be updated just then", async () => {
+  const extra = track("Extra", "Guest");
+  fake.on("POST /spotify/playlists/made1/items", { status: 503 });
+  const reply = await invoke("add-song", world.tomi, { mix_id: world.carMix, to: "mix", track: { spotify_track_id: extra.id, title: "Extra", artist: "Guest", duration_ms: 1000 } });
+  assert.equal(reply.status, 200, reply.text);
+  assert.equal((await songs()).some((song) => song.title === "Extra"), true);
+});

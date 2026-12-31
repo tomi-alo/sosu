@@ -58,6 +58,9 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
     let kept: string | null = null; // the anchor as last saved
     const saved: Promise<Place | null> = AsyncStorage.getItem(PLACE).then((text) => text && JSON.parse(text)).catch(() => null);
     const played = new Set<string>(); // queue items this phone has started
+    const seen = new Set<string>(); // queue items noticed so far
+    const again = new Set<string>(); // ones asking for the song that was playing when they were added
+    let at = 0; // how far into the song the last look was
     let playing: string | null = null;
     let before: string | null = null; // the song ahead of this one
     let wentBack = false;
@@ -103,7 +106,7 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
 
     // the queue first, then on down the Mix from the last song of it that was reached
     function upcoming(current: string | null): Wanted[] {
-      const waiting = queue.filter((item) => item.status === 'waiting' && !played.has(item.id) && item.trackId !== current);
+      const waiting = queue.filter((item) => item.status === 'waiting' && !played.has(item.id) && (item.trackId !== current || again.has(item.id)));
       const at = order.findIndex((song) => song.trackId === anchor);
       const rest = [...order.slice(at + 1), ...order.slice(0, Math.max(at, 0))].filter(
         (song) => song.trackId !== current && !waiting.some((item) => item.trackId === song.trackId),
@@ -184,11 +187,29 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
       ahead = ahead.slice(at + 1);
     }
 
+    // The queued copy of the playing song has begun: the track is the same, so only the clock going
+    // from the end back to the start shows it.
+    function repeated(current: string | null, progressMs: number) {
+      const length = (order.find((s) => s.trackId === current) ?? queue.find((row) => row.trackId === current))?.seconds ?? 0;
+      const over = current === playing && ahead[0]?.trackId === current && at > length * 1000 - 10000 && progressMs < 10000;
+      at = progressMs;
+      if (!over) return;
+      const item = queue.find((row) => row.trackId === current && row.status === 'waiting' && !played.has(row.id));
+      if (item) played.add(item.id);
+      ahead = ahead.slice(1);
+    }
+
     async function turn() {
       await read();
       if (drive?.sessionId === sessionId) await load(drive);
       const state = await player!.state();
       const last = playing;
+      for (const item of queue) {
+        if (seen.has(item.id)) continue;
+        seen.add(item.id);
+        if (item.trackId === state.trackId) again.add(item.id);
+      }
+      repeated(state.trackId, state.progressMs);
       notice(state.trackId);
       keep();
       if (state.trackId) {

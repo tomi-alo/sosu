@@ -13,7 +13,7 @@ import { SongRow } from './SongRow';
 import { ask, askEither, askName, CardHost, cardOpen, dismissCard, notice, pick, UnlessCard } from './Cards';
 import { ShuffleButton } from './ShuffleButton';
 import { Sidebar, type Mode } from './Sidebar';
-import { useEffect, useRef, useState, useDeferredValue } from 'react';
+import { useEffect, useRef, useState, useDeferredValue, useMemo } from 'react';
 import { ActivityIndicator, Animated, AppState, Easing, Image, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, useWindowDimensions, View } from 'react-native';
 import type { QueueSong } from './CircleQueue';
 import { Search } from './Search';
@@ -35,6 +35,7 @@ import { SERVICE, SERVICE_NAME } from './words';
 import { CONTROL, RADIUS, FLOATING } from './sizes';
 import { NoArt } from './NoArt';
 import { mixStats } from './mixStats';
+import { remembering } from './remembering';
 
 const COVER_LOOKUPS = 30; // Apple's free search allows only so many a minute
 const MOST_REMOVED = 500; // what one call to the server takes
@@ -43,7 +44,8 @@ type Props = { server: Server; player?: ApplePlayer | null; library?: AppleLibra
 type Question = 'start' | 'end' | 'take' | 'join';
 type Wish = { song?: MixSong; queue?: MixSong; play?: boolean }; // what you were doing when asked to join
 
-export default function App({ server, player = null, library = null, onSignOut }: Props) {
+export default function App({ server, player: native = null, library = null, onSignOut }: Props) {
+  const player = useMemo(() => native && remembering(native), [native]);
   const mix = useMix(server, player);
   useAppleHost(server, player, { home: mix.home, drive: mix.drive, queue: mix.queue, held: mix.onHold });
   const join = useJoin(mix.drive, mix.home?.me.id);

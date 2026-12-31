@@ -27,7 +27,11 @@ type Song = ReturnType<typeof readTrack>;
 
 async function toMix(person: Person, mixId: string, song: Song) {
   const added = ok(await db.rpc("import_songs", { p_mix: mixId, p_owner: person.id, p_source: "search", p_songs: [song] }));
-  await syncPlaylistInTurn(mixId);
+  try {
+    await syncPlaylistInTurn(mixId);
+  } catch (error) {
+    if (!(error instanceof SosuError)) throw error; // Spotify is in trouble: the song is in, and the next sync copies it
+  }
   return { already: added === 0 };
 }
 

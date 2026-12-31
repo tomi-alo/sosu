@@ -1,7 +1,7 @@
 // The Add button: find any song, put it in the Mix on screen or play it next.
 import { Ionicons } from '@expo/vector-icons';
 import { useRef, useState } from 'react';
-import { Image, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { Image, Keyboard, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler';
 import Reanimated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -14,9 +14,9 @@ import { NoArt } from './NoArt';
 
 type Colors = { background: string; card: string; text: string; soft: string; line: string };
 
-type Props = { server: Server; mixId: string; mixName: string; queueMixId: string; driving: boolean; colors: Colors; onClose: () => void; onAdded: () => void };
+type Props = { server: Server; mixId: string; mixName: string; queueMixId: string; driving: boolean; colors: Colors; onClose: () => void; onAdded: () => void; onQueued: () => void };
 
-export function Search({ server, mixId, mixName, queueMixId, driving, colors, onClose, onAdded }: Props) {
+export function Search({ server, mixId, mixName, queueMixId, driving, colors, onClose, onAdded, onQueued }: Props) {
   const [q, setQ] = useState('');
   const [results, setResults] = useState<Track[] | null>(null);
   const [note, setNote] = useState('');
@@ -72,13 +72,15 @@ export function Search({ server, mixId, mixName, queueMixId, driving, colors, on
     const tap = `${to} ${track.spotify_track_id}`;
     if (waiting.current.has(tap)) return;
     waiting.current.add(tap);
+    if (to === 'queue') Keyboard.dismiss(); // the pill sits where the keyboard would be
     sent.current = sent.current.then(() => send(track, to)).finally(() => void waiting.current.delete(tap));
   }
 
   async function send(track: Track, to: 'mix' | 'queue') {
     try {
       const reply = await server.addSong(to === 'queue' ? queueMixId : mixId, to, track);
-      notice(to === 'queue' ? 'Added to the queue' : reply.already ? `Already in ${mixName}` : `Added to ${mixName}`);
+      if (to === 'queue') onQueued();
+      else notice(reply.already ? `Already in ${mixName}` : `Added to ${mixName}`);
       onAdded();
     } catch (error) {
       const unsure = to === 'queue' && (error as ServerError).code === CODE.offline;

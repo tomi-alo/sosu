@@ -25,6 +25,7 @@ import { useAppleHost } from './useAppleHost';
 import { useImport } from './useImport';
 import { useJoin } from './useJoin';
 import { JoinSheet, LiveBar } from './JoinSession';
+import { QueuePill } from './QueuePill';
 import { MakeMix, NoMixes } from './NoMixes';
 import { NoSongs } from './NoSongs';
 import { useMix } from './useMix';
@@ -892,7 +893,8 @@ export default function App({ server, player: native = null, library = null, onS
       </Modal>
 
       <Modal visible={searching} animationType="slide" transparent onRequestClose={() => setSearching(false)}>
-        {mix.mixId && <Search server={server} mixId={mix.mixId} mixName={mixName} queueMixId={here?.mixId ?? mix.mixId} driving={!!here} colors={colors} onClose={() => setSearching(false)} onAdded={mix.reload} />}
+        {mix.mixId && <Search server={server} mixId={mix.mixId} mixName={mixName} queueMixId={here?.mixId ?? mix.mixId} driving={!!here} colors={colors} onClose={() => setSearching(false)} onAdded={mix.reload} onQueued={() => say('Added to the queue')} />}
+        {searching && <QueuePill show={noteShown} words={note} tint={isTomi ? colors.me : colors.her} low colors={colors} />}
         {searching && <CardHost colors={colors} />}
       </Modal>
 
@@ -946,15 +948,7 @@ export default function App({ server, player: native = null, library = null, onS
           <JoinSheet name={herName} tint={hostColour} colors={colors} onJoin={join.join} onNotNow={join.notNow} />
         </UnlessCard>
       )}
-      {/* the note spans the screen's width, so it must not take the touches meant for the songs under it */}
-      <View testID="queued-note" pointerEvents="none" style={[styles.notePlace, !here && styles.noteLow]}>
-        <Pop show={noteShown}>
-          <View style={styles.note} accessibilityLiveRegion="polite">
-            <Ionicons name="checkmark-circle" size={18} color={isTomi ? colors.me : colors.her} />
-            <Text style={styles.body}>{note}</Text>
-          </View>
-        </Pop>
-      </View>
+      {!searching && <QueuePill show={noteShown} words={note} tint={isTomi ? colors.me : colors.her} low={!here} colors={colors} />}
       <Modal visible={editText !== null} animationType="fade" transparent onRequestClose={() => setEditing(null)}>
         <Pressable style={styles.editVeil} onPress={() => setEditing(null)} accessibilityLabel="Stop editing" />
         <View style={styles.editBox}>
@@ -1037,7 +1031,6 @@ const makeStyles = (colors: typeof dark) =>
     toggle: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
     avatar: { overflow: 'hidden', width: 44, height: 44, borderRadius: 22, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
     avatarLetter: { color: colors.text, fontSize: 17, fontWeight: '600' },
-    body: { color: colors.text, fontSize: 15 },
     soft: { color: colors.soft, fontSize: 14, marginTop: 4 },
     coverShadow: { marginTop: 24, borderRadius: RADIUS.large, backgroundColor: colors.card, shadowColor: '#000', shadowOpacity: isDark(colors) ? 0.6 : 0.22, shadowRadius: 16, shadowOffset: { width: 0, height: 10 } },
     cover: { width: '100%', aspectRatio: 4 / 3, borderRadius: RADIUS.large, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
@@ -1065,9 +1058,6 @@ const makeStyles = (colors: typeof dark) =>
     songTitle: { color: colors.text, fontSize: 16 },
     aux: { position: 'absolute', left: 20, right: 20, bottom: 40, height: CONTROL.main, borderRadius: RADIUS.large, overflow: 'hidden', backgroundColor: colors.aux, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' },
     auxDot: { width: 10, height: 10, borderRadius: 5 },
-    notePlace: { position: 'absolute', left: 0, right: 0, bottom: 184, alignItems: 'center' },
-    noteLow: { bottom: 112 }, // no mini player under it
-    note: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 40, paddingHorizontal: 16, borderRadius: 20, backgroundColor: colors.card },
     askVeil: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: VEIL },
     askPlace: { position: 'absolute', left: 12, right: 12, bottom: 24 },
     ask: { padding: 24, borderRadius: RADIUS.sheet, backgroundColor: colors.card, gap: 12 },

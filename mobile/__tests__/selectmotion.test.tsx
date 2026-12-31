@@ -51,6 +51,20 @@ test('Select brings its page up from the bottom, with the Mix still there above 
   expect(screen.queryByLabelText('Add songs')).toBeNull();
 });
 
+// started any sooner, a long Mix is still being built while the time runs out, and the page just appears
+test('Select starts moving only once its page is there', async () => {
+  await openAppFresh();
+  const real = Animated.timing;
+  const there: boolean[] = [];
+  spies.push(jest.spyOn(Animated, 'timing').mockImplementation((value, config) => {
+    const slide = real(value, config);
+    if (config.duration !== SLIDE_UP) return slide;
+    return { ...slide, start: (done) => (there.push(!!screen.queryByTestId('select-page')), slide.start(done)) };
+  }));
+  await select();
+  expect(there).toEqual([true]);
+});
+
 test('Cancel slides it back down, and the Mix is already there', async () => {
   await openAppFresh();
   await select();

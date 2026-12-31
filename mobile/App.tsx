@@ -115,12 +115,20 @@ export default function App({ server, player = null, library = null, onSignOut }
     drop.setValue(still ? 0 : 1);
     setLeaving(false);
     setSelection(new Set());
-    if (!still) Animated.timing(drop, { toValue: 0, duration: 320, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(({ finished }) => {
-      if (!finished) return;
-      drop.setValue(0); // the phone moved it without React, so tell React where it ended
-      setLanded((n) => n + 1);
-    });
   }
+  // Only once the page is there: building a long Mix's rows takes longer than the slide, which then never showed
+  useEffect(() => {
+    if (!selecting || still) return;
+    // and one screen tick more: the rows are React's before they are the phone's
+    const tick = requestAnimationFrame(() =>
+      Animated.timing(drop, { toValue: 0, duration: 320, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(({ finished }) => {
+        if (!finished) return;
+        drop.setValue(0); // the phone moved it without React, so tell React where it ended
+        setLanded((n) => n + 1);
+      }),
+    );
+    return () => cancelAnimationFrame(tick);
+  }, [selecting]);
   function stopPicking() {
     if (still) return setSelection(null);
     setLeaving(true);

@@ -141,7 +141,13 @@ async function takeOver(person: Person, mixId: string, drive: any): Promise<bool
   }
   const device = await chooseDevice();
   await claim(device.name); // claimed first, so her phone hears "stop" no later than his starts
-  await playSaved(mixId, drive, device);
+  try {
+    await playSaved(mixId, drive, device);
+  } catch (error) {
+    // the session is his already and her phone has stopped, so say how to get the music back
+    if (!(error instanceof SosuError) || error.code === CODE.noDevice || error.code === CODE.reconnectSpotify) throw error;
+    throw new SosuError(error.code, "Spotify did not start. Tap a song to start it here.", error.status);
+  }
   return !drive.looked_at || Date.now() - Date.parse(drive.looked_at) > HER_PHONE_AWAKE_MS; // her phone was not listening
 }
 

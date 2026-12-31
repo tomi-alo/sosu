@@ -350,3 +350,16 @@ test("only sosu's own songs keep a session alive: his other listening does not",
   assert.equal((await active()).length, 0);
   assert.equal(music.player!.is_playing, true, "and nobody's music is paused");
 });
+
+test("if his Spotify will not start when he takes over, he is told to tap a song, and tapping one works", async () => {
+  await onAux(world.her);
+  fake.on(PLAY, { status: 403 });
+  const reply = await invoke("on-aux", world.tomi, { mix_id: world.carMix, take_over: true });
+  assert.notEqual(reply.status, 200, reply.text);
+  assert.match(reply.body.error.message, /Tap a song to start it here/);
+  fake.reset();
+  const [song] = await admin.select("mix_songs", "order=position&limit=1");
+  const tap = await invoke("player", world.tomi, { mix_id: world.carMix, action: "play", song_id: song.id });
+  assert.equal(tap.status, 200, tap.text);
+  assert.equal(music.player!.item.id, song.spotify_track_id);
+});

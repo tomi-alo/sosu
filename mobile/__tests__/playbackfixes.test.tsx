@@ -141,3 +141,17 @@ test('after Previous the song just left comes next', async () => {
   await seconds(5);
   expect(titles()[1]).toBe(left);
 });
+
+test('his Next onto a queued song plays it once and takes it off the queue', async () => {
+  const { fake, at, titles } = await herOnAux();
+  const queued = fake.state.songs[6];
+  await fake.queueAdd('mix', queued.id);
+  await seconds(5);
+  const [{ id }] = fake.state.queue;
+  fake.state.commands.push({ action: 'next', trackId: null, itemId: null });
+  await seconds(5);
+  expect(titles()[0]).toBe(queued.title);
+  expect(waitingFor(fake, [id])).toBe(0);
+  await ends(at);
+  expect(titles().slice(0, 2)).not.toContain(queued.title); // it is in the Mix too, so it comes round in its turn
+});

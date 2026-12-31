@@ -147,8 +147,10 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
     async function run(command: HostCommand) {
       if (command.action === 'pause') await player!.pause();
       if (command.action === 'resume') await player!.play();
-      if (command.action === 'next') await player!.next();
-      if (command.action === 'previous') await player!.previous();
+      if (command.action === 'next' || command.action === 'previous') {
+        await player![command.action]();
+        notice((await player!.state()).trackId); // before the list is lined up again for the new song
+      }
       if (command.action === 'seek') {
         // the same songs from a new place, so nothing in the queue counts as played or skipped
         const state = await player!.state();

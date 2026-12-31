@@ -6,11 +6,11 @@ import { Door } from './Door';
 import { appleLibrary, applePlayer } from './modules/apple-player';
 import { supabaseServer } from './server';
 import { SignIn } from './SignIn';
-import { standInServer } from './standIn';
+import { trialServer } from './standIn';
 import { supabase } from './supabase';
 
 // pretend songs only while developing: a real build with no settings must say so
-const server = supabase ? supabaseServer(supabase) : __DEV__ ? standInServer() : null;
+const server = supabase ? supabaseServer(supabase) : __DEV__ ? trialServer() : null;
 
 export default function Root() {
   const [signedIn, setSignedIn] = useState<boolean | null>(null); // null = still looking for a saved sign-in

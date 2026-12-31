@@ -247,3 +247,23 @@ export function standInServer(options: Options = {}) {
   };
   return Object.assign(server, { state });
 }
+
+// A fuller pretend server for trying screens by hand: long lists to scroll, and playlists that are only partly in the Mix.
+export function trialServer() {
+  const pool = manySongs(90);
+  const server = standInServer({ songs: pool.filter((_, i) => i % 3 === 0) });
+  const lists = ['Drive', 'Gym', 'Late night', 'Sunday', 'Afrobeats', 'Throwbacks', 'Focus', 'Party', 'Rainy day', 'Summer', 'Road songs', 'Sleep'].map((name, i) => ({
+    id: `p${i + 1}`, name, songs: i ? pool.slice(i * 5, i * 5 + 30) : pool,
+  }));
+  server.playlists = async () => lists.map((list) => ({ ...list, songs: list.songs.length }));
+  server.playlistSongs = async (_mixId, id) => lists.find((list) => list.id === id)!.songs.map((s) => ({ id: s.trackId, title: s.title, artist: s.artist, isrc: s.isrc, seconds: s.seconds, image: s.image }));
+  ['Road Trip', 'Gym Mix', 'Chill Mix', 'Party Mix', 'Morning', 'Study', 'Beach', 'Winter', 'Oldies'].forEach((name, i) => {
+    server.state.mixes.push({ id: `m${i}`, name });
+    server.state.added[`m${i}`] = pool.slice(i * 8, i * 8 + 20);
+  });
+  server.state.imports = lists.map((list, i) => ({
+    id: `i${i}`, kind: i % 2 ? 'link' : 'spotify', source: list.id, name: list.name, at: new Date(Date.now() - i * 86400000).toISOString(),
+    songs: list.songs.slice(0, 12).map(({ title, artist, image }) => ({ title, artist, image, status: 'matched' })),
+  }));
+  return server;
+}

@@ -17,6 +17,7 @@ async function pick(...names: string[]) {
   await press(screen.getByLabelText('Our playlists'));
   for (const name of names) await press(screen.getByLabelText(name));
   await press(screen.getByText(`Import ${names.length}`));
+  await choose('Yes, import all');
 }
 
 test('an empty Mix offers the playlists instead of crashing', async () => {

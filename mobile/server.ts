@@ -44,6 +44,9 @@ export type ImportReply = {
 export type ApplePlaylist = { id: string; picked?: true; total?: number; songs: { title: string; artist: string; duration_ms: number }[] };
 // one playlist the Mix has been given, and how: what Resync works from
 export type ImportedSource = { source: string; kind: 'link' | 'spotify' | 'library'; name: string; personId: string; picked: boolean; songs: number; total: number | null };
+// what can be done with a line of the history, and what was
+export type ImportState = { id: string; canUndo: boolean; undone: boolean };
+export type Undone = { removed: number; blocked: string[] }; // blocked: playlists whose songs are not all known
 export type Resync = { source: string; mode: 'picks' | 'all' };
 export type ImportedSong = { title: string; artist: string; image: string | null; status: 'matched' | 'unmatched' | 'pending' | 'duplicate' };
 export type Imported = { id: string; kind: 'link' | 'spotify' | 'library'; source: string; name: string; at: string; songs: ImportedSong[] };
@@ -81,6 +84,8 @@ export interface Server {
   importSongs(mixId: string, source: { apple_link?: string; spotify_playlist_ids?: string[]; only?: string[]; apple_playlist?: ApplePlaylist; name?: string; run_id?: string; resync?: Resync }): Promise<ImportReply>;
   importedSources(mixId: string): Promise<ImportedSource[]>;
   imports(mixId: string): Promise<Imported[]>; // newest first
+  importStates(mixId: string): Promise<ImportState[]>;
+  undoImport(mixId: string, importId: string): Promise<Undone>;
   search(q: string): Promise<Track[]>;
   addSong(mixId: string, to: 'mix' | 'queue', track: Track): Promise<{ already?: boolean }>;
 }
@@ -281,6 +286,11 @@ export function supabaseServer(client: SupabaseClient): Server {
         songs: r.songs.map((s: any) => ({ title: s.title, artist: s.artist, image: s.image_url ?? null, status: s.match_status })),
       }));
     },
+    async importStates(mixId) {
+      const rows = read(await client.rpc('import_states', { p_mix: mixId })) as any[];
+      return rows.map((r) => ({ id: r.id, canUndo: r.can_undo, undone: r.undone }));
+    },
+    undoImport: (mixId, importId) => invoke('import', { mix_id: mixId, undo: importId }),
     search: async (q) => (await invoke<{ results: Track[] }>('search', { q })).results,
     addSong: (mixId, to, track) => invoke('add-song', { mix_id: mixId, to, track }),
   };

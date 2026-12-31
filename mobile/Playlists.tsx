@@ -84,6 +84,14 @@ export function Playlists({ server, mixId, isTomi, blueName, library, run, color
     run.run([{ name: list.name, resync: { source: from.source, mode }, ...(fromPhone && { fromPhone }) }]);
   }
 
+  async function importChosen() {
+    const songs = chosen.reduce((sum, list) => sum + list.songs, 0);
+    const what = !songs ? 'all of it' : songs === 1 ? '1 song' : `all ${songs} songs`; // 0: Spotify did not say
+    if (!(await ask({ title: `Import ${what}?`, yes: 'Yes, import all' }))) return;
+    run.run(chosen.map((l) => (isTomi ? { name: l.name, spotify_playlist_ids: [l.id] } : { name: l.name, library: { id: l.id, songs: () => library!.songs(l.id) } })));
+    setPicked([]);
+  }
+
   function addLink() {
     const apple_link = link.trim();
     if (apple_link && !run.running) run.run([{ name: 'Apple Music playlist', apple_link }]);
@@ -175,12 +183,7 @@ export function Playlists({ server, mixId, isTomi, blueName, library, run, color
             </Springy>
           )}
           {chosen.length > 0 && !run.running && (
-            <Springy
-              style={[styles.add, styles.go]}
-              onPress={() => {
-                run.run(chosen.map((l) => (isTomi ? { name: l.name, spotify_playlist_ids: [l.id] } : { name: l.name, library: { id: l.id, songs: () => library!.songs(l.id) } })));
-                setPicked([]);
-              }}>
+            <Springy style={[styles.add, styles.go]} onPress={() => void importChosen()}>
               <Text style={styles.addText}>Import {chosen.length}</Text>
             </Springy>
           )}

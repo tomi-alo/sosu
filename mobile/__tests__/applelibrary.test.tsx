@@ -4,7 +4,7 @@ import { Linking } from 'react-native';
 import type { AppleLibrary, LibrarySong } from '../modules/apple-player';
 import { type ImportReply, ServerError } from '../server';
 import { standInServer } from '../standIn';
-import { press, server, startApp, wait } from '../test-utils/helpers';
+import { choose, press, server, startApp, wait } from '../test-utils/helpers';
 
 afterEach(() => jest.useRealTimers());
 
@@ -31,6 +31,7 @@ const lists = async () => {
 async function pick(...names: string[]) {
   for (const name of names) await press(screen.getByLabelText(name));
   await press(screen.getByText(`Import ${names.length}`));
+  await choose('Yes, import all');
 }
 
 test('her Apple Music playlists are listed, and permission is asked only when the page opens', async () => {

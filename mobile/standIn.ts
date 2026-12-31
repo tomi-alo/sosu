@@ -38,6 +38,7 @@ export function standInServer(options: Options = {}) {
     added: {} as Record<string, MixSong[]>, // songs of the other Mixes
     commands: [] as HostCommand[], // taps waiting for the Apple phone
     imports: [] as Imported[], // newest first
+    undone: [] as string[], // ids of imports taken back out
   };
   let made = 0;
 
@@ -210,6 +211,14 @@ export function standInServer(options: Options = {}) {
     },
     async imports() {
       return [...state.imports];
+    },
+    async importStates() {
+      return state.imports.map(({ id }) => ({ id, canUndo: !state.undone.includes(id), undone: state.undone.includes(id) }));
+    },
+    async undoImport(_mixId, id) {
+      log(`undo ${id}`);
+      state.undone.push(id);
+      return { removed: state.imports.find((one) => one.id === id)?.songs.length ?? 0, blocked: [] };
     },
     async search(q) {
       log(`search ${q}`);

@@ -153,3 +153,14 @@ test('what has been imported is read with the names the app uses', async () => {
   expect(await server.importedSources('m')).toEqual([{ source: 'p1', kind: 'spotify', name: 'Drive', personId: 'u', picked: true, songs: 1, total: 3 }]);
   expect(asked).toEqual([['imported_sources', { p_mix: 'm' }]]);
 });
+
+test('undo names the import, and the states say which lines can be undone', async () => {
+  const asked: unknown[] = [];
+  const server = client({
+    functions: { invoke: async (name: string, options: object) => (asked.push([name, options]), { data: { removed: 1, blocked: [] }, error: null }) },
+    rpc: async (name: string, args: object) => (asked.push([name, args]), { data: [{ id: 'i', can_undo: true, undone: false }], error: null }),
+  });
+  expect(await server.undoImport('m', 'i')).toEqual({ removed: 1, blocked: [] });
+  expect(await server.importStates('m')).toEqual([{ id: 'i', canUndo: true, undone: false }]);
+  expect(asked).toEqual([['import', { body: { mix_id: 'm', undo: 'i' } }], ['import_states', { p_mix: 'm' }]]);
+});

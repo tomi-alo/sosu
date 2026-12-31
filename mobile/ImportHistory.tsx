@@ -2,8 +2,9 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
+import { ask } from './Cards';
 import { Appear, Loading, Springy } from './Motion';
-import type { Imported, ImportedSong, Server } from './server';
+import type { Imported, ImportedSong, ImportState, Server, Undone } from './server';
 import { within } from './useMix';
 import { RADIUS } from './sizes';
 
@@ -29,17 +30,25 @@ type HistoryProps = {
   list: Imported[] | null; // kept by the caller, so coming back has something to show while it asks again
   onList: (list: Imported[]) => void;
   onOpen: (one: Imported) => void;
+  running: boolean;
+  onUndo: (importId: string) => Promise<Undone | null>; // null: something else is running
   colors: Colors;
 };
 
-export function ImportHistory({ server, mixId, list, onList, onOpen, colors }: HistoryProps) {
+export function ImportHistory({ server, mixId, list, onList, onOpen, running, onUndo, colors }: HistoryProps) {
   const [failed, setFailed] = useState<string | null>(null);
+  const [states, setStates] = useState<ImportState[]>([]);
+  const [said, setSaid] = useState<string | null>(null); // what the last undo came to
   const styles = makeStyles(colors);
 
   async function load() {
     setFailed(null);
     try {
-      onList(await within(server.imports(mixId), GIVE_UP_MS));
+      // without the states there is history but no Undo, which is safe
+      const asked = Promise.all([server.imports(mixId), server.importStates(mixId).catch(() => [])]);
+      const [imports, now] = await within(asked, GIVE_UP_MS);
+      setStates(now);
+      onList(imports);
     } catch (error) {
       setFailed((error as Error).message);
     }
@@ -47,6 +56,27 @@ export function ImportHistory({ server, mixId, list, onList, onOpen, colors }: H
   useEffect(() => {
     load();
   }, [mixId]);
+
+  async function undo(one: Imported) {
+    const yes = await ask({
+      title: `Undo “${one.name}”?`,
+      message: 'The songs it added leave the Mix for both of you. Songs added by hand, or in another import, stay.',
+      yes: 'Undo',
+      no: 'Keep it',
+      destructive: true,
+    });
+    if (!yes) return;
+    setSaid(null);
+    try {
+      const done = await onUndo(one.id);
+      if (!done) return;
+      if (done.blocked.length) setSaid(`Nothing removed: sosu doesn't have every song of ${done.blocked.join(', ')}. Import it again first, then undo.`);
+      else setSaid(`${done.removed} ${done.removed === 1 ? 'song' : 'songs'} removed`);
+    } catch (error) {
+      setSaid((error as Error).message);
+    }
+    load();
+  }
 
   return (
     <View style={styles.list}>
@@ -60,18 +90,29 @@ export function ImportHistory({ server, mixId, list, onList, onOpen, colors }: H
         </>
       )}
       {list?.length === 0 && <Text style={styles.soft}>Nothing imported yet</Text>}
-      {list?.map((one, place) => (
-        <Appear key={one.id} delay={Math.min(place, 8) * 40}>
-          <Springy style={styles.entry} onPress={() => onOpen(one)} accessibilityLabel={one.name}>
-            <View testID={`dot-${one.id}`} style={[styles.dot, { backgroundColor: one.kind === 'spotify' ? colors.me : colors.her }]} />
-            <View style={styles.words}>
-              <Text style={styles.name} numberOfLines={1}>{one.name}</Text>
-              <Text style={styles.soft}>{outcome(one.songs)} · {day(new Date(one.at))}</Text>
+      {said && <Text style={styles.said}>{said}</Text>}
+      {list?.map((one, place) => {
+        const state = states.find((each) => each.id === one.id);
+        return (
+          <Appear key={one.id} delay={Math.min(place, 8) * 40}>
+            <View style={styles.entry}>
+              <Springy style={styles.open} onPress={() => onOpen(one)} accessibilityLabel={one.name}>
+                <View testID={`dot-${one.id}`} style={[styles.dot, { backgroundColor: one.kind === 'spotify' ? colors.me : colors.her }]} />
+                <View style={styles.words}>
+                  <Text style={styles.name} numberOfLines={1}>{one.name}</Text>
+                  <Text style={styles.soft}>{state?.undone ? 'Undone' : outcome(one.songs)} · {day(new Date(one.at))}</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={20} color={colors.soft} />
+              </Springy>
+              {state?.canUndo && (
+                <Springy style={[styles.undo, running && styles.off]} disabled={running} onPress={() => void undo(one)} accessibilityRole="button" accessibilityLabel={`Undo ${one.name}`}>
+                  <Text style={styles.undoText}>Undo</Text>
+                </Springy>
+              )}
             </View>
-            <Ionicons name="chevron-forward" size={20} color={colors.soft} />
-          </Springy>
-        </Appear>
-      ))}
+          </Appear>
+        );
+      })}
     </View>
   );
 }
@@ -120,6 +161,11 @@ const makeStyles = (colors: Colors) =>
   StyleSheet.create({
     list: { marginTop: 12 },
     entry: { height: 72, flexDirection: 'row', alignItems: 'center', gap: 12, borderBottomWidth: 1, borderBottomColor: colors.card },
+    open: { flex: 1, height: 71, flexDirection: 'row', alignItems: 'center', gap: 12 },
+    undo: { height: 36, paddingHorizontal: 16, borderRadius: 18, backgroundColor: colors.card, justifyContent: 'center' },
+    undoText: { color: colors.text, fontSize: 14, fontWeight: '600' },
+    off: { opacity: 0.4 },
+    said: { color: colors.text, fontSize: 14, marginBottom: 8 },
     dot: { width: 10, height: 10, borderRadius: 5 },
     words: { flex: 1 },
     name: { color: colors.text, fontSize: 16 },

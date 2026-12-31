@@ -4,7 +4,7 @@ import { State } from 'react-native-gesture-handler';
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 import { type Imported, type ImportedSong, ServerError } from '../server';
 import { standInServer } from '../standIn';
-import { openAppFresh, press, server, startApp, wait } from '../test-utils/helpers';
+import { choose, openAppFresh, press, server, startApp, wait } from '../test-utils/helpers';
 
 afterEach(() => jest.useRealTimers());
 
@@ -126,6 +126,7 @@ test('an import made now is in the history', async () => {
   await lists();
   await press(screen.getByLabelText('Drive'));
   await press(screen.getByText('Import 1'));
+  await choose('Yes, import all');
   await press(screen.getByLabelText('Import history'));
   expect(screen.getByLabelText('Drive')).toBeTruthy();
 });
@@ -138,6 +139,7 @@ test('every call for one source carries the same run_id, and each source its own
   await press(screen.getByLabelText('Drive'));
   await press(screen.getByLabelText('Gym'));
   await press(screen.getByText('Import 2'));
+  await choose('Yes, import all');
   await wait(6000);
   const sent = imports.mock.calls.map(([, source]) => source);
   expect(sent.map((s) => s.name)).toEqual(['Drive', 'Drive', 'Drive', 'Gym']);

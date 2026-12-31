@@ -107,5 +107,19 @@ export function useImport(server: Server, mixId: string | undefined, onSongs: ()
     setRunning(false);
   }
 
-  return { lines, unmatched, running, run, mine, setMine, imported, setImported };
+  // an import and an undo never run together, so both use the one flag
+  async function undo(importId: string) {
+    if (busy.current || !mixId) return null;
+    busy.current = true;
+    setRunning(true);
+    try {
+      return await server.undoImport(mixId, importId);
+    } finally {
+      busy.current = false;
+      setRunning(false);
+      onSongs();
+    }
+  }
+
+  return { lines, unmatched, running, run, undo, mine, setMine, imported, setImported };
 }

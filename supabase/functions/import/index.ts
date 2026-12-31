@@ -1,6 +1,7 @@
 // run: her Apple Music link and/or Tomi's Spotify playlists into a Mix, or songs she picked on her iPhone.
 // Safe to repeat.
 // resync: brings one of those up to date, taking out what it dropped.
+// undo: takes one of your own imports back out.
 // playlists: Tomi's Spotify playlists, to choose from.
 import { playlistPath, playlistSongs } from "../_shared/apple.ts";
 import { db, ok, type Person, requireMember, requirePerson, serve, SosuError } from "../_shared/http.ts";
@@ -21,6 +22,7 @@ serve(async (request, body) => {
       throw new SosuError(CODE.importRunning, "An import is already running. Wait a moment.", 409);
     }
     try {
+      if (body.undo !== undefined) return await undo(person, mixId, body.undo);
       return body.resync === undefined ? await run(person, mixId, body) : await resync(person, mixId, body);
     } finally {
       ok(await db.from("mixes").update({ import_started_at: null }).eq("id", mixId));
@@ -123,6 +125,11 @@ async function run(person: Person, mixId: string, body: any) {
   // older builds send none, and their imports are not written down
   const runId: unknown = body.run_id;
   if (runId !== undefined && (typeof runId !== "string" || !UUID.test(runId))) throw new SosuError("bad_request", "Which import?");
+
+  // between two calls of one import, its line was undone: carrying on would put the songs back
+  if (runId && ok(await db.from("imports").select("id").eq("mix_id", mixId).eq("run_id", runId).not("undone_at", "is", null))!.length) {
+    throw new SosuError("undone", "That import was undone.", 409);
+  }
 
   // Nothing chosen means "resync her playlist". Picked songs have nothing to do with the saved link.
   let link: string | null = null;
@@ -263,7 +270,7 @@ async function resync(person: Person, mixId: string, body: any) {
     throw new SosuError("bad_request", "Resync one playlist on its own.");
   }
   const history = ok(await db.from("imports").select("id, run_id, person_id, kind, picked, resync_mode")
-    .eq("mix_id", mixId).eq("source", source).order("created_at", { ascending: false }))!;
+    .eq("mix_id", mixId).eq("source", source).is("undone_at", null).order("created_at", { ascending: false }))!;
   if (!history.length) throw new SosuError("no_such_source", "That playlist has not been imported.", 404);
   if (!history.some((line) => line.person_id === person.id)) {
     throw new SosuError("not_allowed", "Only the person who imported that playlist can resync it.", 403);
@@ -293,4 +300,15 @@ async function resync(person: Person, mixId: string, body: any) {
   // counted after matching, which can find that a removed song is still there under a new name
   const { added, removed, songs } = ok(await db.rpc("resync_counts", { p_import: line })) as { added: number; removed: number; songs: number };
   return { sources: [{ source: kind === "spotify" ? source : "apple", ok: true, songs }], added, run_added: added, removed, ...rest };
+}
+
+async function undo(person: Person, mixId: string, id: unknown) {
+  if (typeof id !== "string" || !UUID.test(id)) throw new SosuError("bad_request", "Undo what?");
+  const line = ok(await db.from("imports").select("person_id, resync_mode").eq("mix_id", mixId).eq("id", id).maybeSingle());
+  if (!line) throw new SosuError("no_such_import", "That import is not there any more.", 404);
+  if (line.person_id !== person.id) throw new SosuError("not_allowed", "You can only undo your own imports.", 403);
+  if (line.resync_mode) throw new SosuError("bad_request", "A resync cannot be undone.");
+  const reply = ok(await db.rpc("undo_import", { p_mix: mixId, p_import: id })) as { removed: number; blocked: string[] };
+  await syncPlaylist(mixId);
+  return reply;
 }

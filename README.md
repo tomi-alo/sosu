@@ -11,7 +11,9 @@ In development, and on TestFlight for the two of us.
 - Either phone can start a session, join the other's or take over. The Apple Music phone plays the music itself (MusicKit).
 - More than one Mix, with song counts and "Add to another Mix". Each Mix has a description and photo shared by both phones.
 - Swipe right to queue, swipe left to remove, or Select to remove many at once. Removing a song also removes it from the Spotify copy.
-- Importing Spotify playlists, Apple Music playlists picked on the iPhone, or a playlist link, with a history of what each import added and could not match.
+- Importing Spotify playlists, Apple Music playlists picked on the iPhone, or a playlist link: the whole thing or only the songs you tick. A history shows what each import added and could not match, and any import can be undone.
+- Resyncing an imported playlist, so songs added or dropped there follow into the Mix. It asks before removing anything.
+- “Still on aux?” when you reopen the app during a session.
 - Tapping a face to show only that person’s songs.
 - Searching to add a song or play it next, searching within a Mix, and dragging the time bar to jump.
 - A sidebar with Connect Spotify, photos and names for you both and light, dark or automatic theme.

@@ -10,6 +10,7 @@ import type { MixKey, Playlist } from './server';
 import { CONTROL, RADIUS } from './sizes';
 import { readable } from './useImport';
 import { within } from './useMix';
+import { NoArt } from './NoArt';
 
 const GIVE_UP_MS = 60000; // a long playlist takes a while to read
 
@@ -145,7 +146,7 @@ export function SongPicker({ server, mixId, isTomi, library, run, playlist, colo
               accessibilityRole="checkbox"
               accessibilityState={{ checked: on, disabled: item.inMix }}
               accessibilityLabel={`${item.title}, ${item.artist}`}>
-              <View style={styles.art}>{item.image && <Image source={{ uri: item.image }} style={styles.picture} />}</View>
+              <View style={styles.art}>{item.image ? <Image source={{ uri: item.image }} style={styles.picture} /> : <NoArt colour={colors.soft} />}</View>
               <View style={styles.fill}>
                 <Text style={styles.name} numberOfLines={1}>{item.title}</Text>
                 <Text style={styles.soft} numberOfLines={1}>{item.artist}</Text>

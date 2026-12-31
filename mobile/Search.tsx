@@ -10,6 +10,7 @@ import { Appear, Loading, Springy } from './Motion';
 import type { Server, ServerError, Track } from './server';
 import { CODE } from './words';
 import { RADIUS } from './sizes';
+import { NoArt } from './NoArt';
 
 type Colors = { background: string; card: string; text: string; soft: string; line: string };
 
@@ -112,7 +113,7 @@ export function Search({ server, mixId, mixName, queueMixId, driving, colors, on
         {!searching && results?.map((track, place) => (
           <Appear key={track.spotify_track_id} delay={Math.min(place, 8) * 40}>
           <View style={styles.row}>
-            <View style={styles.art}>{track.image && <Image source={{ uri: track.image }} style={styles.fill} />}</View>
+            <View style={styles.art}>{track.image ? <Image source={{ uri: track.image }} style={styles.fill} /> : <NoArt colour={colors.soft} />}</View>
             <View style={{ flex: 1 }}>
               <Text style={styles.name} numberOfLines={1}>{track.title}</Text>
               <Text style={styles.soft} numberOfLines={1}>{track.artist}</Text>

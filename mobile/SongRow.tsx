@@ -7,6 +7,7 @@ import { NowPlaying, Still } from './Motion';
 import type { MixSong } from './server';
 import { SwipeToQueue } from './SwipeToQueue';
 import { RADIUS } from './sizes';
+import { NoArt } from './NoArt';
 
 type Call = (song: MixSong) => void;
 type Props = {
@@ -43,7 +44,7 @@ export const SongRow = memo(function SongRow({ song, where, colors, cover, warm,
         accessibilityState={selecting ? { selected } : undefined}
       >
         <View style={styles.art}>
-          {cover && <Image source={{ uri: cover }} style={styles.coverImage} />}
+          {cover ? <Image source={{ uri: cover }} style={styles.coverImage} /> : <NoArt colour={colors.soft} />}
           {now && (
             <View style={styles.playingVeil}>
               <NowPlaying paused={paused} colour={warm ? dark.me : dark.her} />

@@ -7,6 +7,7 @@ import { Appear, Loading, Springy } from './Motion';
 import type { Imported, ImportedSong, ImportState, Server, Undone } from './server';
 import { within } from './useMix';
 import { RADIUS } from './sizes';
+import { NoArt } from './NoArt';
 
 const FIRST = 5; // added songs shown before "Show all"
 const GIVE_UP_MS = 20000;
@@ -141,7 +142,7 @@ export function ImportDetail({ one, colors }: { one: Imported; colors: Colors })
       {added.length > 0 && <Text style={styles.label}>Added</Text>}
       {(all ? added : added.slice(0, FIRST)).map((song, place) => (
         <View key={place} style={styles.song}>
-          {song.image ? <Image source={{ uri: song.image }} style={styles.cover} /> : <View style={styles.cover} />}
+          {song.image ? <Image source={{ uri: song.image }} style={styles.cover} /> : <View style={styles.cover}><NoArt colour={colors.soft} /></View>}
           <View style={styles.words}>
             <Text style={styles.name} numberOfLines={1}>{song.title}</Text>
             <Text style={styles.soft} numberOfLines={1}>{song.artist}</Text>

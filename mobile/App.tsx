@@ -33,6 +33,7 @@ import { EmptyCard, FadeIn, MiniSwipe } from './MiniSwipe';
 import { Player, type Song } from './Player';
 import { SERVICE, SERVICE_NAME } from './words';
 import { CONTROL, RADIUS, FLOATING } from './sizes';
+import { NoArt } from './NoArt';
 
 const COVER_LOOKUPS = 30; // Apple's free search allows only so many a minute
 const MOST_REMOVED = 500; // what one call to the server takes
@@ -819,7 +820,7 @@ export default function App({ server, player = null, library = null, onSignOut }
       {}
       {here && (
       <View style={styles.miniPlace}>
-      <Pressable style={styles.mini} onPress={() => { setStartView('player'); setPlayerOpen(true); }}>
+      <Pressable testID="mini-bar" style={styles.mini} onPress={() => { setStartView('player'); setPlayerOpen(true); }}>
         <BlurView style={StyleSheet.absoluteFill} intensity={60} tint={isLight ? 'light' : 'dark'} />
         <View style={styles.miniClip}>
           <MiniSwipe onNext={mix.next} onPrevious={mix.previous}>
@@ -828,7 +829,7 @@ export default function App({ server, player = null, library = null, onSignOut }
                 <EmptyCard colour={colors.line} />
               ) : (
                 <>
-                  <View style={styles.art}>{covers[playing.id] && <Image source={{ uri: covers[playing.id] }} style={styles.coverImage} />}</View>
+                  <View style={styles.art}>{covers[playing.id] ? <Image source={{ uri: covers[playing.id] }} style={styles.coverImage} /> : <NoArt colour={colors.soft} />}</View>
                   <View style={styles.rowWords}>
                     <Text testID="mini-title" style={styles.songTitle} numberOfLines={1}>{playing.title}</Text>
                     <Text style={styles.upNextSmall} numberOfLines={1}>{playing.artist} · {playing.mine ? '🧡' : '🩵'}</Text>

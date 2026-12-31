@@ -14,6 +14,7 @@ import type { ServerError } from './server';
 import { useReduceMotion } from './useReduceMotion';
 import { CODE } from './words';
 import { CONTROL, RADIUS, FLOATING } from './sizes';
+import { NoArt } from './NoArt';
 
 export type AskRequest = { title: string; message?: string; yes: string; no?: string; destructive?: boolean };
 export type PickOption = { label: string; detail?: string; image?: string; mix?: boolean; checked?: boolean; destructive?: boolean; primary?: boolean };
@@ -264,7 +265,7 @@ const Title = ({ words, colors }: { words: string; colors: typeof dark }) => (
 // mix: the picture stands for a Mix, which has the two circles until it has a photo
 const Art = ({ uri, mix, colors }: { uri?: string; mix?: boolean; colors: typeof dark }) => (
   <View style={[styles.art, { backgroundColor: colors.line }]}>
-    {uri ? <Image testID={mix ? 'mix-art' : undefined} source={{ uri }} style={styles.fill} /> : mix && <DefaultCover size={48} colors={colors} />}
+    {uri ? <Image testID={mix ? 'mix-art' : undefined} source={{ uri }} style={styles.fill} /> : mix ? <DefaultCover size={48} colors={colors} /> : <NoArt colour={colors.soft} />}
   </View>
 );
 

@@ -10,6 +10,7 @@ import { SongSwap } from './Changing';
 import { Springy } from './Motion';
 import { INK } from './colors';
 import { CONTROL, RADIUS } from './sizes';
+import { NoArt } from './NoArt';
 
 export type Song = { id: string; title: string; artist: string; mine: boolean };
 
@@ -119,7 +120,7 @@ export function Player(props: Props) {
     else props.onPrevious();
   }
 
-  const cover = (id: string) => covers[id] && <Image source={{ uri: covers[id] }} style={styles.fill} />;
+  const cover = (id: string) => (covers[id] ? <Image source={{ uri: covers[id] }} style={styles.fill} /> : <NoArt colour={colors.soft} />);
 
   // the sheet you can't see must not be tappable or read aloud
   const hidden = (yes: boolean) => ({

@@ -17,6 +17,7 @@ import Reanimated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { RADIUS, FLOATING } from './sizes';
+import { NoArt } from './NoArt';
 
 export type QueueSong = { key: string; id: string; title: string; artist: string; mine: boolean; queuedByMe: boolean; locked?: boolean; unconfirmed?: boolean };
 
@@ -245,7 +246,7 @@ export function CircleQueue({ queue, onMove, onRemove, covers, ringSongs, myName
             </Reanimated.View>
             <View style={[styles.floating, { width: big, height: big, borderRadius: big / 2, left: (size - big) / 2, top: (size - big) / 2, backgroundColor: colors.card }]}>
               <View style={[styles.clip, styles.fill, { borderRadius: big / 2 }]}>
-                {covers[centre.id] && <Image testID="circle-centre-art" source={{ uri: covers[centre.id] }} style={styles.fill} />}
+                {covers[centre.id] ? <Image testID="circle-centre-art" source={{ uri: covers[centre.id] }} style={styles.fill} /> : <NoArt colour={colors.soft} size={40} />}
               </View>
               {}
               {song && <View pointerEvents="none" style={[styles.marker, { borderRadius: big / 2 + 7, borderColor: song.mine ? colors.me : colors.her }]} />}
@@ -381,7 +382,7 @@ function Row(props: RowProps) {
 
   return (
     <Reanimated.View style={[styles.row, placed, held && [styles.held, { backgroundColor: colors.card }]]}>
-      <View style={[styles.art, { backgroundColor: colors.card }]}>{cover && <Image source={{ uri: cover }} style={styles.fill} />}</View>
+      <View style={[styles.art, { backgroundColor: colors.card }]}>{cover ? <Image source={{ uri: cover }} style={styles.fill} /> : <NoArt colour={colors.soft} />}</View>
       <View style={{ flex: 1 }}>
         <Text style={[styles.songTitle, { color: colors.text }]} numberOfLines={1}>{song.title}</Text>
         <Text style={[styles.small, { color: colors.soft }]} numberOfLines={1}>{song.artist}{length ? ` · ${clock(length)}` : ''}</Text>

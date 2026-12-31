@@ -1,5 +1,6 @@
 // On the Apple Music phone while it is on aux: play the music here, tell the server what is playing, and
 // carry out the other phone's taps. The server holds the queue; this keeps the player matching it.
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useRef } from 'react';
 import { notice as tell } from './Cards';
 import type { ApplePlayer, Wanted } from './modules/apple-player';
@@ -14,8 +15,11 @@ const START_MS = 30000; // a lookup that never answers must not leave her in sil
 const TRIES = 6; // songs in a row Apple Music may lack before giving up
 const FAILURES = 3; // the first ones can be a weak signal
 const FIRST_FEW = 5; // lined up at once, before anything that needs a signal
+const PLACE = 'mixPlace'; // where the Mix had got to, kept for when sosu is closed and opened again
+const PLACE_MS = 500; // storage that does not answer must not keep the music waiting
 
-type Now = { home: Home | null; drive: Drive | null; queue: QueueRow[] };
+type Place = { sessionId: string; mixId: string; anchor: string };
+type Now = { home: Home | null; drive: Drive | null; queue: QueueRow[]; held?: boolean };
 
 const shuffled = <T,>(list: T[]) => {
   const mixed = [...list];
@@ -51,6 +55,8 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
     let mixedUp = latest.current.drive!.shuffle;
     let ahead: Wanted[] = []; // what the player was last told comes next
     let anchor: string | null = null; // the last Mix song reached, which the Mix carries on from
+    let kept: string | null = null; // the anchor as last saved
+    const saved: Promise<Place | null> = AsyncStorage.getItem(PLACE).then((text) => text && JSON.parse(text)).catch(() => null);
     const played = new Set<string>(); // queue items this phone has started
     let playing: string | null = null;
     let before: string | null = null; // the song ahead of this one
@@ -61,6 +67,18 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
 
     let unlined = 0;
     const failed = (words: string, error: unknown) => tell(`${words} ${error instanceof Error ? error.message : ''}`, { bad: true });
+
+    // not awaited: the music never waits on storage
+    function keep() {
+      if (!running || !anchor || anchor === kept) return;
+      kept = anchor;
+      AsyncStorage.setItem(PLACE, JSON.stringify({ sessionId, mixId, anchor })).catch(() => {});
+    }
+
+    async function recall() {
+      const place = await within(saved, PLACE_MS).catch(() => null);
+      if (place?.sessionId === sessionId && place.mixId === mixId && songs.some((s) => s.trackId === place.anchor)) anchor ??= place.anchor;
+    }
 
     async function read() {
       drive = await within(server.drive(drive?.mixId ?? mixId));
@@ -101,7 +119,8 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
     // anyFirst: with no such song, start the Mix. Never for a song someone asked for.
     async function jump(trackId: string | null, positionMs: number, anyFirst = false) {
       const item = queue.find((row) => row.trackId === trackId && row.status === 'waiting') ?? queue.find((row) => row.trackId === trackId);
-      const song = order.find((s) => s.trackId === trackId) ?? item ?? (anyFirst || !trackId ? order[0] : undefined);
+      const next = order[(order.findIndex((s) => s.trackId === anchor) + 1) % order.length]; // the top, with nowhere reached yet
+      const song = order.find((s) => s.trackId === trackId) ?? item ?? (anyFirst || !trackId ? next : undefined);
       if (!song || !running) return;
       // moved first, so that a stand-in for a missing song is the one after it
       if (item?.status !== 'waiting' && order.some((s) => s.trackId === song.trackId)) anchor = song.trackId;
@@ -116,6 +135,7 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
         if (queued) played.add(queued.id);
         else if (order.some((s) => s.trackId === one.trackId)) anchor = one.trackId;
         if (missing.includes(one.trackId)) continue;
+        keep();
         await lineUp(upcoming(one.trackId).slice(0, FIRST_FEW)).catch(() => {}); // the next turn tries again
         return;
       }
@@ -170,6 +190,7 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
       const state = await player!.state();
       const last = playing;
       notice(state.trackId);
+      keep();
       if (state.trackId) {
         sounding = state.playing;
         ranOut = null;
@@ -236,16 +257,23 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
           await read();
           if (drive?.sessionId !== sessionId) break;
           await load(drive);
+          await recall();
         } catch {
           await sleep(); // sosu's server, not Apple Music: nothing to tell her yet
           continue;
         }
+        if (latest.current.held) {
+          await sleep();
+          continue;
+        }
+        const upTo: string | null = anchor;
         try {
-          const paused = !drive.isPlaying;
+          const paused = !drive.isPlaying && !(await player.state()).playing; // never stop music already going
           await jump(drive.trackId ?? order[0]?.trackId ?? null, drive.progressMs, true);
           if (paused) await player.pause(); // sosu was closed and opened again on paused music
           break;
         } catch (error) {
+          anchor = upTo; // or each retry would start a song further down
           if (++failures === FAILURES) failed('Apple Music could not start.', error);
           await sleep();
         }

@@ -21,6 +21,7 @@ const WAKE_MS = 120000; // how long coming back from Spotify still starts the mu
 const WAKE_TRIES = 3;
 const FILLED_MS = 30000; // this long with nothing new and the import is taken to be over
 const TAP_GIVE_UP_MS = 40000; // the server can spend over 30s retrying Spotify
+const STATE_GIVE_UP_MS = 1000; // the player on this phone needs no signal, so it is not given long
 
 type Intent =
   | { kind: 'paused' | 'playing'; until: number }
@@ -71,6 +72,9 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
   const [drive, setDrive] = useState<Drive | null>(null);
   const [queue, setQueue] = useState<QueueRow[]>([]);
   const [intent, setIntent] = useState<Intent | null>(null);
+  // the session this phone was playing when sosu was opened, until she says what to do with it
+  const [reopened, setReopened] = useState<{ sessionId: string; silent: boolean } | null>(null);
+  const opened = useRef(false); // the first look has been had, or a session was started from here
   const [starting, setStarting] = useState(false);
   const [shuffleChoice, setShuffleChoice] = useState<boolean | null>(null); // your tap, until the server says it
   const shuffleNext = useRef(false); // what the next session starts with
@@ -119,7 +123,14 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
     try {
       const nextDrive = await within(server.drive(current() ?? ''));
       const nextQueue = nextDrive ? await within(server.queue(nextDrive.sessionId)) : [];
+      let found: typeof reopened = null;
+      if (!opened.current && player && nextDrive?.service === SERVICE.apple && at.me.service === SERVICE.apple && nextDrive.hostId === at.me.id) {
+        const sounding = await within(player.state(), STATE_GIVE_UP_MS).then((state) => state.playing, () => false);
+        found = { sessionId: nextDrive.sessionId, silent: nextDrive.isPlaying && !sounding };
+      }
       if (mine !== version.current || !alive.current) return;
+      if (found && !opened.current) setReopened(found);
+      opened.current = true;
       driveRef.current = nextDrive;
       setDrive(nextDrive);
       if (!saving.current) setQueue(nextQueue); // until then the server still has the old order
@@ -256,7 +267,9 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
   // the bar moves between looks, starting from what Spotify last reported
   const anchor = useRef({ key: '', ms: 0, at: 0, running: false });
   const trackId = intent?.kind === 'track' ? intent.trackId : (drive?.trackId ?? null);
-  const isPlaying = !!drive && (intent?.kind === 'paused' ? false : intent?.kind === 'playing' || intent?.kind === 'track' ? true : drive.isPlaying);
+  const asking = !!reopened && drive?.sessionId === reopened.sessionId && drive.hostId === home?.me.id;
+  const onHold = asking && reopened!.silent; // nothing was playing, so nothing starts until she answers
+  const isPlaying = !!drive && !onHold && (intent?.kind === 'paused' ? false : intent?.kind === 'playing' || intent?.kind === 'track' ? true : drive.isPlaying);
   const elapsed = () => anchor.current.ms + (anchor.current.running ? Date.now() - anchor.current.at : 0);
   const newSong = intent?.kind === 'track';
   // where you just dragged to, until a look has had time to agree
@@ -339,6 +352,7 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
     const at = homeRef.current;
     if (!at) return;
     setStarting(true);
+    opened.current = true; // a session she has just started is not one to ask about
     version.current++;
     try {
       // asked first: a refusal after the server has moved the session would end it for both of us
@@ -387,6 +401,10 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
   async function control(next: Intent | null, action: 'pause' | 'resume' | 'next' | 'previous' | 'play' | 'seek', what?: { song_id: string } | { position_ms: number; track_id: string }) {
     const at = homeRef.current;
     if (!at) return;
+    if (onHold) {
+      setReopened(null); // closing the card is no answer, but using the player is
+      if (action !== 'play' && action !== 'seek') return; // letting go of the hold starts the music
+    }
     version.current++;
     want(next);
     const back = action === 'previous';
@@ -578,6 +596,9 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
       }
     },
     takeOver: () => start(undefined, false, true),
+    stillOn: asking ? reopened!.sessionId : null,
+    onHold,
+    keepPlaying: () => setReopened(null),
     drive,
     queue,
     offline,

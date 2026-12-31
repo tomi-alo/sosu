@@ -8,7 +8,7 @@ import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { Appear, Loading, Pop, Springy, Still, Swap } from './Motion';
 import { SongRow } from './SongRow';
-import { ask, askName, CardHost, cardOpen, dismissCard, notice, pick, UnlessCard } from './Cards';
+import { ask, askEither, askName, CardHost, cardOpen, dismissCard, notice, pick, UnlessCard } from './Cards';
 import { ShuffleButton } from './ShuffleButton';
 import { Sidebar, type Mode } from './Sidebar';
 import { useEffect, useRef, useState, useDeferredValue } from 'react';
@@ -40,7 +40,7 @@ type Wish = { song?: MixSong; queue?: MixSong; play?: boolean }; // what you wer
 
 export default function App({ server, player = null, library = null, onSignOut }: Props) {
   const mix = useMix(server, player);
-  useAppleHost(server, player, { home: mix.home, drive: mix.drive, queue: mix.queue });
+  useAppleHost(server, player, { home: mix.home, drive: mix.drive, queue: mix.queue, held: mix.onHold });
   const join = useJoin(mix.drive, mix.home?.me.id);
   const here = join.joined ? mix.drive : null; // the session as you see it: nothing until you are in
   const audible = !!here && mix.isPlaying;
@@ -347,13 +347,15 @@ export default function App({ server, player = null, library = null, onSignOut }
     setAsking(true);
   }
 
+  function endSession() {
+    endedIt.current = true;
+    mix.end().then((done) => done || (endedIt.current = false)); // still on: a later end is news again
+  }
+
   function answer() {
     setAsking(false);
     if (question === 'join') return joinNow();
-    if (question === 'end') {
-      endedIt.current = true;
-      mix.end().then((done) => done || (endedIt.current = false)); // still on: a later end is news again
-    }
+    if (question === 'end') endSession();
     else if (question === 'take') mix.takeOver();
     else if (!mix.drive) mix.start(asked.current); // someone may have started while you were deciding
   }
@@ -462,6 +464,19 @@ export default function App({ server, player = null, library = null, onSignOut }
     setAsking(false);
     setPlayerOpen(false);
   }, [mix.drive?.sessionId]);
+
+  useEffect(() => {
+    if (!mix.stillOn) return;
+    let up = true;
+    const request = { title: 'Still on aux?', message: `${playingMix} was playing when sosu closed.`, yes: 'Keep playing', no: 'End session' };
+    askEither(request).then((keep) => {
+      up = false;
+      if (keep) mix.keepPlaying();
+      else if (keep === false) endSession();
+    });
+    // taken over or ended elsewhere: there is nothing left to ask about
+    return () => void (up && dismissCard());
+  }, [mix.stillOn]);
 
   function addToQueue(song: MixSong) {
     if (!mix.drive) return notice('Nobody is on aux yet.', { bad: true });

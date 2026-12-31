@@ -71,6 +71,8 @@ function settle(card: Card, value: unknown) {
 }
 
 export const ask = (request: AskRequest) => open<boolean>({ kind: 'ask', request }, false);
+// for when closing the card must not count as either button
+export const askEither = (request: AskRequest) => open<boolean | null>({ kind: 'ask', request }, null);
 export const pick = (request: PickRequest) => open<number | null>({ kind: 'pick', request }, null);
 export const askName = (request: NameRequest) => open<string | null>({ kind: 'name', request }, null, request.initial);
 

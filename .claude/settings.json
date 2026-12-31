@@ -1,0 +1,19 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npx tsc --noEmit)",
+      "Bash(npx --no-install tsc --noEmit)",
+      "Bash(npx eslint --quiet .)",
+      "Bash(npm test)",
+      "Bash(docker info)",
+      "mcp__claude-artifacts__read_file",
+      "mcp__claude-artifacts__list_files",
+      "mcp__claude-artifacts__get_artifact",
+      "mcp__claude-artifacts__read_artifact",
+      "mcp__claude-artifacts__db_list",
+      "mcp__claude_ai_Notion__notion-fetch",
+      "mcp__claude_ai_Notion__notion-search",
+      "mcp__claude_ai_Notion__notion-query-data-sources"
+    ]
+  }
+}

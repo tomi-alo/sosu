@@ -125,7 +125,7 @@ test('an import made now is in the history', async () => {
   await openAppFresh();
   await lists();
   await press(screen.getByLabelText('Drive'));
-  await press(screen.getByText('Import 1'));
+  await press(screen.getByText('Import 1 playlist'));
   await choose('Yes, import all');
   await press(screen.getByLabelText('Import history'));
   expect(screen.getByLabelText('Drive')).toBeTruthy();
@@ -138,7 +138,7 @@ test('every call for one source carries the same run_id, and each source its own
   await lists();
   await press(screen.getByLabelText('Drive'));
   await press(screen.getByLabelText('Gym'));
-  await press(screen.getByText('Import 2'));
+  await press(screen.getByText('Import 2 playlists'));
   await choose('Yes, import all');
   await wait(6000);
   const sent = imports.mock.calls.map(([, source]) => source);

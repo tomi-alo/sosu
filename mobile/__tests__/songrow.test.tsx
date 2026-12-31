@@ -30,7 +30,7 @@ const song = (id: string, title: string) => ({ id, title, artist: 'Rema', second
 const songs = [song('1', 'Calm Down'), song('2', 'Essence')];
 const calls = () => ({ onPress: jest.fn(), onLongPress: jest.fn(), onQueue: jest.fn(), onRemove: jest.fn(), onToggle: jest.fn() });
 const props = (one: MixSong, more: Partial<Props>): Props => ({
-  song: one, where: '', colors: dark, warm: true, owner: 'Tomi', now: false, paused: false, queueColour: dark.me, ...calls(), ...more,
+  song: one, where: '', colors: dark, warm: true, owner: 'Tomi', now: false, paused: false, myColour: dark.me, ...calls(), ...more,
 });
 
 // gestures only work under this

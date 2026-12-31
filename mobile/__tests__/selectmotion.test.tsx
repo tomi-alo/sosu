@@ -178,15 +178,15 @@ test('Remove slides the page down like Cancel, with the songs still on it as it 
   expect(screen.queryByTestId('row-Calm Down')).toBeNull();
 });
 
-test('while the rest of a long Mix is built, a spinner shows instead of the end of the playlist', async () => {
+test('while the rest of a long Mix is built, song shapes show instead of the end of the playlist', async () => {
   await startApp(standInServer({ songs: manySongs(100) }));
   const finish = holdFades();
   await fireEvent.press(screen.getByText('Select'));
   await wait(50);
-  expect(screen.getByLabelText('Loading songs')).toBeTruthy();
+  expect(screen.getByTestId('loading')).toBeTruthy();
   expect(screen.queryByText('End of playlist')).toBeNull();
   await finish();
-  expect(screen.queryByLabelText('Loading songs')).toBeNull();
+  expect(screen.queryByTestId('loading')).toBeNull();
   expect(screen.getByText('End of playlist')).toBeTruthy();
 });
 

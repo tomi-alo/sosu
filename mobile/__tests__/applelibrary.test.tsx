@@ -30,7 +30,7 @@ const lists = async () => {
 };
 async function pick(...names: string[]) {
   for (const name of names) await press(screen.getByLabelText(name));
-  await press(screen.getByText(`Import ${names.length}`));
+  await press(screen.getByText(`Import ${names.length} ${names.length === 1 ? 'playlist' : 'playlists'}`));
   await choose('Yes, import all');
 }
 
@@ -219,7 +219,7 @@ test('an empty playlist cannot be ticked', async () => {
   await open(library);
   await lists();
   await press(screen.getByLabelText('Empty'));
-  expect(screen.queryByText('Import 1')).toBeNull();
+  expect(screen.queryByText('Import 1 playlist')).toBeNull();
 });
 
 test('his playlist can still be ticked when Spotify leaves its count out', async () => {
@@ -228,5 +228,5 @@ test('his playlist can still be ticked when Spotify leaves its count out', async
   await open(undefined, 'spotify', fake);
   await lists();
   await press(screen.getByLabelText('Uncounted'));
-  expect(screen.getByText('Import 1')).toBeTruthy();
+  expect(screen.getByText('Import 1 playlist')).toBeTruthy();
 });

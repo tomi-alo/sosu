@@ -47,7 +47,7 @@ const type = async (words: string) => {
 test('tapping the name opens the songs, and the circle still picks the whole playlist', async () => {
   await open();
   await press(box('Drive'));
-  expect(screen.getByText('Import 1')).toBeTruthy();
+  expect(screen.getByText('Import 1 playlist')).toBeTruthy();
   expect(screen.queryByPlaceholderText('Search this playlist')).toBeNull();
   await openPlaylist();
   expect(screen.getByText('Drive')).toBeTruthy();

@@ -14,7 +14,7 @@ import { ask, askEither, askName, CardHost, cardOpen, dismissCard, notice, pick,
 import { ShuffleButton } from './ShuffleButton';
 import { Sidebar, type Mode } from './Sidebar';
 import { useEffect, useRef, useState, useDeferredValue, useMemo } from 'react';
-import { ActivityIndicator, Animated, AppState, Easing, Image, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, useWindowDimensions, View } from 'react-native';
+import { Animated, AppState, Easing, Image, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, useWindowDimensions, View } from 'react-native';
 import type { QueueSong } from './CircleQueue';
 import { Search } from './Search';
 import { plain } from './plain';
@@ -666,7 +666,7 @@ export default function App({ server, player: native = null, library = null, onS
         owner={warm ? orangeName : blueName}
         now={now}
         paused={now && !mix.isPlaying}
-        queueColour={isTomi ? colors.me : colors.her}
+        myColour={isTomi ? colors.me : colors.her}
         selecting={picking}
         selected={!!selection?.has(song.id)}
         byHand={song.byHand}
@@ -924,7 +924,7 @@ export default function App({ server, player: native = null, library = null, onS
           <View key={song.id}>{songRow(song, '', true)}</View>
         ))}
         {!landed && shown.length > SCREENFUL ? (
-          <ActivityIndicator style={styles.end} color={colors.soft} accessibilityLabel="Loading songs" />
+          <Loading colour={colors.card} rows={3} />
         ) : (
           <Text style={styles.end}>{shown.length ? 'End of playlist' : `No songs from ${listOf ? orangeName : blueName} here yet`}</Text>
         )}

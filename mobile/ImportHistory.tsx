@@ -114,7 +114,7 @@ export function ImportHistory({ server, mixId, list, onList, onOpen, running, on
                 <View testID={`dot-${one.id}`} style={[styles.dot, { backgroundColor: one.kind === 'spotify' ? colors.me : colors.her }]} />
                 <View style={styles.words}>
                   <Text style={styles.name} numberOfLines={1}>{one.name}</Text>
-                  <Text style={styles.soft}>{state?.undone ? 'Undone' : outcome(one.songs)} · {day(new Date(one.at))}</Text>
+                  <Text style={[styles.soft, styles.under]}>{state?.undone ? 'Undone' : outcome(one.songs)} · {day(new Date(one.at))}</Text>
                 </View>
               </Still>
               {/* empty on a line with no Undo, so every arrow stays in one column */}
@@ -158,7 +158,7 @@ export function ImportDetail({ one, colors }: { one: Imported; colors: Colors })
           {song.image ? <Image source={{ uri: song.image }} style={styles.cover} /> : <View style={styles.cover}><NoArt colour={colors.soft} /></View>}
           <View style={styles.words}>
             <Text style={styles.name} numberOfLines={1}>{song.title}</Text>
-            <Text style={styles.soft} numberOfLines={1}>{song.artist}</Text>
+            <Text style={[styles.soft, styles.under]} numberOfLines={1}>{song.artist}</Text>
           </View>
         </View>
       ))}

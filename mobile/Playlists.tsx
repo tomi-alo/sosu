@@ -181,7 +181,7 @@ export function Playlists({ server, mixId, isTomi, blueName, library, run, color
                     )}
                     <View style={styles.name}>
                       <Text style={styles.listName} numberOfLines={1}>{list.name}</Text>
-                      <Text style={styles.soft}>{from?.picked ? `${from.songs} of ${from.total ?? list.songs} picked` : `${list.songs} songs`}</Text>
+                      <Text style={[styles.soft, styles.under]}>{from?.picked ? `${from.songs} of ${from.total ?? list.songs} picked` : `${list.songs} songs`}</Text>
                     </View>
                     <View testID={`arrow-${list.id}`}>
                       <Ionicons name="chevron-forward" size={20} color={colors.soft} />
@@ -217,7 +217,7 @@ export function Playlists({ server, mixId, isTomi, blueName, library, run, color
           )}
           {chosen.length > 0 && !run.running && (
             <Springy style={[styles.add, styles.go]} onPress={() => void importChosen()}>
-              <Text style={styles.addText}>Import {chosen.length}</Text>
+              <Text style={styles.addText}>Import {chosen.length} {chosen.length === 1 ? 'playlist' : 'playlists'}</Text>
             </Springy>
           )}
         </View>
@@ -230,14 +230,10 @@ export function Playlists({ server, mixId, isTomi, blueName, library, run, color
         </View>
       ))}
 
-      <Text style={[styles.label, { color: colors.soft }]}>Couldn't be matched</Text>
-      {run.unmatched.length ? (
-        run.unmatched.map((song, place) => (
-          <Text key={place} style={styles.body}>{song.title} · {song.artist}</Text>
-        ))
-      ) : (
-        <Text style={styles.body}>Nothing yet</Text>
-      )}
+      {run.unmatched.length > 0 && <Text style={[styles.label, { color: colors.soft }]}>Couldn't be matched</Text>}
+      {run.unmatched.map((song, place) => (
+        <Text key={place} style={styles.body}>{song.title} · {song.artist}</Text>
+      ))}
     </View>
   );
 }
@@ -251,8 +247,8 @@ const makeStyles = (colors: Colors) =>
     addText: { color: colors.onAux, fontSize: 15, fontWeight: '600' },
     go: { marginTop: 16, height: CONTROL.main, borderRadius: RADIUS.large },
     off: { opacity: 0.4 },
-    sides: { flexDirection: 'row', backgroundColor: colors.card, borderRadius: 22, padding: 4, marginTop: 16 },
-    side: { flex: 1, height: 36, borderRadius: 18, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+    sides: { flexDirection: 'row', backgroundColor: colors.card, height: 52, borderRadius: 26, padding: 4, marginTop: 16 },
+    side: { flex: 1, height: 44, borderRadius: 22, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
     chosenSide: { backgroundColor: colors.line },
     sideText: { color: colors.text, fontSize: 14, fontWeight: '600' },
     dot: { width: 8, height: 8, borderRadius: 4 },
@@ -264,7 +260,7 @@ const makeStyles = (colors: Colors) =>
     end: { width: 88, alignItems: 'center' }, // the tick and Resync share it, so the rows line up
     divider: { width: 1, height: 32, marginLeft: 8, backgroundColor: colors.line },
     circle: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-    resync: { height: 36, paddingHorizontal: 16, borderRadius: 18, backgroundColor: colors.card, justifyContent: 'center' },
+    resync: { height: 44, paddingHorizontal: 16, borderRadius: 22, backgroundColor: colors.card, justifyContent: 'center' },
     resyncText: { color: colors.text, fontSize: 14, fontWeight: '600' },
     cover: { width: 48, height: 48, borderRadius: RADIUS.small, backgroundColor: colors.card, overflow: 'hidden' },
     name: { flex: 1 },
@@ -275,4 +271,5 @@ const makeStyles = (colors: Colors) =>
     body: { color: colors.text, fontSize: 15, flexShrink: 1 },
     listName: { color: colors.text, fontSize: 16 },
     soft: { color: colors.soft, fontSize: 14 },
+    under: { marginTop: 4 },
   });

@@ -38,13 +38,13 @@ test('importing ticked playlists asks first, and only a yes sends them', async (
   await lists();
   await press(screen.getByLabelText('Drive'));
   await press(screen.getByLabelText('Gym'));
-  await press(screen.getByText('Import 2'));
+  await press(screen.getByText('Import 2 playlists'));
   await wait(900);
   expect(screen.getByText('Import all 5 songs?')).toBeTruthy();
   await answer('Cancel');
   expect(calls).not.toHaveBeenCalled();
   expect(screen.getByLabelText('Drive').props.accessibilityState.checked).toBe(true); // the ticks are kept
-  await press(screen.getByText('Import 2'));
+  await press(screen.getByText('Import 2 playlists'));
   await wait(900);
   await answer('Yes, import all');
   expect(calls.mock.calls.map(([, body]) => body.name)).toEqual(['Drive', 'Gym']);
@@ -123,7 +123,7 @@ test('nothing is undone while an import is running', async () => {
   const calls = jest.spyOn(server, 'undoImport');
   await lists();
   await press(screen.getByLabelText('Drive'));
-  await press(screen.getByText('Import 1'));
+  await press(screen.getByText('Import 1 playlist'));
   await wait(900);
   await answer('Yes, import all');
   await press(screen.getByLabelText('Import history'));

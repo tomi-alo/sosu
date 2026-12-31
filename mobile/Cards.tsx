@@ -313,7 +313,7 @@ function List({ card, request, colors }: { card: Card; request: PickRequest; col
               <Art uri={option.image} mix={option.mix} colors={colors} />
               <View style={styles.flex}>
                 <Text style={[styles.words, { color: colors.text }]} numberOfLines={1}>{option.label}</Text>
-                {!!option.detail && <Text style={[styles.soft, { color: colors.soft }]} numberOfLines={1}>{option.detail}</Text>}
+                {!!option.detail && <Text style={[styles.soft, styles.under, { color: colors.soft }]} numberOfLines={1}>{option.detail}</Text>}
               </View>
               {option.checked && <Ionicons name="checkmark" size={20} color={colors.text} />}
             </Still>

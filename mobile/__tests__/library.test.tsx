@@ -16,7 +16,7 @@ async function pick(...names: string[]) {
   await press(screen.getByLabelText('Open menu'));
   await press(screen.getByLabelText('Our playlists'));
   for (const name of names) await press(screen.getByLabelText(name));
-  await press(screen.getByText(`Import ${names.length}`));
+  await press(screen.getByText(`Import ${names.length} ${names.length === 1 ? 'playlist' : 'playlists'}`));
   await choose('Yes, import all');
 }
 
@@ -131,7 +131,7 @@ test('a ticked playlist stays on screen when the fresh list pushes it past five'
   await press(screen.getByLabelText('List 5'));
   await act(async () => arrive());
   expect(screen.getByLabelText('List 5')).toBeTruthy();
-  expect(screen.getByText('Import 1')).toBeTruthy();
+  expect(screen.getByText('Import 1 playlist')).toBeTruthy();
 });
 
 test('no playlists says so instead of showing nothing', async () => {

@@ -160,7 +160,7 @@ export function SongPicker({ server, mixId, isTomi, library, run, playlist, colo
               <View style={styles.art}>{cover ? <Image testID="song-cover" source={{ uri: cover }} style={styles.picture} /> : <NoArt colour={colors.soft} />}</View>
               <View style={styles.fill}>
                 <Text style={styles.name} numberOfLines={1}>{item.title}</Text>
-                <Text style={styles.soft} numberOfLines={1}>{item.artist}</Text>
+                <Text style={[styles.soft, styles.under]} numberOfLines={1}>{item.artist}</Text>
               </View>
               {item.inMix ? (
                 <Text style={styles.soft}>in Mix</Text>
@@ -199,6 +199,7 @@ const makeStyles = (colors: Colors) =>
     tick: { width: 26, height: 26, borderRadius: 13, borderWidth: 1, borderColor: colors.line, alignItems: 'center', justifyContent: 'center' },
     name: { color: colors.text, fontSize: 16 },
     soft: { color: colors.soft, fontSize: 14 },
+    under: { marginTop: 4 },
     strong: { color: colors.text, fontSize: 16, fontWeight: '600' },
     go: { marginTop: 8, height: CONTROL.main, borderRadius: RADIUS.large, backgroundColor: colors.aux, alignItems: 'center', justifyContent: 'center' },
     goText: { color: colors.onAux, fontSize: 15, fontWeight: '600' },

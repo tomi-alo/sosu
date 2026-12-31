@@ -19,7 +19,7 @@ type Props = {
   owner: string;
   now: boolean;
   paused: boolean;
-  queueColour: string;
+  myColour: string; // whoever's phone this is: what they queue, and what they tick
   selecting?: boolean;
   selected?: boolean;
   byHand?: boolean;
@@ -32,10 +32,10 @@ type Props = {
 };
 
 // memoised: the whole screen redraws every second while music plays, and a long Mix has hundreds of rows
-export const SongRow = memo(function SongRow({ song, where, colors, cover, warm, owner, now, paused, queueColour, selecting = false, selected = false, byHand = false, onPress, onLongPress, onQueue, onRemove, onToggle }: Props) {
+export const SongRow = memo(function SongRow({ song, where, colors, cover, warm, owner, now, paused, myColour, selecting = false, selected = false, byHand = false, onPress, onLongPress, onQueue, onRemove, onToggle }: Props) {
   const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
-    <SwipeToQueue id={where + song.id} colour={queueColour} off={selecting} onQueue={() => onQueue(song)} onRemove={() => onRemove(song)}>
+    <SwipeToQueue id={where + song.id} colour={myColour} off={selecting} onQueue={() => onQueue(song)} onRemove={() => onRemove(song)}>
       <Still
         testID={`${where || 'row-'}${song.title}`}
         style={[styles.row, selecting && styles.card, selected && selecting && styles.picked]}
@@ -57,7 +57,7 @@ export const SongRow = memo(function SongRow({ song, where, colors, cover, warm,
         </View>
         {byHand && <Text style={styles.byHand}>by hand</Text>}
         {selecting ? (
-          <View testID={`tick-${song.title}`} style={[styles.tick, selected && styles.ticked]}>
+          <View testID={`tick-${song.title}`} style={[styles.tick, selected && { borderWidth: 0, backgroundColor: myColour }]}>
             {selected && <Ionicons name="checkmark" size={16} color={colors.background} />}
           </View>
         ) : (
@@ -82,5 +82,4 @@ const makeStyles = (colors: typeof dark) =>
     artist: { color: colors.soft, fontSize: 14, marginTop: 4 },
     byHand: { color: colors.soft, fontSize: 13 },
     tick: { width: 26, height: 26, borderRadius: 13, borderWidth: 1, borderColor: colors.line, alignItems: 'center', justifyContent: 'center' },
-    ticked: { borderWidth: 0, backgroundColor: colors.text },
   });

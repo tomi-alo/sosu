@@ -414,7 +414,7 @@ const styles = StyleSheet.create({
   marker: { position: 'absolute', top: -7, right: -7, bottom: -7, left: -7, borderWidth: 2 },
   place: { textAlign: 'center', fontSize: 13, fontWeight: '600', marginTop: 12 },
   fill: { width: '100%', height: '100%' },
-  small: { fontSize: 14 },
+  small: { fontSize: 14, marginTop: 4 },
   tiny: { fontSize: 9 },
   end: { textAlign: 'center', fontSize: 13, paddingVertical: 16 },
   scroller: { marginHorizontal: -24 }, // so the card under a held song can reach past the words with its shadow
@@ -423,5 +423,5 @@ const styles = StyleSheet.create({
   held: { zIndex: 1, ...FLOATING },
   art: { width: 48, height: 48, borderRadius: RADIUS.small, overflow: 'hidden' },
   songTitle: { fontSize: 16 },
-  tap: { width: 36, height: 44, alignItems: 'center', justifyContent: 'center' },
+  tap: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
 });

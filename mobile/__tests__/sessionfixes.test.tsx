@@ -2,6 +2,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { screen } from '@testing-library/react-native';
 import type { ApplePlayer, Wanted } from '../modules/apple-player';
+import { ask } from '../Cards';
 import { standInServer } from '../standIn';
 import { choose, press, startApp, wait } from '../test-utils/helpers';
 
@@ -12,13 +13,15 @@ async function seconds(n: number) {
   for (let i = 0; i < n; i++) await wait(1000);
 }
 
-async function resyncThatRemoves() {
+async function resyncThatRemoves(meanwhile = () => {}) {
   const fake = standInServer();
   fake.playlists = async () => [{ id: 'p1', name: 'Drive', songs: 2 }];
   fake.importedSources = async () => [{ source: 'p1', kind: 'spotify', name: 'Drive', personId: 'tomi', picked: false, songs: 2, total: null }];
-  const calls = jest.spyOn(fake, 'importSongs').mockImplementation(async (_mix, body) =>
-    body.resync?.ok ? { sources: [{ source: 'p1', ok: true }], added: 0, matched: 0, remaining: 0, unmatched: [], removed: 40 } : ({ confirm: 40 } as never),
-  );
+  const calls = jest.spyOn(fake, 'importSongs').mockImplementation(async (_mix, body) => {
+    if (body.resync?.ok) return { sources: [{ source: 'p1', ok: true }], added: 0, matched: 0, remaining: 0, unmatched: [], removed: 40 };
+    meanwhile();
+    return { confirm: 40 } as never;
+  });
   jest.useFakeTimers();
   await startApp(fake);
   await press(screen.getByLabelText('Open menu'));
@@ -35,6 +38,17 @@ test('a resync that would remove songs asks, and goes ahead on Continue', async 
   expect(calls.mock.calls.map(([, body]) => body.resync?.ok ?? false)).toEqual([false, true]);
   expect(calls.mock.calls[0][1].run_id).toBe(calls.mock.calls[1][1].run_id);
   expect(screen.getByText('0 added · 40 removed')).toBeTruthy();
+});
+
+test('with another card open when the answer comes, the question waits for it', async () => {
+  const calls = await resyncThatRemoves(() => void ask({ title: 'Something else', yes: 'OK' }));
+  await seconds(2);
+  expect(screen.getByText('Something else')).toBeTruthy();
+  expect(screen.queryByText('Nothing changed')).toBeNull();
+  await choose('OK');
+  await seconds(2);
+  expect(screen.getByText('This removes 40 songs. Continue?')).toBeTruthy();
+  expect(calls).toHaveBeenCalledTimes(1);
 });
 
 test('Keep them changes nothing', async () => {

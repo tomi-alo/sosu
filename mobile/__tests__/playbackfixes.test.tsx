@@ -99,3 +99,45 @@ test('after a seek, Previous sets the bar back to the start', async () => {
   await seconds(3);
   expect(screen.getByTestId('time-now').props.children).toMatch(/^0:0\d$/);
 });
+
+const waitingFor = (fake: ReturnType<typeof standInServer>, ids: string[]) => fake.state.queue.filter((item) => ids.includes(item.id) && item.status === 'waiting').length;
+// the song ends and the next begins
+const ends = async (at: ReturnType<typeof pretendPlayer>['at']) => {
+  at.index++;
+  await seconds(4);
+};
+
+test('a queued repeat of the playing song is still there after queueing another', async () => {
+  const { fake, titles } = await herOnAux();
+  const song = fake.state.songs[0];
+  await fake.queueAdd('mix', song.id);
+  await seconds(5);
+  await fake.queueAdd('mix', fake.state.songs[5].id);
+  await seconds(5);
+  expect(titles().slice(0, 3)).toEqual([song.title, song.title, fake.state.songs[5].title]);
+  expect(fake.state.queue.map((item) => item.status)).toEqual(['waiting', 'waiting']);
+});
+
+test('Previous twice keeps what was queued, and the song just left comes next', async () => {
+  const { fake, at, titles } = await herOnAux();
+  for (let i = 0; i < 3; i++) await ends(at);
+  await fake.queueAdd('mix', fake.state.songs[6].id);
+  await fake.queueAdd('mix', fake.state.songs[7].id);
+  await seconds(5);
+  const ids = fake.state.queue.map((item) => item.id);
+  await tapsFromHim(fake, 'previous');
+  const left = titles()[0];
+  await tapsFromHim(fake, 'previous');
+  await seconds(5);
+  expect(waitingFor(fake, ids)).toBe(2);
+  expect(titles().slice(1, 4)).toContain(left);
+});
+
+test('after Previous the song just left comes next', async () => {
+  const { fake, at, titles } = await herOnAux();
+  for (let i = 0; i < 3; i++) await ends(at);
+  const left = titles()[0];
+  await tapsFromHim(fake, 'previous');
+  await seconds(5);
+  expect(titles()[1]).toBe(left);
+});

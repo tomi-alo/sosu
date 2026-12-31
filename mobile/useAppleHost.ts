@@ -62,8 +62,7 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
     const again = new Set<string>(); // ones asking for the song that was playing when they were added
     let at = 0; // how far into the song the last look was
     let playing: string | null = null;
-    let before: string | null = null; // the song ahead of this one
-    let wentBack = false;
+    const heard: string[] = []; // the songs before this one, so going back to any of them is seen as going back
     // read here, not taken from the screen: the screen stops asking when the app is put away
     let drive: Drive | null = latest.current.drive;
     let queue: QueueRow[] = latest.current.queue;
@@ -169,14 +168,18 @@ export function useAppleHost(server: Server, player: ApplePlayer | null, now: No
 
     // Songs the player went past, even while this app was asleep.
     function notice(current: string | null) {
-      if (current !== playing) {
-        // Previous lands on a song that, with the Mix wrapped round, is also at the far end of what comes next.
-        // Taken as moving forward, it would mark the whole queue played
-        wentBack = current === before && current !== ahead[0]?.trackId;
-        before = playing;
-        playing = current;
+      if (current === playing) return; // nothing new was reached; a queued repeat is for repeated() to see
+      // Previous lands on a song that, with the Mix wrapped round, is also at the far end of what comes next.
+      // Taken as moving forward, it would mark the whole queue played
+      const wentBack = !!current && heard.includes(current) && current !== ahead[0]?.trackId;
+      if (playing) heard.push(playing);
+      if (heard.length > AHEAD) heard.shift();
+      playing = current;
+      if (wentBack) {
+        // the Mix carries on from here, so the song just left is next
+        if (order.some((song) => song.trackId === current)) anchor = current;
+        return;
       }
-      if (wentBack) return;
       const at = ahead.findIndex((song) => song.trackId === current);
       if (at < 0) return;
       for (const passed of ahead.slice(0, at + 1)) {

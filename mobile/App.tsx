@@ -8,6 +8,7 @@ import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { Appear, Loading, Pop, Springy, Still, Swap } from './Motion';
 import { DefaultCover } from './DefaultCover';
+import { useReduceMotion } from './useReduceMotion';
 import { SongRow } from './SongRow';
 import { ask, askEither, askName, CardHost, cardOpen, dismissCard, notice, pick, UnlessCard } from './Cards';
 import { ShuffleButton } from './ShuffleButton';
@@ -102,10 +103,19 @@ export default function App({ server, player = null, library = null, onSignOut }
   const [selection, setSelection] = useState<ReadonlySet<string> | null>(null); // null = not picking
   const selecting = selection !== null;
   const lastChosen = useRef(0); // the Remove button keeps its number while it fades
-  // what the top bar said when Cancel was tapped, so it can still say it on the way out
-  const [closing, setClosing] = useState<{ count: number; all: boolean } | null>(null);
   const chosen = selection ? songs.filter((song) => selection.has(song.id)).map((song) => song.id) : [];
   if (chosen.length) lastChosen.current = chosen.length;
+  // the page is swapped while it cannot be seen: swapped in view, the hearts and the cover jumped
+  const still = useReduceMotion();
+  const page = useRef(new Animated.Value(1)).current;
+  function turn(change: () => void) {
+    if (still) return change();
+    Animated.timing(page, { toValue: 0, duration: 160, useNativeDriver: true }).start(({ finished }) => {
+      if (!finished) return;
+      change();
+      Animated.timing(page, { toValue: 1, duration: 240, useNativeDriver: true }).start();
+    });
+  }
   useEffect(() => {
     if (!mix.songs) return;
     setSelection((now) => {
@@ -650,23 +660,20 @@ export default function App({ server, player = null, library = null, onSignOut }
   return (
     <GestureHandlerRootView style={styles.screen}>
     <View testID="screen" style={styles.screen}>
-      <ScrollView contentContainerStyle={[styles.content, selecting && styles.contentPicking]} keyboardShouldPersistTaps="handled">
-        {selecting || closing ? (
-        <Pop show={selecting} onGone={() => setClosing(null)}>
+      <Animated.ScrollView style={{ opacity: page }} contentContainerStyle={[styles.content, selecting && styles.contentPicking]} keyboardShouldPersistTaps="handled">
+        {selecting ? (
+        <View>
           <View style={styles.header}>
-            <Springy style={styles.pickSide} onPress={() => {
-              setClosing({ count: chosen.length, all: allTicked });
-              setSelection(null);
-            }} accessibilityRole="button">
+            <Springy style={styles.pickSide} onPress={() => turn(() => setSelection(null))} accessibilityRole="button">
               <Text style={styles.pickCancel}>Cancel</Text>
             </Springy>
             <Text style={styles.pickMix} numberOfLines={1}>{onlyName ? `${mixName} · ${onlyName}'s` : mixName}</Text>
             <Springy style={[styles.pickSide, styles.pickEnd]} onPress={selectAll} accessibilityRole="button">
-              <Text style={styles.pickAll}>{(closing && !selecting ? closing.all : allTicked) ? 'None' : 'All'}</Text>
+              <Text style={styles.pickAll}>{allTicked ? 'None' : 'All'}</Text>
             </Springy>
           </View>
-          <Text style={styles.pickCount}>{closing && !selecting ? closing.count : chosen.length} selected</Text>
-        </Pop>
+          <Text style={styles.pickCount}>{chosen.length} selected</Text>
+        </View>
         ) : (
         <View style={styles.header}>
           <Text style={[styles.title, styles.headerSide]}>sosu</Text>
@@ -690,7 +697,7 @@ export default function App({ server, player = null, library = null, onSignOut }
           <NoMixes people={people} colors={colors} />
         ) : (
         <>
-        {!selecting && !closing && (
+        {!selecting && (
         <>
         <View style={styles.coverShadow}>
           <Still testID="cover" style={styles.cover} onPress={pickCover}>
@@ -744,7 +751,7 @@ export default function App({ server, player = null, library = null, onSignOut }
             <Text style={styles.addText}>Add</Text>
           </Springy>
           {songs.length > 0 && (
-            <Springy style={styles.add} onPress={() => setSelection(new Set())} accessibilityRole="button">
+            <Springy style={styles.add} onPress={() => turn(() => setSelection(new Set()))} accessibilityRole="button">
               <Text style={styles.addText}>Select</Text>
             </Springy>
           )}
@@ -785,7 +792,7 @@ export default function App({ server, player = null, library = null, onSignOut }
         {songs.length > 0 && <Text style={styles.end}>{shown.length ? 'End of playlist' : `No songs from ${listOf ? orangeName : blueName} here yet`}</Text>}
         </>
         )}
-      </ScrollView>
+      </Animated.ScrollView>
 
       {finding && (
         <FindPage amount={opened} words={filter} onWords={setFilter} onClose={closeSearch} onGone={dropSearch} colors={colors}>

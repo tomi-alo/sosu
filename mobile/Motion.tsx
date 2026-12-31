@@ -18,17 +18,14 @@ export function Still({ style, ...props }: Omit<PressableProps, 'style'> & { sty
 }
 
 // for things that appear and go away: it stays on screen long enough to animate out
-export function Pop({ show, style, onGone, children }: { show: boolean; style?: StyleProp<ViewStyle>; onGone?: () => void; children: ReactNode }) {
+export function Pop({ show, style, children }: { show: boolean; style?: StyleProp<ViewStyle>; children: ReactNode }) {
   const still = useReduceMotion();
   const [mounted, setMounted] = useState(show);
   const amount = useRef(new Animated.Value(0)).current;
   if (show && !mounted) setMounted(true);
 
   useEffect(() => {
-    const gone = () => {
-      setMounted(false);
-      onGone?.();
-    };
+    const gone = () => setMounted(false);
     if (still) {
       amount.setValue(show ? 1 : 0);
       if (!show && mounted) gone();

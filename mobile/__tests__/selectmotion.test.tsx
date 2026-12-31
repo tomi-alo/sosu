@@ -34,17 +34,30 @@ const tap = async (title: string) => {
   await wait(10);
 };
 
-test('Cancel fades the top bar out before the page comes back', async () => {
+test('Cancel fades the whole page out before swapping it, so no hearts show under the top bar', async () => {
   await openAppFresh();
   await select();
   const finish = holdFades();
   await fireEvent.press(screen.getByText('Cancel'));
   await wait(10);
   expect(screen.getByText('Cancel')).toBeTruthy(); // still on its way out
-  expect(screen.queryByTestId('tick-Calm Down')).toBeNull(); // but picking is over
+  expect(screen.getByTestId('tick-Calm Down')).toBeTruthy(); // and the songs have not changed under it
   await finish();
   expect(screen.queryByText('Cancel')).toBeNull();
+  expect(screen.queryByTestId('tick-Calm Down')).toBeNull();
   expect(screen.getByLabelText('Add songs')).toBeTruthy();
+});
+
+test('Select fades the page out before the ticks come', async () => {
+  await openAppFresh();
+  const finish = holdFades();
+  await fireEvent.press(screen.getByText('Select'));
+  await wait(10);
+  expect(screen.getByLabelText('Add songs')).toBeTruthy(); // the page is still the page
+  expect(screen.queryByText('Cancel')).toBeNull();
+  await finish();
+  expect(screen.getByText('Cancel')).toBeTruthy();
+  expect(screen.queryByLabelText('Add songs')).toBeNull();
 });
 
 test('the count does not drop to nothing while the bar leaves', async () => {

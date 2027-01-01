@@ -100,11 +100,11 @@ serve(async (request, body) => {
     const drive = await claim({ p_device_id: device.id, p_device_name: device.name });
     if (!drive.created) return answer(drive, true);
     try {
-      await withoutLooks(drive.id, shuffle, async () => {
+      await withoutLooks(drive.id, async () => {
         await play(device.id, what);
         await forgottenBySpotify(drive.id); // something queued while it was starting
-        await startShuffle(drive.id, shuffle);
-      });
+        await startShuffle(drive.id);
+      }, shuffle);
     } catch (error) {
       ok(await db.from("sessions").update({ ended_at: new Date().toISOString() }).eq("id", drive.id));
       throw error;
@@ -172,9 +172,9 @@ async function startAgainIfSilent(mixId: string, drive: any) {
   if (paused) return await play(device.id);
   const context_uri = `spotify:playlist:${await ensurePlaylist(mixId)}`;
   const what = { context_uri, ...(drive.shuffle ? await anySong(mixId) : {}) };
-  await withoutLooks(drive.id, drive.shuffle, async () => {
+  await withoutLooks(drive.id, async () => {
     await play(device.id, what);
     await forgottenBySpotify(drive.id);
-    await startShuffle(drive.id, drive.shuffle);
+    await startShuffle(drive.id);
   });
 }

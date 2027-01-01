@@ -12,11 +12,11 @@ export async function startSaved(mixId: string, drive: Saved, device: { id: stri
   const context_uri = `spotify:playlist:${await ensurePlaylist(mixId)}`;
   const what = track ? await startingAt(mixId, context_uri, track, drive.progress_ms ?? 0)
     : { context_uri, ...(drive.shuffle ? await anySong(mixId) : {}) };
-  await withoutLooks(drive.id, drive.shuffle, async () => {
+  await withoutLooks(drive.id, async () => {
     await play(device.id, what);
     await forgottenBySpotify(drive.id);
     ok(await db.from("sessions").update({ device_id: device.id, device_name: device.name }).eq("id", drive.id));
-    await startShuffle(drive.id, drive.shuffle);
+    await startShuffle(drive.id);
   });
 }
 
@@ -40,9 +40,16 @@ export async function anySong(mixId: string) {
 }
 
 // Always sent, on or off, so Spotify's own leftover setting never decides the order. Never worth stopping the music.
-export async function startShuffle(session: string, on: boolean) {
+export async function startShuffle(session: string) {
+  const saved = async () => ok(await db.from("sessions").select("shuffle").eq("id", session).single())!.shuffle as boolean;
   try {
-    if ((await setShuffle(on)).status < 300) ok(await db.from("sessions").update({ shuffle: on }).eq("id", session));
+    let on = await saved();
+    for (let tries = 0; tries < 3; tries++) {
+      await setShuffle(on);
+      const now = await saved();
+      if (now === on) return;
+      on = now; // tapped while ours was on its way, which may have landed last
+    }
   } catch {
     // the next look at Spotify reports what it really is
   }

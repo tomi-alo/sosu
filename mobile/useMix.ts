@@ -20,6 +20,7 @@ const CHANGING_LOOKS_MS = [300, 500, 700, 1000, 1500, 1500, 2000]; // the gaps b
 const BACK_AGAIN_MS = 1000; // Spotify can be slow to say you skipped
 const WAKE_MS = 120000; // how long coming back from Spotify still starts the music
 const WAKE_TRIES = 3;
+const WAKING_MS = 60000; // three slow tries fit. Longer, and the phone froze sosu half way: too late to start music
 const FILLED_MS = 30000; // this long with nothing new and the import is taken to be over
 const TAP_GIVE_UP_MS = 40000; // the server can spend over 30s retrying Spotify
 const STATE_GIVE_UP_MS = 1000; // the player on this phone needs no signal, so it is not given long
@@ -567,15 +568,19 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
     }
     // back from Spotify: null = no longer wanted
     const wakeUp = async (left: Drive) => {
+      const giveUp = Date.now() + WAKING_MS;
+      const noSpotify = () => new ServerError(CODE.noDevice, 'Press play in Spotify, then come back.');
       for (let attempt = 1; ; attempt++) {
         let asked = false;
         try {
           const same = await untouched(left);
           if (waiting.current) return null;
-          if (!same || (next && Date.now() > next.until)) {
+          if (!same) {
             want(null);
             return null;
           }
+          if (Date.now() > giveUp) throw noSpotify();
+          if (next) next.until = Date.now() + INTENT_MS; // a slow try before this one has used it up
           if (intentRef.current !== next) want(next);
           asked = true;
           return await within(server.player(mixNow(), action, { ...(what as { song_id: string }), woken: true }), TAP_GIVE_UP_MS);
@@ -583,7 +588,8 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
           const noDevice = (error as ServerError).code === CODE.noDevice;
           // a lost answer may have played, so only a certain "no", or a look that failed before asking, is tried again
           if (asked && !noDevice) throw error;
-          if (attempt === WAKE_TRIES) throw noDevice ? new ServerError(CODE.noDevice, 'Press play in Spotify, then come back.') : error;
+          if (waiting.current) return null;
+          if (attempt === WAKE_TRIES || Date.now() > giveUp) throw noDevice ? noSpotify() : error;
           await wait(2000); // Spotify takes a moment to show up after opening
           if (waiting.current) return null;
         }

@@ -581,3 +581,92 @@ for (const [when, before] of [['while you are away', 3000], ['after you are back
     expect(onAux).toHaveBeenCalledTimes(2);
   });
 }
+
+// ---- a weak signal on coming back ----
+
+const OFFLINE = "Couldn't reach sosu. Try again.";
+const afterMs = (ms: number) => () => new Promise<ServerError>((done) => setTimeout(() => done(noDevice()), ms));
+// notices leave by themselves, so look as the time goes by
+async function heard(words: string, ms: number) {
+  let said = false;
+  for (let i = 0; i < ms; i += 500) {
+    await wait(500);
+    said ||= !!screen.queryByText(words);
+  }
+  return said;
+}
+const noAnswers = () => jest.spyOn(server, 'drive').mockImplementation(() => new Promise(() => {}));
+
+for (const [name, button, sends] of TAPS) {
+  test(`${name}: one look that is never answered still leads to a try that starts it`, async () => {
+    await openApp();
+    const { sent } = await spotifyCloses(noDevice());
+    await press(button());
+    await goTo('background');
+    const real = server.drive.bind(server);
+    const drive = noAnswers();
+    await goTo('active');
+    await wait(10400);
+    drive.mockImplementation(async (mixId) => {
+      await new Promise((done) => setTimeout(done, 300)); // and still slow after that
+      return real(mixId);
+    });
+    expect(sent()).toEqual([sends]);
+    await wait(5000);
+    expect(sent()).toEqual([sends, sends]);
+    expect(screen.getByLabelText('Pause')).toBeTruthy();
+  });
+
+  test(`${name}: slow "no device" answers still get three tries, and then it says so`, async () => {
+    await openApp();
+    const { sent } = await spotifyCloses(noDevice(), afterMs(5000), afterMs(5000), afterMs(5000));
+    await press(button());
+    await comeBack();
+    expect(await heard(GIVES_UP, 22000)).toBe(true);
+    expect(sent()).toEqual([sends, sends, sends, sends]);
+  });
+
+  test(`${name}: no signal at all says so, and sends nothing`, async () => {
+    await openApp();
+    const { sent } = await spotifyCloses(noDevice());
+    await press(button());
+    await goTo('background');
+    noAnswers();
+    await goTo('active');
+    expect(await heard(OFFLINE, 37000)).toBe(true);
+    expect(sent()).toEqual([sends]);
+  });
+}
+
+test('the phone froze sosu between two tries: it says so and starts nothing', async () => {
+  await openApp();
+  const { sent } = await spotifyCloses(...Array.from({ length: 20 }, noDevice));
+  await press(screen.getByText('Calm Down'));
+  await comeBack();
+  jest.setSystemTime(Date.now() + 3600000);
+  expect(await heard(GIVES_UP, 6000)).toBe(true);
+  expect(sent()).toEqual(['play s6', 'play s6']);
+});
+
+test('pausing during the last try says nothing', async () => {
+  await openApp();
+  const { sent } = await spotifyCloses(noDevice(), noDevice(), noDevice(), afterMs(3000));
+  await press(screen.getByText('Calm Down'));
+  await comeBack();
+  await wait(5000);
+  expect(sent()).toHaveLength(4);
+  await press(screen.getByLabelText('Pause'));
+  expect(await heard(GIVES_UP, 6000)).toBe(false);
+  expect(sent().at(-1)).toBe('pause');
+});
+
+test('music that played during a slow look stops the tries without a word', async () => {
+  await openApp();
+  const { sent } = await spotifyCloses(noDevice(), noDevice());
+  await press(screen.getByText('Calm Down'));
+  await comeBack();
+  Object.assign(server.state.drive!, { progressMs: 52000, lookedAt: 'paused' });
+  jest.setSystemTime(Date.now() + 3600000);
+  expect(await heard(GIVES_UP, 8000)).toBe(false);
+  expect(sent()).toEqual(['play s6', 'play s6']);
+});

@@ -26,11 +26,11 @@ export async function forgottenBySpotify(session: string) {
 export const setShuffle = (on: boolean) => spotify("PUT", `/me/player/shuffle?state=${on}`);
 
 // Between "play" and "shuffle" Spotify still has its old shuffle setting. A look then would put that on the
-// button, so the button is saved first and looks are ignored until the start is over. The hold runs out by
-// itself if this dies half way.
-export async function withoutLooks(session: string, shuffle: boolean, start: () => Promise<void>) {
+// button, so looks are ignored until the start is over. The hold runs out by itself if this dies half way.
+// shuffle: only for a new session. An older one has it saved, and it may have been tapped since it was read.
+export async function withoutLooks(session: string, start: () => Promise<void>, shuffle?: boolean) {
   const held = new Date(Date.now() + HOLD_LOOKS_MS).toISOString();
-  ok(await db.from("sessions").update({ looked_at: held, shuffle }).eq("id", session));
+  ok(await db.from("sessions").update({ looked_at: held, ...(shuffle === undefined ? {} : { shuffle }) }).eq("id", session));
   try {
     await start();
   } finally {

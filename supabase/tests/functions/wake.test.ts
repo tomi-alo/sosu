@@ -338,3 +338,74 @@ test("an ordinary tap still plays over whatever is playing", async () => {
   assert.equal((await tapSong("Two")).left_alone, undefined);
   assert.equal(music.player!.item.uri, uri("Two"));
 });
+
+// ---- shuffle tapped while the music is still starting: the newest choice wins ----
+
+const tapShuffle = (on: boolean) => invoke("player", world.her, { mix_id: world.carMix, action: "shuffle", on });
+const later = () => admin.update("sessions", "ended_at=is.null", { started_at: new Date(Date.now() - 60_000).toISOString() });
+const closed = async (on: boolean) => {
+  await playingAt(three(), on);
+  await closeSpotify(on);
+};
+const STARTS: [string, (on: boolean) => Promise<unknown>, (on: boolean) => Promise<unknown>][] = [
+  ["I'm on aux", async () => {}, (on) => onAux(world.tomi, { shuffle: on })],
+  ["I'm on aux again after Spotify closed", async (on) => { await closed(on); await later(); }, () => onAux(world.tomi)],
+  ["a take over", (on) => onAux(world.her, { shuffle: on }), () => onAux(world.tomi, { take_over: true })],
+  ["play with Spotify closed", closed, () => resume()],
+  ["back from Spotify, the same song loaded", async (on) => { await closed(on); loaded(three()); }, () => resume({ woken: true })],
+  ["back from Spotify, a tapped song", async (on) => { await closed(on); loaded(other); }, () => tapSong("Two", { woken: true })],
+];
+for (const [name, set, start] of STARTS) {
+  for (const [when, door] of [["before Spotify plays", PLAY], ["just before shuffle is sent", SHUFFLE]] as const) {
+    for (const on of [true, false]) {
+      test(`${name}: shuffle turned ${on ? "off" : "on"} ${when} stays ${on ? "off" : "on"}`, async () => {
+        await set(on);
+        music.shuffle = on;
+        let tap: ReturnType<typeof tapShuffle> | undefined;
+        fake.on(door, async () => {
+          if (!tap) await (tap = tapShuffle(!on));
+          return undefined;
+        });
+        await start(on);
+        assert.equal((await tap)?.status, 200, "the tap is taken");
+        assert.equal(music.shuffle, !on, "in Spotify");
+        assert.equal((await drive()).shuffle, !on, "on the button");
+      });
+    }
+  }
+}
+
+test("shuffle tapped with Spotify closed and nothing starting still says there is no device, and changes nothing", async () => {
+  await playingAt(three(), true);
+  await closeSpotify(true);
+  const reply = await tapShuffle(false);
+  assert.equal(reply.body.error?.code, "no_device", reply.text);
+  assert.equal((await drive()).shuffle, true);
+});
+
+// ---- the tapped song is the queued one Spotify was given, and it is already loaded ----
+
+async function heldSongLoaded(on: boolean) {
+  await playingAt(three(), on);
+  const queued = await rpc("queue_add", world.tomi, { p_mix: world.carMix, p_song: songs.Two.id });
+  assert.equal(queued.status, 200, queued.text);
+  await tick();
+  await closeSpotify(!on);
+  loaded({ id: songs.Two.spotify_track_id, uri: uri("Two") });
+}
+for (const on of [true, false]) {
+  test(`back from Spotify, the tapped song is the queued one it has loaded: shuffle is still ${on ? "on" : "off"}`, async () => {
+    await heldSongLoaded(on);
+    await tapSong("Two", { woken: true });
+    assert.deepEqual(fake.to(PLAY).map((call) => call.body), [null], "it just carries on");
+    assert.equal(music.shuffle, on, "in Spotify");
+    assert.equal((await drive()).shuffle, on, "on the button");
+  });
+}
+
+test("an ordinary tap on the queued song Spotify has loaded sends no shuffle", async () => {
+  await heldSongLoaded(true);
+  await tapSong("Two");
+  assert.deepEqual(fake.to(PLAY).map((call) => call.body), [null]);
+  assert.equal(fake.to(SHUFFLE).length, 0);
+});

@@ -168,9 +168,9 @@ async function tryPause() {
 
 // For a Spotify that was only just opened: it has a shuffle setting of its own.
 const withShuffle = (drive: Drive, start: () => Promise<void>) =>
-  withoutLooks(drive.id, drive.shuffle, async () => {
+  withoutLooks(drive.id, async () => {
     await start();
-    await startShuffle(drive.id, drive.shuffle);
+    await startShuffle(drive.id);
   });
 
 // woken: the app's own try after Spotify had to be opened, which can come up with some other song loaded.
@@ -203,7 +203,9 @@ async function next(drive: Drive) {
 async function shuffle(drive: Drive, on: unknown) {
   if (typeof on !== "boolean") throw new SosuError("bad_request", "Shuffle on or off?");
   const reply = await setShuffle(on);
-  if (reply.status >= 300) throw reply.status === 404 ? noDevice() : refused();
+  // Spotify has nothing on yet, but a start is on its way and sends what is saved here
+  const starting = async () => Date.parse(ok(await db.from("sessions").select("looked_at").eq("id", drive.id).single())!.looked_at) > Date.now();
+  if (reply.status >= 300 && !(reply.status === 404 && await starting())) throw reply.status === 404 ? noDevice() : refused();
   ok(await db.from("sessions").update({ shuffle: on }).eq("id", drive.id));
 }
 
@@ -289,7 +291,8 @@ async function playNow(drive: Drive, body: any) {
     // It may have started since the timer last looked. Then it is already what was asked for.
     const now = await onNow(drive);
     if (now?.item?.id === trackId) {
-      if (!now.is_playing) await play(now.device.id);
+      const carryOn = () => play(now.device.id);
+      if (!now.is_playing) await (body.woken === true ? withShuffle(drive, carryOn) : carryOn());
       return;
     }
     item ??= { id: held!.id, status: QUEUE.sent };

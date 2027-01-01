@@ -310,3 +310,75 @@ test('his Next with 2 seconds left onto Halo, which is queued twice: exactly one
   expect(her.titles()[0]).toBe('Halo');
   expect(her.waiting()).toEqual(['Halo']);
 });
+
+// ---- going back to a song that passed while sosu slept ----
+test('Halo and the queued Prom pass while her phone is locked, then Previous on her lock screen goes back to Halo: the two songs still queued stay', async () => {
+  const her = await herOnAux();
+  await her.queue('Halo', 'Prom', 'Soweto', 'Passionfruit');
+  her.set({ ms: 50000 });
+  await seconds(2);
+  asleep(LENGTH - her.at.ms + LENGTH + 20000);
+  await seconds(5);
+  expect(her.titles()[0]).toBe('Prom');
+  expect(her.waiting()).toEqual(['Soweto', 'Passionfruit']);
+  her.set({ index: her.at.index - 1, ms: 0 });
+  await seconds(5);
+  expect(her.waiting()).toEqual(['Soweto', 'Passionfruit']);
+  // the song just left comes next in the Mix, and the Mix goes on from there
+  expect(her.titles().slice(0, 5)).toEqual(['Halo', 'Soweto', 'Passionfruit', 'Prom', 'Dance For You']);
+});
+
+test('Halo passes while her phone is locked and a song not heard before is on, then Previous on her lock screen goes back to Halo: the songs queued stay', async () => {
+  const her = await herOnAux();
+  await her.queue('Halo');
+  her.set({ ms: 50000 });
+  await seconds(2);
+  asleep(LENGTH - her.at.ms + LENGTH + 20000);
+  await seconds(5);
+  expect(her.titles()[0]).toBe('Dance For You');
+  expect(her.waiting()).toEqual([]);
+  await her.queue('Soweto', 'Passionfruit');
+  her.set({ index: her.at.index - 1, ms: 0 });
+  await seconds(5);
+  expect(her.waiting()).toEqual(['Soweto', 'Passionfruit']);
+  expect(her.titles().slice(0, 5)).toEqual(['Halo', 'Soweto', 'Passionfruit', 'Dance For You', 'Essence']);
+});
+
+test('Halo passed while her phone was locked and is queued again behind three others, and all four pass while it is locked again: all leave the queue', async () => {
+  const her = await herOnAux();
+  await her.queue('Halo');
+  her.set({ ms: 50000 });
+  await seconds(2);
+  asleep(LENGTH - her.at.ms + LENGTH + 20000);
+  await seconds(5);
+  expect(her.titles()[0]).toBe('Dance For You');
+  her.set({ ms: LENGTH - 2000 });
+  await seconds(5);
+  expect(her.titles()[0]).toBe('Essence');
+  await her.queue('Calm Down', 'Soweto', 'Passionfruit', 'Halo');
+  asleep(LENGTH - her.at.ms + LENGTH * 3 + 20000);
+  expect(her.titles()[0]).toBe('Halo');
+  await seconds(5);
+  expect(her.waiting()).toEqual([]);
+  expect(her.titles().slice(0, 2)).toEqual(['Halo', 'Run the World (Girls)']);
+});
+
+test('sosu opened again 195 seconds into a song, and his Next answers for her onto Halo, which is queued twice: one copy stays in the queue', async () => {
+  const songs = standInSongs();
+  songs[6].title = 'Halo';
+  const fake = standInServer({ service: 'apple', songs, driving: true });
+  Object.assign(fake.state.drive!, { hostId: 'her', startedBy: 'her', service: 'apple', progressMs: 195000 });
+  fake.state.queue = [];
+  await fake.queueAdd('mix', songs[6].id);
+  await fake.queueAdd('mix', songs[6].id);
+  const { player, at, titles } = pretendPlayer(0);
+  jest.useFakeTimers();
+  await startApp(fake, player);
+  await seconds(3);
+  expect(screen.queryByText('Still on aux?')).toBeTruthy();
+  fake.state.commands.push({ action: 'next', trackId: null, itemId: null });
+  await seconds(6);
+  expect(titles()[0]).toBe('Halo');
+  expect(at.index).toBe(1); // started where it was, then Next once
+  expect(fake.state.queue.map((item) => item.status)).toEqual(['played', 'waiting']);
+});

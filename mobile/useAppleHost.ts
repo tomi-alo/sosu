@@ -166,6 +166,7 @@ export function useAppleHost(server: Server, player: Remembering | null, now: No
           // a new start: left near the end, the clock would count as one more repeat
           at = 0;
           lookedAt = Date.now();
+          moves = player!.moves(); // or an older move would put the clock back where it was
           // Next onto a queued copy of the same song: the track does not change, so nothing else would see it
           if (now === was) reachedRepeat(now);
         }
@@ -190,11 +191,11 @@ export function useAppleHost(server: Server, player: Remembering | null, now: No
 
     const lengthOf = (trackId: string | null) => ((order.find((s) => s.trackId === trackId) ?? queue.find((row) => row.trackId === trackId))?.seconds ?? 0) * 1000;
 
-    // The song that was playing, or the one before it, can be on because she went back or because the queue came
+    // The song that was playing, or one behind it, can be on because she went back or because the queue came
     // round to it while sosu slept. Only the time tells: it has to be what the songs in between take.
     // Unsure means she went back: a song that stays too long is better than one lost unheard.
     function cameRound(current: string | null, progressMs: number) {
-      if (current !== playing && current !== heard[heard.length - 1]) return -1;
+      if (!current || (current !== playing && !heard.includes(current))) return -1;
       const passed = Date.now() - lookedAt;
       return ahead.findIndex((song, place) => {
         if (song.trackId !== current) return false;
@@ -221,9 +222,11 @@ export function useAppleHost(server: Server, player: Remembering | null, now: No
         if (from >= 0 && anchor === left) anchor = order[(from - 1 + order.length) % order.length].trackId;
         return;
       }
-      if (left && left !== current) heard.push(left);
-      if (heard.length > AHEAD) heard.shift();
       const at = round < 0 ? reach : round;
+      // the ones that passed unseen too, or going back to one would look like moving on. A repeat counts once
+      const behind = [left, ...ahead.slice(0, Math.max(at, 0)).map((song) => song.trackId)];
+      behind.forEach((id, i) => id && id !== (behind[i + 1] ?? current) && heard.push(id));
+      heard.splice(0, heard.length - AHEAD);
       if (at < 0) return;
       for (const passed of ahead.slice(0, at + 1)) {
         const item = queue.find((row) => row.trackId === passed.trackId && row.status === 'waiting' && !played.has(row.id));

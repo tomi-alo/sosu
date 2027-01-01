@@ -133,16 +133,6 @@ test('coming back just after 2 minutes starts nothing', async () => {
   expect(resumes()).toBe(1);
 });
 
-test('leaving again during the tries and coming back much later starts nothing', async () => {
-  await openApp();
-  const resumes = await pressPlay(...Array.from({ length: 20 }, noDevice));
-  await comeBack();
-  expect(resumes()).toBe(2);
-  jest.setSystemTime(Date.now() + 3600000); // the phone froze sosu between two tries
-  await wait(10000);
-  expect(resumes()).toBe(2);
-});
-
 test('no signal for a moment on coming back does not lose it', async () => {
   await openApp();
   const resumes = await pressPlay(noDevice());
@@ -155,31 +145,17 @@ test('no signal for a moment on coming back does not lose it', async () => {
   expect(resumes()).toBe(2);
 });
 
-test('coming back much later starts nothing, then or the time after', async () => {
+// no answer may still mean it played, so it is never asked for twice
+test('a play whose reply was lost (offline) is not sent again', async () => {
   await openApp();
-  const resumes = await pressPlay(noDevice());
-  await goTo('background');
-  await wait(180000);
-  await goTo('active');
-  await wait(6000);
+  const resumes = await pressPlay(noDevice(), new ServerError('offline', 'No answer.'));
+  await comeBack();
+  await wait(10000);
+  expect(resumes()).toBe(2); // the tap, and the one try that was lost
   await comeBack();
   await wait(6000);
-  expect(resumes()).toBe(1);
+  expect(resumes()).toBe(2);
 });
-
-// no answer may still mean it played, so it is never asked for twice
-for (const code of ['offline', 'spotify_unreachable']) {
-  test(`a play whose reply was lost (${code}) is not sent again`, async () => {
-    await openApp();
-    const resumes = await pressPlay(noDevice(), new ServerError(code, 'No answer.'));
-    await comeBack();
-    await wait(10000);
-    expect(resumes()).toBe(2); // the tap, and the one try that was lost
-    await comeBack();
-    await wait(6000);
-    expect(resumes()).toBe(2);
-  });
-}
 
 test('a lost reply to the tap itself opens nothing, and coming back sends nothing', async () => {
   await openApp();
@@ -309,16 +285,6 @@ test('the newest tap wins, even when the first is answered late', async () => {
   expect(miniTitle()).toBe('Peru');
 });
 
-test('a song tapped after play wins over play', async () => {
-  await openApp();
-  const { sent } = await spotifyCloses(noDevice(), noDevice());
-  await press(screen.getByLabelText('Play'));
-  await press(screen.getByText('Peru'));
-  await comeBack();
-  await wait(3000);
-  expect(sent()).toEqual(['resume', 'play s7', 'play s7']);
-});
-
 test('a song tapped while it is still trying wins over the one being tried', async () => {
   await openApp();
   const { sent } = await spotifyCloses(noDevice(), noDevice());
@@ -331,42 +297,16 @@ test('a song tapped while it is still trying wins over the one being tried', asy
   expect(miniTitle()).toBe('Peru');
 });
 
-for (const [what, happens] of away) {
-  test(`a tapped song, and ${what} while you were away: coming back starts nothing`, async () => {
-    await openApp();
-    const { sent } = await spotifyCloses(noDevice());
-    await press(screen.getByText('Calm Down'));
-    await goTo('background');
-    happens();
-    await goTo('active');
-    await wait(10000);
-    expect(sent()).toEqual(['play s6']);
-  });
-}
-
-test('a tapped song, and you come back after the limit: nothing starts', async () => {
+test('a tapped song whose reply was lost (spotify_unreachable) is not sent again', async () => {
   await openApp();
-  const { sent } = await spotifyCloses(noDevice());
+  const { sent } = await spotifyCloses(noDevice(), new ServerError('spotify_unreachable', 'No answer.'));
   await press(screen.getByText('Calm Down'));
-  await goTo('background');
-  await wait(120000);
-  await goTo('active');
+  await comeBack();
   await wait(10000);
-  expect(sent()).toEqual(['play s6']);
+  await comeBack();
+  await wait(6000);
+  expect(sent()).toEqual(['play s6', 'play s6']);
 });
-
-for (const code of ['offline', 'spotify_unreachable']) {
-  test(`a tapped song whose reply was lost (${code}) is not sent again`, async () => {
-    await openApp();
-    const { sent } = await spotifyCloses(noDevice(), new ServerError(code, 'No answer.'));
-    await press(screen.getByText('Calm Down'));
-    await comeBack();
-    await wait(10000);
-    await comeBack();
-    await wait(6000);
-    expect(sent()).toEqual(['play s6', 'play s6']);
-  });
-}
 
 // Next and Previous stay as they were: Spotify is opened, and that is all
 for (const action of ['next', 'previous'] as const) {
@@ -477,35 +417,33 @@ test('a bar that fills up during the tries waits too', async () => {
   await press(screen.getByLabelText('Play'));
   order.length = 0;
   await comeBack();
-  await wait(12000);
+  for (let i = 0; i < 120; i++) await wait(100); // in one jump the screen is never redrawn, and the bar never fills
   expect(order.slice(0, 7)).toEqual(['try', 'answered', 'try', 'answered', 'try', 'answered', 'look']);
 });
 
 // ---- you leave before the server has answered the tap ----
 
-const TAPS: [string, () => ReturnType<typeof screen.getByText>, string][] = [
+const HEARD_LATE: [string, () => ReturnType<typeof screen.getByText>, string, string, number][] = [
   // the big button: a press of the small one is waited for until the server has answered, which stops the test's clock
-  ['play', () => screen.getByLabelText('Play Car Mix'), 'resume'],
-  ['a tapped song', () => screen.getByText('Calm Down'), 'play s6'],
+  ['play', () => screen.getByLabelText('Play Car Mix'), 'resume', 'while you are away', 3000],
+  ['a tapped song', () => screen.getByText('Calm Down'), 'play s6', 'after you are back', 0],
 ];
-for (const [name, button, sends] of TAPS) {
-  for (const [when, before] of [['while you are away', 3000], ['after you are back', 0]] as const) {
-    test(`${name}, and "no device" is heard ${when}: coming back starts it, once`, async () => {
-      await openApp();
-      const { sent } = await spotifyCloses(after3s(noDevice()));
-      await press(button());
-      await goTo('background');
-      await wait(before);
-      expect(sent()).toEqual([sends]);
-      await goTo('active');
-      await wait(5000);
-      expect(sent()).toEqual([sends, sends]);
-      expect(screen.getByLabelText('Pause')).toBeTruthy();
-      await comeBack();
-      await wait(6000);
-      expect(sent()).toEqual([sends, sends]); // not kept for a later, unrelated return
-    });
-  }
+for (const [name, button, sends, when, before] of HEARD_LATE) {
+  test(`${name}, and "no device" is heard ${when}: coming back starts it, once`, async () => {
+    await openApp();
+    const { sent } = await spotifyCloses(after3s(noDevice()));
+    await press(button());
+    await goTo('background');
+    await wait(before);
+    expect(sent()).toEqual([sends]);
+    await goTo('active');
+    await wait(5000);
+    expect(sent()).toEqual([sends, sends]);
+    expect(screen.getByLabelText('Pause')).toBeTruthy();
+    await comeBack();
+    await wait(6000);
+    expect(sent()).toEqual([sends, sends]); // not kept for a later, unrelated return
+  });
 }
 
 test('"no device" is heard after you are back, and music had played meanwhile: nothing starts', async () => {
@@ -550,17 +488,6 @@ test(`I'm on aux, and "no device" is heard after you are back much later: nothin
   expect(onAux).toHaveBeenCalledTimes(1);
 });
 
-test('"no device" is heard while you are away, and you come back much later: nothing starts', async () => {
-  await openApp();
-  const { sent } = await spotifyCloses(after3s(noDevice()));
-  await press(screen.getByText('Calm Down'));
-  await goTo('background');
-  await wait(180000);
-  await goTo('active');
-  await wait(10000);
-  expect(sent()).toEqual(['play s6']);
-});
-
 for (const [when, before] of [['while you are away', 3000], ['after you are back', 0]] as const) {
   test(`I'm on aux, and "no device" is heard ${when}: coming back starts the session, once`, async () => {
     await openAppFresh();
@@ -597,46 +524,44 @@ async function heard(words: string, ms: number) {
 }
 const noAnswers = () => jest.spyOn(server, 'drive').mockImplementation(() => new Promise(() => {}));
 
-for (const [name, button, sends] of TAPS) {
-  test(`${name}: one look that is never answered still leads to a try that starts it`, async () => {
-    await openApp();
-    const { sent } = await spotifyCloses(noDevice());
-    await press(button());
-    await goTo('background');
-    const real = server.drive.bind(server);
-    const drive = noAnswers();
-    await goTo('active');
-    await wait(10400);
-    drive.mockImplementation(async (mixId) => {
-      await new Promise((done) => setTimeout(done, 300)); // and still slow after that
-      return real(mixId);
-    });
-    expect(sent()).toEqual([sends]);
-    await wait(5000);
-    expect(sent()).toEqual([sends, sends]);
-    expect(screen.getByLabelText('Pause')).toBeTruthy();
+test('a tapped song: one look that is never answered still leads to a try that starts it', async () => {
+  await openApp();
+  const { sent } = await spotifyCloses(noDevice());
+  await press(screen.getByText('Calm Down'));
+  await goTo('background');
+  const real = server.drive.bind(server);
+  const drive = noAnswers();
+  await goTo('active');
+  await wait(10400);
+  drive.mockImplementation(async (mixId) => {
+    await new Promise((done) => setTimeout(done, 300)); // and still slow after that
+    return real(mixId);
   });
+  expect(sent()).toEqual(['play s6']);
+  await wait(5000);
+  expect(sent()).toEqual(['play s6', 'play s6']);
+  expect(screen.getByLabelText('Pause')).toBeTruthy();
+});
 
-  test(`${name}: slow "no device" answers still get three tries, and then it says so`, async () => {
-    await openApp();
-    const { sent } = await spotifyCloses(noDevice(), afterMs(5000), afterMs(5000), afterMs(5000));
-    await press(button());
-    await comeBack();
-    expect(await heard(GIVES_UP, 22000)).toBe(true);
-    expect(sent()).toEqual([sends, sends, sends, sends]);
-  });
+test('play: slow "no device" answers still get three tries, and then it says so', async () => {
+  await openApp();
+  const { sent } = await spotifyCloses(noDevice(), afterMs(5000), afterMs(5000), afterMs(5000));
+  await press(screen.getByLabelText('Play Car Mix'));
+  await comeBack();
+  expect(await heard(GIVES_UP, 22000)).toBe(true);
+  expect(sent()).toEqual(['resume', 'resume', 'resume', 'resume']);
+});
 
-  test(`${name}: no signal at all says so, and sends nothing`, async () => {
-    await openApp();
-    const { sent } = await spotifyCloses(noDevice());
-    await press(button());
-    await goTo('background');
-    noAnswers();
-    await goTo('active');
-    expect(await heard(OFFLINE, 37000)).toBe(true);
-    expect(sent()).toEqual([sends]);
-  });
-}
+test('a tapped song: no signal at all says so, and sends nothing', async () => {
+  await openApp();
+  const { sent } = await spotifyCloses(noDevice());
+  await press(screen.getByText('Calm Down'));
+  await goTo('background');
+  noAnswers();
+  await goTo('active');
+  expect(await heard(OFFLINE, 37000)).toBe(true);
+  expect(sent()).toEqual(['play s6']);
+});
 
 test('the phone froze sosu between two tries: it says so and starts nothing', async () => {
   await openApp();

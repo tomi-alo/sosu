@@ -297,3 +297,16 @@ test('the playing song is queued twice and both copies begin while her phone is 
   expect(her.waiting()).toEqual([]);
   expect(her.titles()[1]).not.toBe('Prom');
 });
+
+test('his Next with 2 seconds left onto Halo, which is queued twice: exactly one copy leaves and the other stays in the queue', async () => {
+  const her = await herOnAux();
+  await her.queue('Halo', 'Halo');
+  her.set({ ms: LENGTH - 4000 });
+  await seconds(2);
+  const { index } = her.at;
+  her.tap('next');
+  await seconds(5);
+  expect(her.at.index).toBe(index + 1); // Next was carried out, once
+  expect(her.titles()[0]).toBe('Halo');
+  expect(her.waiting()).toEqual(['Halo']);
+});

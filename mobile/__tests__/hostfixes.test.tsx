@@ -37,6 +37,7 @@ function pretendPlayer() {
 type Fake = ReturnType<typeof standInServer>;
 
 async function start() {
+  await press(screen.getByLabelText('Turn shuffle off')); // these tests name songs by their place in the Mix
   await press(screen.getByText("I'm on aux"));
   await press(screen.getByText('Start'));
   await seconds(3);

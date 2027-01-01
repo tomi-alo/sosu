@@ -60,6 +60,7 @@ const save = (place: object) => AsyncStorage.setItem('mixPlace', JSON.stringify(
 test('closed on a queued song the Mix does not have, she carries on down the Mix', async () => {
   const fake = standInServer({ service: 'apple' });
   const first = await open(fake);
+  await press(screen.getByLabelText('Turn shuffle off')); // this test names songs by their place in the Mix
   await press(screen.getByText("I'm on aux"));
   await press(screen.getByText('Start'));
   await seconds(3);

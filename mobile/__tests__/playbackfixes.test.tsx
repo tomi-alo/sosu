@@ -41,6 +41,7 @@ async function herOnAux() {
   const pretend = pretendPlayer();
   jest.useFakeTimers();
   await startApp(fake, pretend.player);
+  await press(screen.getByLabelText('Turn shuffle off')); // these tests name songs by their place in the Mix
   await press(screen.getByText("I'm on aux"));
   await press(screen.getByText('Start'));
   await seconds(3);

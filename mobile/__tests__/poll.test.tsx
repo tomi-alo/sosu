@@ -22,14 +22,14 @@ test('the other phone removing every song leaves an empty Mix', async () => {
 
 test('shuffle tapped before a session does not stay stuck on your own tap', async () => {
   await openAppFresh();
-  await fireEvent.press(screen.getByLabelText('Turn shuffle on'));
+  await fireEvent.press(screen.getByLabelText('Turn shuffle off'));
   await wait(100);
-  expect(screen.getByTestId('shuffle-lit')).toBeTruthy();
+  expect(screen.queryByTestId('shuffle-lit')).toBeNull();
   await press(screen.getByText("I'm on aux"));
   await press(screen.getByText('Start'));
   await looked();
-  expect(screen.getByTestId('shuffle-lit')).toBeTruthy();
-  server.state.drive!.shuffle = false; // the other phone turned it off
-  await wait(4000);
   expect(screen.queryByTestId('shuffle-lit')).toBeNull();
+  server.state.drive!.shuffle = true; // the other phone turned it on
+  await wait(4000);
+  expect(screen.getByTestId('shuffle-lit')).toBeTruthy();
 });

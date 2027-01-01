@@ -77,7 +77,7 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
   const opened = useRef(false); // the first look has been had, or a session was started from here
   const [starting, setStarting] = useState(false);
   const [shuffleChoice, setShuffleChoice] = useState<boolean | null>(null); // your tap, until the server says it
-  const shuffleNext = useRef(false); // what the next session starts with
+  const shuffleNext = useRef(true); // what the next session starts with
   const [offline, setOffline] = useState(false);
   // the song you skipped away from, until a look shows where Spotify went
   const [skipped, setSkipped] = useState<Skip | null>(null);
@@ -477,7 +477,9 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
 
   // a tap made with no session on has done its work once one starts: from then on the server says
   useEffect(() => {
-    if (drive) setShuffleChoice(null);
+    if (!drive) return;
+    setShuffleChoice(null);
+    shuffleNext.current = true; // turning it off was for this session only
   }, [drive?.sessionId]);
 
   // the songs go from the screen at once, and come back if the server would not take them
@@ -515,7 +517,7 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
   async function toggleShuffle() {
     const at = homeRef.current;
     const on = !shuffle;
-    shuffleNext.current = on;
+    if (!driveRef.current) shuffleNext.current = on;
     setShuffleChoice(on);
     if (!driveRef.current || !at) return;
     version.current++;

@@ -32,9 +32,10 @@ export async function tick(fromTimer = false) {
           : { trackId: item.id, title: item.name ?? null, artist: item.artists?.[0]?.name ?? null, image: item.album?.images?.[0]?.url ?? null };
         ok(await db.from("sessions").update({ outside }).eq("id", drive.id));
       }
-      // someone may have flipped it inside Spotify
-      if (typeof playback?.shuffle_state === "boolean") {
-        ok(await db.from("sessions").update({ shuffle: playback.shuffle_state }).eq("id", drive.id));
+      // Someone may have flipped it inside Spotify. Just opened, with no song, it says nothing about the session,
+      // and a look that was too old for the song above is too old for this.
+      if (item && typeof playback.shuffle_state === "boolean") {
+        ok(await db.from("sessions").update({ shuffle: playback.shuffle_state }).eq("id", drive.id).lte("looked_at", lookedAt));
       }
       if (!playback) continue;
       // paused or on repeat, its list has not been seen to be right, and a wrong one means a double play

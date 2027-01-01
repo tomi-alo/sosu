@@ -28,6 +28,7 @@ writeFileSync(
     "SPOTIFY_RETRY_MS=10",
     "SPOTIFY_TIMEOUT_MS=1000",
     "QUEUE_RESEND=on",
+    "SHUFFLE_PICK=0.99",
   ].join("\n"),
 );
 

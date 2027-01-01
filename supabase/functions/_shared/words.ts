@@ -25,5 +25,8 @@ export const HER_PHONE_AWAKE_MS = 10_000;
 // Spotify can take a moment to report a change. Looks started before this has passed are ignored.
 export const SETTLE_MS = 3000;
 
+// how long a start may keep looks from being believed, if it never gets to say it is done
+export const HOLD_LOOKS_MS = 5000;
+
 // no "g" flag: a shared pattern with one remembers where it stopped
 export const UUID = /^[0-9a-f-]{36}$/i;

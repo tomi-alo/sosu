@@ -1,7 +1,7 @@
 // Which of Tomi's devices plays, and starting it.
 import { db, ok, SosuError } from "./http.ts";
 import { spotify, spotifyOk } from "./spotify.ts";
-import { CODE, QUEUE } from "./words.ts";
+import { CODE, HOLD_LOOKS_MS, QUEUE } from "./words.ts";
 
 export const noDevice = () =>
   new SosuError(CODE.noDevice, "No device to play on. Open Spotify on Tomi's phone, then tap again.", 409);
@@ -24,6 +24,20 @@ export async function forgottenBySpotify(session: string) {
 }
 
 export const setShuffle = (on: boolean) => spotify("PUT", `/me/player/shuffle?state=${on}`);
+
+// Between "play" and "shuffle" Spotify still has its old shuffle setting. A look then would put that on the
+// button, so the button is saved first and looks are ignored until the start is over. The hold runs out by
+// itself if this dies half way.
+export async function withoutLooks(session: string, shuffle: boolean, start: () => Promise<void>) {
+  const held = new Date(Date.now() + HOLD_LOOKS_MS).toISOString();
+  ok(await db.from("sessions").update({ looked_at: held, shuffle }).eq("id", session));
+  try {
+    await start();
+  } finally {
+    // only our own hold: a tap meanwhile may have set a newer one. Not worth failing a start that worked
+    await db.from("sessions").update({ looked_at: new Date().toISOString() }).eq("id", session).eq("looked_at", held);
+  }
+}
 
 // No body means "carry on from where you paused".
 export async function play(deviceId: string, what?: object) {

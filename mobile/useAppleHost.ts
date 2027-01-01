@@ -228,13 +228,18 @@ export function useAppleHost(server: Server, player: Remembering | null, now: No
       ahead = ahead.slice(1);
     }
 
-    async function turn() {
-      await read();
-      if (drive?.sessionId === sessionId) await load(drive);
+    async function look() {
       const before = player!.moves();
       const state = await player!.state();
       const tapped = before !== moves || player!.moves() !== before;
       moves = before; // a tap during the look counts for the next one too
+      return { state, tapped };
+    }
+
+    async function turn() {
+      await read();
+      if (drive?.sessionId === sessionId) await load(drive);
+      const { state, tapped } = await look();
       const last = playing;
       for (const item of queue) {
         if (seen.has(item.id)) continue;
@@ -269,8 +274,13 @@ export function useAppleHost(server: Server, player: Remembering | null, now: No
         ranOut = null;
         return;
       }
-      const now = (await player!.state()).trackId;
-      if (now) notice(now); // a song can end while the report is on its way
+      const after = await look();
+      const now = after.state.trackId;
+      if (now) {
+        // a song can end, or its queued repeat begin, while the report is on its way
+        repeated(now, after.state.progressMs, after.tapped);
+        notice(now);
+      }
       const next = upcoming(now);
       if (next.map((s) => s.trackId).join() !== ahead.map((s) => s.trackId).join()) {
         try {

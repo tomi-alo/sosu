@@ -278,3 +278,55 @@ test('paused with nothing behind it, Previous stays paused', async () => {
   await wrapped.previous();
   expect(at.playing).toBe(false);
 });
+
+// ---- the playing song is queued again, and its repeat begins while sosu is reporting ----
+// As on a phone: the clock runs on while sosu waits, and goes back to 0 when the repeat begins.
+async function repeatDuringReport({ takes = 0, queuedLate = false } = {}) {
+  const her = await herOnAux();
+  const { fake, at, titles } = her;
+  const song = fake.state.songs[0];
+  const play = async (n: number) => {
+    for (let i = 0; i < n; i++) {
+      at.ms += 1000;
+      await seconds(1);
+    }
+  };
+  await fake.queueAdd('mix', song.id);
+  await play(3);
+  at.ms = (song.seconds - 6) * 1000;
+  await play(3);
+  expect(statuses(fake)).toBe(1); // the first time through is still playing
+  expect(titles().slice(0, 2)).toEqual([song.title, song.title]);
+  if (queuedLate) await fake.queueAdd('mix', fake.state.songs[6].id);
+  const real = fake.hostReport;
+  let armed = true;
+  fake.hostReport = async (...args) => {
+    if (!armed) return real(...args);
+    armed = false;
+    Object.assign(at, { index: at.index + 1, ms: 0 });
+    if (takes) await new Promise((done) => setTimeout(done, takes));
+    return real(...args);
+  };
+  await play(takes / 1000 + 5);
+  expect(armed).toBe(false);
+  expect(titles()[0]).toBe(song.title); // the repeat is playing
+  return { ...her, song };
+}
+
+test('a repeat of the playing song that starts while sosu is reporting leaves the queue', async () => {
+  const { fake, song, titles } = await repeatDuringReport();
+  expect(statuses(fake)).toBe(0);
+  expect(titles()[1]).not.toBe(song.title);
+});
+
+test('a repeat that starts during a slow report leaves the queue', async () => {
+  const { fake, song, titles } = await repeatDuringReport({ takes: 9000 });
+  expect(statuses(fake)).toBe(0);
+  expect(titles()[1]).not.toBe(song.title);
+});
+
+test('a repeat that starts during a report, just after another song was queued, plays only once more', async () => {
+  const { fake, song, titles } = await repeatDuringReport({ queuedLate: true });
+  expect(titles().slice(0, 2)).toEqual([song.title, fake.state.songs[6].title]);
+  expect(statuses(fake)).toBe(1); // only the other song
+});

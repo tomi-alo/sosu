@@ -17,6 +17,7 @@ const LOOKS_MS = [1500, 4000]; // when to ask for a fresh look after a tap
 type Skip = { id: number; from: string | null; was: string | null; back: boolean; sent: boolean; tapped: number; looked: string | null; until: number };
 const CHANGING_MS = 8000; // no new song by then: show the old one plainly again
 const CHANGING_LOOKS_MS = [300, 500, 700, 1000, 1500, 1500, 2000]; // the gaps between asks, easing off, for as long as we wait
+const BACK_AGAIN_MS = 1000; // Spotify can be slow to say you skipped
 const WAKE_MS = 120000; // how long coming back from Spotify still starts the music
 const WAKE_TRIES = 3;
 const FILLED_MS = 30000; // this long with nothing new and the import is taken to be over
@@ -330,6 +331,88 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
       clearTimeout(timer);
     };
   }, [changing && skipped?.sent]);
+
+  // ---- looking sooner: when the bar fills up, and when you come back to sosu ----
+  const peeking = useRef<Promise<void> | null>(null); // one at a time: whoever asks meanwhile waits for the same one
+  const peek = () =>
+    (peeking.current ??= (async () => {
+      // her phone tells the server itself, so then there is no Spotify to look at
+      if (driveRef.current?.service === SERVICE.spotify) await within(server.tick()).catch(() => {});
+      if (alive.current) await refresh(true);
+    })().finally(() => (peeking.current = null)));
+
+  const [away, setAway] = useState(false);
+  const length = useMemo(() => {
+    const isIt = (song: { trackId: string }) => song.trackId === trackId;
+    return ((songs?.find(isIt) ?? driveSongs.find(isIt) ?? queue.find(isIt))?.seconds ?? 0) * 1000;
+  }, [trackId, songs, driveSongs, queue]);
+  // One round of looks each time a song is played, or a wrong length would have us asking for ever.
+  // The clock back in the first half is the same song starting again.
+  const round = useRef({ trackId, sought: sought.current, id: 0, begun: false, turn: 0 });
+  const last = round.current;
+  if (last.trackId !== trackId || last.sought !== sought.current || (last.begun && elapsed() < length / 2)) {
+    round.current = { trackId, sought: sought.current, id: last.id + 1, begun: false, turn: 0 };
+  }
+  const [full, setFull] = useState(-1); // the round whose bar has filled up
+  const playingOn = isPlaying && !changing && !away;
+  useEffect(() => {
+    const mine = round.current;
+    if (!playingOn || !length || mine.begun) return;
+    const timer = setTimeout(() => {
+      mine.begun = true;
+      setFull(mine.id);
+    }, length - elapsed());
+    return () => clearTimeout(timer);
+  }, [playingOn, length, round.current.id, anchor.current.key]);
+  const ended = playingOn && full === round.current.id;
+  useEffect(() => {
+    if (!ended) return;
+    const mine = round.current;
+    let timer: ReturnType<typeof setTimeout>;
+    let stopped = false;
+    const look = () => {
+      if (mine.turn >= CHANGING_LOOKS_MS.length) return;
+      timer = setTimeout(async () => {
+        mine.turn++;
+        await peek();
+        if (!stopped) look();
+      }, CHANGING_LOOKS_MS[mine.turn]);
+    };
+    look();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [ended, full]);
+
+  useEffect(() => {
+    let left = false; // Control Center over sosu counts too, and never says 'background'
+    let visit = 0;
+    let again: ReturnType<typeof setTimeout>;
+    const watch = AppState.addEventListener('change', async (state) => {
+      if (state === 'background') setAway(true);
+      if (state !== 'active') {
+        left = true;
+        visit++;
+        clearTimeout(again);
+        return;
+      }
+      setAway(false);
+      if (!left) return;
+      left = false;
+      const before = driveRef.current;
+      if (!before) return;
+      const mine = ++visit;
+      await peek();
+      if (mine !== visit || !alive.current) return;
+      again = setTimeout(() => driveRef.current?.trackId === before.trackId && void peek(), BACK_AGAIN_MS);
+    });
+    return () => {
+      visit++;
+      clearTimeout(again);
+      watch.remove();
+    };
+  }, []);
 
   function lookSoon() {
     for (const ms of LOOKS_MS) {

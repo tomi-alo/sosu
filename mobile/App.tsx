@@ -836,20 +836,22 @@ export default function App({ server, player: native = null, library = null, onS
       <Pressable testID="mini-bar" style={styles.mini} onPress={() => { setStartView('player'); setPlayerOpen(true); }}>
         <BlurView style={StyleSheet.absoluteFill} intensity={60} tint={isLight ? 'light' : 'dark'} />
         <View style={styles.miniClip}>
-          <MiniSwipe onNext={mix.next} onPrevious={mix.previous}>
-            <FadeIn key={mix.changing ? 'waiting' : playing.id} style={styles.miniSong}>
+          <MiniSwipe song={{ ...playing, image: covers[playing.id] }} heard={mix.drive?.trackId ?? null} waiting={mix.changing} onNext={mix.next} onPrevious={mix.previous}>
+            {(song, slid) => (
+            <FadeIn key={mix.changing ? 'waiting' : song.id} there={slid && !mix.changing} style={styles.miniSong}>
               {mix.changing ? (
                 <EmptyCard colour={colors.line} />
               ) : (
                 <>
-                  <View style={styles.art}>{covers[playing.id] ? <Image source={{ uri: covers[playing.id] }} style={styles.coverImage} /> : <NoArt colour={colors.soft} />}</View>
+                  <View style={styles.art}>{song.image ? <Image source={{ uri: song.image }} style={styles.coverImage} /> : <NoArt colour={colors.soft} />}</View>
                   <View style={styles.rowWords}>
-                    <Text testID="mini-title" style={styles.songTitle} numberOfLines={1}>{playing.title}</Text>
-                    <Text style={styles.upNextSmall} numberOfLines={1}>{playing.artist} · {playing.mine ? '🧡' : '🩵'}</Text>
+                    <Text testID="mini-title" style={styles.songTitle} numberOfLines={1}>{song.title}</Text>
+                    <Text style={styles.upNextSmall} numberOfLines={1}>{song.artist} · {song.mine ? '🧡' : '🩵'}</Text>
                   </View>
                 </>
               )}
             </FadeIn>
+            )}
           </MiniSwipe>
         </View>
         {}

@@ -249,3 +249,92 @@ test("a song tapped while Spotify was closed plays once it is open, and shuffle 
   assert.equal(music.shuffle, true, "in Spotify");
   assert.equal((await drive()).shuffle, true, "on the button");
 });
+
+// ---- Spotify opens with a song of its own in it, paused, and its own shuffle setting ----
+
+const tapSong = async (title: string, what: object = {}) => {
+  const reply = await invoke("player", world.tomi, { mix_id: world.carMix, action: "play", song_id: songs[title].id, ...what });
+  assert.equal(reply.status, 200, reply.text);
+  return reply.body;
+};
+const WAKES: [string, () => object, () => Promise<unknown>, string][] = [
+  ["play, a different song loaded", () => other, () => resume({ woken: true }), "Three"],
+  ["play, the same song loaded", three, () => resume({ woken: true }), "Three"],
+  ["a tapped song, a different one loaded", () => other, () => tapSong("Two", { woken: true }), "Two"],
+];
+for (const [name, item, wake, title] of WAKES) {
+  for (const looked of [true, false]) {
+    for (const on of [true, false]) {
+      test(`back from Spotify, ${name}, ${looked ? "" : "not "}looked at meanwhile: shuffle is still ${on ? "on" : "off"}`, async () => {
+        await playingAt(three(), on);
+        await closeSpotify(!on);
+        loaded(item());
+        if (looked) await tick();
+        assert.equal((await drive()).shuffle, on, "on the button, before");
+        await wake();
+        assert.equal(music.player!.item.uri, uri(title));
+        assert.equal(music.shuffle, on, "in Spotify");
+        await admin.update("sessions", "ended_at=is.null", { looked_at: new Date(Date.now() - 1000).toISOString() });
+        await tick();
+        assert.equal((await drive()).shuffle, on, "on the button, after");
+      });
+    }
+  }
+}
+
+for (const [name, item, wake] of WAKES) {
+  test(`back from Spotify, ${name}: a look before shuffle is set does not turn the button off`, async () => {
+    await playingAt(three(), true);
+    await closeSpotify(false);
+    loaded(item());
+    const seen = lookBeforeShuffle();
+    await wake();
+    assert.deepEqual(seen, [true]);
+  });
+}
+
+test("a song tapped with Spotify just opened: a look before shuffle is set does not turn the button off", async () => {
+  await playingAt(three(), true);
+  await closeSpotify(false);
+  await openedEmpty();
+  const seen = lookBeforeShuffle();
+  await tapSong("Two");
+  assert.deepEqual(seen, [true]);
+});
+
+test("a tapped song that Spotify refuses: the next look is believed straight away", async () => {
+  await playingAt(three(), true);
+  await closeSpotify(false);
+  await openedEmpty();
+  fake.on(PLAY, { status: 403 });
+  const reply = await invoke("player", world.tomi, { mix_id: world.carMix, action: "play", song_id: songs.Two.id, woken: true });
+  assert.equal(reply.body.error?.code, "spotify_refused", reply.text);
+  fake.reset();
+  music.player = { is_playing: true, device: PHONE, progress_ms: 7000, item: { id: songs.Four.spotify_track_id, uri: uri("Four"), type: "track" } };
+  await tick();
+  assert.equal((await drive()).current_track_id, songs.Four.spotify_track_id);
+});
+
+test("back from Spotify with his own music playing: the tapped song leaves it alone, and the session stays on its Mix", async () => {
+  await playingAt(three(), true);
+  const chill = await admin.insert("mixes", { name: "Chill" });
+  await admin.insert("mix_members", { mix_id: chill.id, user_id: world.tomi.id });
+  const song = await admin.insert("mix_songs", { mix_id: chill.id, title: "T", artist: "A", source: "search", spotify_track_id: "abc", match_status: "matched" });
+  loaded(other);
+  music.player!.is_playing = true;
+  for (const song_id of [songs.Two.id, song.id]) {
+    const reply = await invoke("player", world.tomi, { mix_id: world.carMix, action: "play", song_id, woken: true });
+    assert.deepEqual([reply.status, reply.body.left_alone], [200, true], reply.text);
+  }
+  assert.equal(fake.to(PLAY).length, 0);
+  assert.equal(music.player!.item.uri, other.uri);
+  assert.equal((await drive()).mix_id, world.carMix);
+});
+
+test("an ordinary tap still plays over whatever is playing", async () => {
+  await playingAt(three(), true);
+  loaded(other);
+  music.player!.is_playing = true;
+  assert.equal((await tapSong("Two")).left_alone, undefined);
+  assert.equal(music.player!.item.uri, uri("Two"));
+});

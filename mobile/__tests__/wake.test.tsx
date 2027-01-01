@@ -4,7 +4,7 @@ import { act, screen } from '@testing-library/react-native';
 import { AppState, Linking } from 'react-native';
 import { ServerError } from '../server';
 import { standInServer } from '../standIn';
-import { last, miniTitle, openApp, openPlayer, press, server, startApp, wait } from '../test-utils/helpers';
+import { last, miniTitle, openApp, openAppFresh, openPlayer, press, server, startApp, wait } from '../test-utils/helpers';
 
 let appState: ((state: string) => void)[] = [];
 beforeEach(() => {
@@ -394,3 +394,190 @@ test('her phone pressing play does not open Spotify, says what it says today, an
   await wait(6000);
   expect(resumes()).toBe(1);
 });
+
+// ---- what goes on around the try ----
+
+test('the try for a tapped song tells the server it is one, and the tap does not', async () => {
+  await openApp();
+  const { sent, last: what } = await spotifyCloses(noDevice());
+  await press(screen.getByText('Calm Down'));
+  expect(what()).toEqual({ song_id: 's6' });
+  await comeBack();
+  await wait(1000);
+  expect([sent().length, what()]).toEqual([2, { song_id: 's6', woken: true }]);
+});
+
+test('the server left his own music alone: the screen stops showing the tapped song', async () => {
+  await openApp();
+  jest.spyOn(server, 'player').mockRejectedValueOnce(noDevice()).mockResolvedValue({ left_alone: true });
+  await press(screen.getByText('Calm Down'));
+  await comeBack();
+  await wait(1000);
+  expect(miniTitle()).toBe('Great Guy');
+});
+
+// every look at Spotify, and every try, in the order they begin and end
+async function inOrder(tries: (ServerError | null)[], open = openApp) {
+  await open();
+  const order: string[] = [];
+  const tick = server.tick.bind(server);
+  jest.spyOn(server, 'tick').mockImplementation(async () => {
+    order.push('look');
+    await tick();
+  });
+  const player = jest.spyOn(server, 'player').mockRejectedValueOnce(noDevice()).mockImplementation(async () => {
+    order.push('try');
+    await new Promise((done) => setTimeout(done, 1500));
+    order.push('answered');
+    const error = tries.shift();
+    if (error) throw error;
+    return {};
+  });
+  await press(screen.getByText('Calm Down'));
+  expect(player).toHaveBeenCalledTimes(1);
+  order.length = 0;
+  return order;
+}
+
+test('the quick look on coming back waits until the try has been answered', async () => {
+  const order = await inOrder([null]);
+  await comeBack();
+  await wait(1000);
+  expect(order).toEqual(['try']);
+  await wait(1000);
+  expect(order.slice(0, 3)).toEqual(['try', 'answered', 'look']);
+});
+
+test('the quick look waits for every try, and still comes when they are given up', async () => {
+  const order = await inOrder([noDevice(), noDevice(), noDevice()]);
+  await comeBack();
+  await wait(12000);
+  expect(order.slice(0, 7)).toEqual(['try', 'answered', 'try', 'answered', 'try', 'answered', 'look']);
+});
+
+test('the quick look still comes when the try finds the session is over', async () => {
+  const order = await inOrder([]);
+  await goTo('background');
+  server.state.drive!.progressMs += 9000; // music played meanwhile, so nothing is sent
+  await goTo('active');
+  await wait(1000);
+  expect(order[0]).toBe('look');
+  expect(order).not.toContain('try');
+});
+
+test('a bar that fills up during the tries waits too', async () => {
+  const order = await inOrder([noDevice(), noDevice(), noDevice()], async () => {
+    await openApp();
+    Object.assign(server.state.drive!, { isPlaying: false, progressMs: 199000, lookedAt: 'closed' }); // a 200 second song
+    await wait(4000);
+  });
+  // play, not a tapped song, which would begin at 0:00
+  const player = jest.mocked(server.player);
+  player.mockRejectedValueOnce(noDevice());
+  await press(screen.getByLabelText('Play'));
+  order.length = 0;
+  await comeBack();
+  await wait(12000);
+  expect(order.slice(0, 7)).toEqual(['try', 'answered', 'try', 'answered', 'try', 'answered', 'look']);
+});
+
+// ---- you leave before the server has answered the tap ----
+
+const TAPS: [string, () => ReturnType<typeof screen.getByText>, string][] = [
+  // the big button: a press of the small one is waited for until the server has answered, which stops the test's clock
+  ['play', () => screen.getByLabelText('Play Car Mix'), 'resume'],
+  ['a tapped song', () => screen.getByText('Calm Down'), 'play s6'],
+];
+for (const [name, button, sends] of TAPS) {
+  for (const [when, before] of [['while you are away', 3000], ['after you are back', 0]] as const) {
+    test(`${name}, and "no device" is heard ${when}: coming back starts it, once`, async () => {
+      await openApp();
+      const { sent } = await spotifyCloses(after3s(noDevice()));
+      await press(button());
+      await goTo('background');
+      await wait(before);
+      expect(sent()).toEqual([sends]);
+      await goTo('active');
+      await wait(5000);
+      expect(sent()).toEqual([sends, sends]);
+      expect(screen.getByLabelText('Pause')).toBeTruthy();
+      await comeBack();
+      await wait(6000);
+      expect(sent()).toEqual([sends, sends]); // not kept for a later, unrelated return
+    });
+  }
+}
+
+test('"no device" is heard after you are back, and music had played meanwhile: nothing starts', async () => {
+  await openApp();
+  const { sent } = await spotifyCloses(after3s(noDevice()));
+  await press(screen.getByText('Calm Down'));
+  await goTo('background');
+  Object.assign(server.state.drive!, { progressMs: 52000, lookedAt: 'paused' });
+  await goTo('active');
+  await wait(3500);
+  expect(miniTitle()).toBe('Great Guy'); // and the tapped song is not left on the screen
+  await wait(6500);
+  expect(sent()).toEqual(['play s6']);
+});
+
+test('"no device" is heard after you are back much later: nothing starts', async () => {
+  await openApp();
+  const { sent } = await spotifyCloses(after3s(noDevice()));
+  await press(screen.getByText('Calm Down'));
+  await goTo('background');
+  jest.setSystemTime(Date.now() + 3600000); // the phone froze sosu, and the answer with it
+  await goTo('active');
+  await wait(10000);
+  await comeBack();
+  await wait(6000);
+  expect(sent()).toEqual(['play s6']);
+});
+
+test(`I'm on aux, and "no device" is heard after you are back much later: nothing starts`, async () => {
+  await openAppFresh();
+  const onAux = jest.spyOn(server, 'onAux').mockImplementation(async () => {
+    throw await after3s(noDevice())();
+  });
+  await press(screen.getByText("I'm on aux"));
+  await press(screen.getByText('Start'));
+  await goTo('background');
+  jest.setSystemTime(Date.now() + 3600000);
+  await goTo('active');
+  await wait(10000);
+  await comeBack();
+  await wait(6000);
+  expect(onAux).toHaveBeenCalledTimes(1);
+});
+
+test('"no device" is heard while you are away, and you come back much later: nothing starts', async () => {
+  await openApp();
+  const { sent } = await spotifyCloses(after3s(noDevice()));
+  await press(screen.getByText('Calm Down'));
+  await goTo('background');
+  await wait(180000);
+  await goTo('active');
+  await wait(10000);
+  expect(sent()).toEqual(['play s6']);
+});
+
+for (const [when, before] of [['while you are away', 3000], ['after you are back', 0]] as const) {
+  test(`I'm on aux, and "no device" is heard ${when}: coming back starts the session, once`, async () => {
+    await openAppFresh();
+    const real = server.onAux.bind(server);
+    const onAux = jest.spyOn(server, 'onAux').mockImplementationOnce(async () => {
+      throw await after3s(noDevice())();
+    }).mockImplementation(real);
+    await press(screen.getByText("I'm on aux"));
+    await press(screen.getByText('Start'));
+    await goTo('background');
+    await wait(before);
+    await goTo('active');
+    await wait(7000);
+    expect(onAux).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("You're on aux")).toBeTruthy();
+    await comeBack();
+    await wait(6000);
+    expect(onAux).toHaveBeenCalledTimes(2);
+  });
+}

@@ -47,7 +47,8 @@ Any of them can also answer `signed_out`, `not_allowed`, `connect_spotify`, `rec
 
 On `no_device`, open the Spotify app (`spotify:` link) on Tomi's phone and try again. Her phone can only show the message.
 That try sends `woken: true` with `resume`: if Spotify came up with a different song, paused, the session's own song plays.
-Never send it with an ordinary play.
+A tapped song (`play`) sends it too: if music is already playing, it is left alone and the answer has `left_alone: true`.
+Never send it with an ordinary play or tap.
 
 - **Import:** call it again while `remaining > 0`.
 - **How many were new:** `added` counts this call only. With a `run_id`, `run_added` counts every song that run has

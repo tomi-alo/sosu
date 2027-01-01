@@ -1,6 +1,6 @@
 // Pause, resume, next, previous, shuffle, "play this now" and ending the drive, for either of us.
 // These act wherever the music already is, so a tap never moves it to another device.
-import { forgottenBySpotify, chooseDevice, noDevice, play, setShuffle } from "../_shared/device.ts";
+import { forgottenBySpotify, chooseDevice, noDevice, play, setShuffle, withoutLooks } from "../_shared/device.ts";
 import { db, ok, type Person, requireMember, requirePerson, serve, SosuError } from "../_shared/http.ts";
 import { knownId } from "../_shared/known.ts";
 import { ensurePlaylist, syncPlaylistInTurn, songsFrom } from "../_shared/playlist.ts";
@@ -44,6 +44,12 @@ serve(async (request, body) => {
 
   if (body.action === "seek" && !(Number.isInteger(body.position_ms) && body.position_ms >= 0 && typeof body.track_id === "string")) {
     throw new SosuError("bad_request", "Jump to where?");
+  }
+
+  // He started music himself while he was away. The phone cannot tell: its last look can be 10 seconds old.
+  if (body.action === "play" && body.woken === true && row.service === SERVICE.spotify) {
+    const now = await nowPlaying().catch((error) => { throw forPerson(error, person); });
+    if (now?.is_playing) return { done: true, left_alone: true };
   }
 
   // a song from another Mix takes the drive there
@@ -160,6 +166,13 @@ async function tryPause() {
   }
 }
 
+// For a Spotify that was only just opened: it has a shuffle setting of its own.
+const withShuffle = (drive: Drive, start: () => Promise<void>) =>
+  withoutLooks(drive.id, drive.shuffle, async () => {
+    await start();
+    await startShuffle(drive.id, drive.shuffle);
+  });
+
 // woken: the app's own try after Spotify had to be opened, which can come up with some other song loaded.
 // Never for an ordinary play: the saved song can be 10 seconds behind, and a tap must not jump back to it.
 async function resume(drive: Drive, woken: boolean) {
@@ -167,7 +180,8 @@ async function resume(drive: Drive, woken: boolean) {
   if (now?.is_playing) return;
   const device = now?.device?.id ? now.device : await chooseDevice();
   const another = woken && drive.currentTrack && now?.item?.id !== drive.currentTrack;
-  if (now?.item && !another) return await play(device.id);
+  const carryOn = () => play(device.id);
+  if (now?.item && !another) return await (woken ? withShuffle(drive, carryOn) : carryOn());
   await startSaved(drive.mixId, { id: drive.id, current_track_id: drive.currentTrack, progress_ms: drive.progress, shuffle: drive.shuffle }, device);
 }
 
@@ -288,14 +302,13 @@ async function playNow(drive: Drive, body: any) {
   }
 
   let asked = false;
-  let opened = false; // just opened, with a shuffle setting of its own
   try {
     const what = await playRequest(drive, trackId);
     const now = await nowPlaying();
-    opened = !now?.item;
     const device = now?.device?.id ?? (await chooseDevice()).id;
     asked = true;
-    await play(device, what);
+    const start = () => play(device, what);
+    await (body.woken === true || !now?.item ? withShuffle(drive, start) : start());
   } catch (error) {
     // No answer to "play" may still mean it played. Such a song is never sent again, only shown as unconfirmed.
     const lost = asked && error instanceof SosuError && error.code === CODE.spotifyUnreachable;
@@ -308,7 +321,6 @@ async function playNow(drive: Drive, body: any) {
     }
     throw error;
   }
-  if (opened) await startShuffle(drive.id, drive.shuffle);
   await jumpedTo(drive, trackId);
 }
 

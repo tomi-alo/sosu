@@ -75,7 +75,7 @@ export interface Server {
   queue(sessionId: string): Promise<QueueRow[]>; // every status: a song that is playing is already "played"
   // songId: the song to start with. started_song says it did, so it need not be asked for again
   onAux(mixId: string, shuffle: boolean, takeOver?: boolean, songId?: string): Promise<{ warning?: string; started_song?: boolean } | void>;
-  player(mixId: string, action: PlayerAction, what?: { song_id: string } | { item_id: string } | { on: boolean } | { position_ms: number; track_id: string } | { session_id: string }): Promise<{ paused?: boolean; warning?: string }>;
+  player(mixId: string, action: PlayerAction, what?: { song_id: string } | { item_id: string } | { on: boolean } | { position_ms: number; track_id: string } | { session_id: string } | { woken: true }): Promise<{ paused?: boolean; warning?: string }>;
   tick(): Promise<void>;
   queueAdd(mixId: string, songId: string): Promise<void>;
   queueMove(itemId: string, place: number): Promise<void>;

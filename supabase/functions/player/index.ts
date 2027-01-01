@@ -5,13 +5,14 @@ import { db, ok, type Person, requireMember, requirePerson, serve, SosuError } f
 import { knownId } from "../_shared/known.ts";
 import { ensurePlaylist, syncPlaylistInTurn, songsFrom } from "../_shared/playlist.ts";
 import { forPerson, spotify } from "../_shared/spotify.ts";
+import { startSaved, startShuffle } from "../_shared/start.ts";
 import { tick } from "../_shared/tick.ts";
 import { readTrack } from "../_shared/track.ts";
 import { CODE, HER_PHONE_AWAKE_MS, MATCH, QUEUE, SERVICE, SETTLE_MS, SYNC, UUID } from "../_shared/words.ts";
 
 const RESTART_AFTER_MS = 3000; // further in than this, "previous" starts the song again
 
-type Drive = { id: string; mixId: string; currentTrack: string | null };
+type Drive = { id: string; mixId: string; currentTrack: string | null; progress: number | null; shuffle: boolean };
 
 serve(async (request, body) => {
   const person = await requirePerson(request);
@@ -21,7 +22,7 @@ serve(async (request, body) => {
   // "End" looks before stale drives are closed: one the timer never closed may still be playing.
   if (body.action !== "end") ok(await db.rpc("end_idle_sessions"));
   // there is one speaker, so a tap reaches the live session even if it has moved to another Mix since the phone looked
-  const row = ok(await db.from("sessions").select("id, mix_id, current_track_id, service, epoch, looked_at, started_at, host_id")
+  const row = ok(await db.from("sessions").select("id, mix_id, current_track_id, progress_ms, shuffle, service, epoch, looked_at, started_at, host_id")
     .is("ended_at", null).order("started_at", { ascending: false }).limit(1))![0];
   if (row) await requireMember(person, row.mix_id);
   if (body.action === "end") {
@@ -38,7 +39,7 @@ serve(async (request, body) => {
     return { done: true, paused: justEnded ? await tryPause() : true };
   }
   if (!row) throw new SosuError("no_drive", "Nobody is on aux yet.", 409);
-  const drive: Drive = { id: row.id, mixId: row.mix_id, currentTrack: row.current_track_id };
+  const drive: Drive = { id: row.id, mixId: row.mix_id, currentTrack: row.current_track_id, progress: row.progress_ms, shuffle: row.shuffle };
   ok(await db.from("sessions").update({ last_activity_at: new Date().toISOString() }).eq("id", drive.id)); // a tap
 
   if (body.action === "seek" && !(Number.isInteger(body.position_ms) && body.position_ms >= 0 && typeof body.track_id === "string")) {
@@ -57,7 +58,7 @@ serve(async (request, body) => {
 
   try {
     if (body.action === "pause") await pause();
-    else if (body.action === "resume") await resume(drive);
+    else if (body.action === "resume") await resume(drive, body.woken === true);
     else if (body.action === "next") await next(drive);
     else if (body.action === "previous") await previous(drive);
     else if (body.action === "shuffle") await shuffle(drive, body.on);
@@ -159,13 +160,15 @@ async function tryPause() {
   }
 }
 
-async function resume(drive: Drive) {
-  const now = await nowPlaying();
+// woken: the app's own try after Spotify had to be opened, which can come up with some other song loaded.
+// Never for an ordinary play: the saved song can be 10 seconds behind, and a tap must not jump back to it.
+async function resume(drive: Drive, woken: boolean) {
+  const now = woken ? await onNow(drive) : await nowPlaying();
   if (now?.is_playing) return;
-  const device = now?.device?.id ?? (await chooseDevice()).id;
-  // With nothing loaded there is nothing to resume, so the Mix starts.
-  await play(device, now?.item ? undefined : { context_uri: `spotify:playlist:${await ensurePlaylist(drive.mixId)}` });
-  if (!now?.item) await forgottenBySpotify(drive.id);
+  const device = now?.device?.id ? now.device : await chooseDevice();
+  const another = woken && drive.currentTrack && now?.item?.id !== drive.currentTrack;
+  if (now?.item && !another) return await play(device.id);
+  await startSaved(drive.mixId, { id: drive.id, current_track_id: drive.currentTrack, progress_ms: drive.progress, shuffle: drive.shuffle }, device);
 }
 
 async function next(drive: Drive) {
@@ -285,9 +288,11 @@ async function playNow(drive: Drive, body: any) {
   }
 
   let asked = false;
+  let opened = false; // just opened, with a shuffle setting of its own
   try {
     const what = await playRequest(drive, trackId);
     const now = await nowPlaying();
+    opened = !now?.item;
     const device = now?.device?.id ?? (await chooseDevice()).id;
     asked = true;
     await play(device, what);
@@ -303,6 +308,7 @@ async function playNow(drive: Drive, body: any) {
     }
     throw error;
   }
+  if (opened) await startShuffle(drive.id, drive.shuffle);
   await jumpedTo(drive, trackId);
 }
 

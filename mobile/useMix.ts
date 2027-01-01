@@ -229,8 +229,9 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
     server.songs(drive.mixId).then((list) => alive.current && setDriveSongs(list), () => {});
   }, [drive?.mixId, viewed]);
 
+  // what to start when you come back from Spotify. It is given the session as it was when you left
+  const wake = useRef<{ until: number; left: boolean; again: (was: Drive | null) => void } | null>(null);
   // one poll at a time, and none while the app is away
-  const wake = useRef<{ until: number; left: boolean; songId?: string; takeOver?: boolean } | null>(null);
   useEffect(() => {
     alive.current = true;
     let timer: ReturnType<typeof setTimeout>;
@@ -253,12 +254,13 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
       } else if (state === 'active' && !running) {
         running = true;
         const mine = ++turn;
+        const was = driveRef.current;
         load();
         poll(mine);
         const waiting = wake.current;
         if (waiting?.left) {
           wake.current = null;
-          if (Date.now() < waiting.until) start(waiting.songId, true, waiting.takeOver);
+          if (Date.now() < waiting.until) waiting.again(was);
         }
       }
     });
@@ -440,6 +442,7 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
   async function start(songId?: string, woken = false, takeOver = false) {
     const at = homeRef.current;
     if (!at) return;
+    wake.current = null; // the newest tap wins
     setStarting(true);
     opened.current = true; // a session she has just started is not one to ask about
     version.current++;
@@ -463,7 +466,7 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
           }
           if (noDevice && woken) throw new ServerError(CODE.noDevice, "Press play in Spotify, then come back and tap I'm on aux.");
           if (noDevice) {
-            wake.current = { until: Date.now() + WAKE_MS, left: false, songId, takeOver };
+            wake.current = { until: Date.now() + WAKE_MS, left: false, again: () => void start(songId, true, takeOver) };
             if (await openSpotify()) return;
             wake.current = null;
           }
@@ -484,19 +487,26 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
   // this phone is the one playing Apple Music: its own buttons need no signal
   const playsHere = () => (player && driveRef.current?.service === SERVICE.apple && driveRef.current.hostId === homeRef.current?.me.id ? player : null);
 
+  // Nothing has happened while you were in Spotify: the session is still this phone's, and no music has played since
+  async function untouched(was: Drive) {
+    const now = await within(server.drive(current() ?? ''));
+    return now?.sessionId === was.sessionId && now.hostId === homeRef.current?.me.id && now.trackId === was.trackId && now.progressMs === was.progressMs;
+  }
+
   // Controls go one at a time, so an older tap cannot land after a newer one. Only the newest waits.
   const sending = useRef(false);
   const waiting = useRef<(() => Promise<void>) | null>(null);
-  async function control(next: Intent | null, action: 'pause' | 'resume' | 'next' | 'previous' | 'play' | 'seek', what?: { song_id: string } | { position_ms: number; track_id: string }) {
+  async function control(next: Intent | null, action: 'pause' | 'resume' | 'next' | 'previous' | 'play' | 'seek', what?: { song_id: string } | { position_ms: number; track_id: string }, was?: Drive) {
     const at = homeRef.current;
     if (!at) return;
+    wake.current = null; // the newest tap wins
     if (asking) setReopened(null); // closing the card is no answer, but using the player is
     if (onHold) {
       if (action !== 'play' && action !== 'seek') return; // letting go of the hold starts the music
     }
     version.current++;
     if (action === 'next' || action === 'previous' || action === 'play') sought.current = null; // that was for the song being left
-    want(next);
+    if (!was) want(next); // coming back shows nothing until it is sure to ask
     const back = action === 'previous';
     const skip: Skip | null = action !== 'next' && !back ? null
       : { id: ++skips.current, from: trackId, was: driveRef.current?.trackId ?? null, back, sent: false, tapped: Date.now(), looked: driveRef.current?.lookedAt ?? null, until: Date.now() + CHANGING_MS };
@@ -518,7 +528,7 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
       if (next && intentRef.current === next) want(null); // a newer tap keeps its own
       say(error);
     };
-    if (action !== 'play') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    if (action !== 'play' && !was) Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     const here = playsHere();
     if (here && action !== 'play' && action !== 'seek') { // those two need the server's say
       try {
@@ -528,11 +538,36 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
       }
       return skip ? watch() : lookSoon();
     }
+    // back from Spotify: null = no longer wanted
+    const wakeUp = async (left: Drive) => {
+      for (let attempt = 1; ; attempt++) {
+        let asked = false;
+        try {
+          const same = await untouched(left);
+          if (waiting.current) return null;
+          if (!same || (next && Date.now() > next.until)) {
+            if (next && intentRef.current === next) want(null);
+            return null;
+          }
+          if (intentRef.current !== next) want(next);
+          asked = true;
+          return await within(server.player(mixNow(), action, action === 'resume' ? { woken: true } : what), TAP_GIVE_UP_MS);
+        } catch (error) {
+          const noDevice = (error as ServerError).code === CODE.noDevice;
+          // a lost answer may have played, so only a certain "no", or a look that failed before asking, is tried again
+          if (asked && !noDevice) throw error;
+          if (attempt === WAKE_TRIES) throw noDevice ? new ServerError(CODE.noDevice, 'Press play in Spotify, then come back.') : error;
+          await wait(2000); // Spotify takes a moment to show up after opening
+          if (waiting.current) return null;
+        }
+      }
+    };
     unsent.current(); // a tap still waiting its turn is replaced, so nothing will come of it
     unsent.current = () => void forget();
     waiting.current = async () => {
       try {
-        const reply = await within(server.player(mixNow(), action, what), TAP_GIVE_UP_MS);
+        const reply = was ? await wakeUp(was) : await within(server.player(mixNow(), action, what), TAP_GIVE_UP_MS);
+        if (reply === null) return;
         if (reply?.warning) warn(reply.warning); // the same words still on screen are not said again
         // the server has already written down where "previous" went, even if that is the same song again
         if (back) {
@@ -542,7 +577,18 @@ export function useMix(server: Server, player: ApplePlayer | null = null) {
         lookSoon();
       } catch (error) {
         if (action === 'seek') sought.current = null; // it did not move, so show where it really is
-        if ((error as ServerError).code === CODE.noDevice && at.me.service === SERVICE.spotify) await openSpotify();
+        if ((error as ServerError).code === CODE.noDevice && at.me.service === SERVICE.spotify && !was) {
+          const again = action === 'resume' || action === 'play';
+          if (again && waiting.current) return; // a newer tap is about to ask for itself
+          if (again) {
+            wake.current = {
+              until: Date.now() + WAKE_MS, left: false,
+              again: (left) => void (left && control(next && { ...next, until: Date.now() + INTENT_MS }, action, what, left)),
+            };
+          }
+          if ((await openSpotify()) && again) return void (intentRef.current === next && want(null));
+          wake.current = null;
+        }
         failed(error);
       }
     };

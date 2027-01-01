@@ -1,9 +1,10 @@
 // "I'm on aux": pick Tomi's device, start a drive, play the Mix.
 import { knownId } from "../_shared/known.ts";
-import { chooseDevice, forgottenBySpotify, play, setShuffle, withoutLooks } from "../_shared/device.ts";
+import { chooseDevice, forgottenBySpotify, play, withoutLooks } from "../_shared/device.ts";
 import { db, ok, type Person, requireMember, requirePerson, serve, SosuError } from "../_shared/http.ts";
-import { ensurePlaylist, songsFrom, syncPlaylistInTurn } from "../_shared/playlist.ts";
+import { ensurePlaylist, syncPlaylistInTurn } from "../_shared/playlist.ts";
 import { forPerson, spotify } from "../_shared/spotify.ts";
+import { anySong, startingAt, startSaved, startShuffle } from "../_shared/start.ts";
 import { CODE, HER_PHONE_AWAKE_MS, MATCH, SERVICE, SETTLE_MS, SYNC, UUID } from "../_shared/words.ts";
 
 serve(async (request, body) => {
@@ -159,44 +160,7 @@ async function playSaved(mixId: string, drive: any, device: { id: string; name: 
   // With songs already in the Spotify copy there is something to play, so an import is not waited for.
   const copied = ok(await db.from("mix_songs").select("id").eq("mix_id", mixId).eq("sync_status", SYNC.sent).is("removed_at", null).limit(1))!;
   await syncPlaylistInTurn(mixId, copied.length ? 1 : 20);
-  const track = drive.current_track_id as string | null;
-  const context_uri = `spotify:playlist:${await ensurePlaylist(mixId)}`;
-  const what = track ? await startingAt(mixId, context_uri, track, drive.progress_ms ?? 0)
-    : { context_uri, ...(drive.shuffle ? await anySong(mixId) : {}) };
-  await withoutLooks(drive.id, drive.shuffle, async () => {
-    await play(device.id, what);
-    await forgottenBySpotify(drive.id);
-    ok(await db.from("sessions").update({ device_id: device.id, device_name: device.name }).eq("id", drive.id));
-    await startShuffle(drive.id, drive.shuffle);
-  });
-}
-
-// The Mix from that song on. One that is not in the Spotify copy yet is followed by the rest of the Mix.
-async function startingAt(mixId: string, context_uri: string, track: string, position_ms?: number) {
-  const sent = ok(await db.from("mix_songs").select("spotify_track_id").eq("mix_id", mixId).eq("sync_status", SYNC.sent).is("removed_at", null).order("position"))!
-    .map((s) => s.spotify_track_id as string);
-  const uri = (id: string) => `spotify:track:${id}`;
-  const from = position_ms === undefined ? {} : { position_ms };
-  if (sent.includes(track)) return { context_uri, offset: { uri: uri(track) }, ...from };
-  return { uris: [track, ...(await songsFrom(mixId, track)).slice(0, 49)].map(uri), ...from };
-}
-
-const random = () => Number(Deno.env.get("SHUFFLE_PICK") ?? Math.random()); // set only by the tests
-
-// A shuffled drive starts anywhere in the Mix, not always at its first song.
-async function anySong(mixId: string) {
-  const sent = ok(await db.from("mix_songs").select("spotify_track_id").eq("mix_id", mixId).eq("sync_status", SYNC.sent).is("removed_at", null).order("position"))!;
-  if (!sent.length) return {};
-  return { offset: { uri: `spotify:track:${sent[Math.floor(random() * sent.length)].spotify_track_id}` } };
-}
-
-// Always sent, on or off, so Spotify's own leftover setting never decides the order. Never worth stopping the music.
-async function startShuffle(session: string, on: boolean) {
-  try {
-    if ((await setShuffle(on)).status < 300) ok(await db.from("sessions").update({ shuffle: on }).eq("id", session));
-  } catch {
-    // the next look at Spotify reports what it really is
-  }
+  await startSaved(mixId, drive, device);
 }
 
 // Tapping "I'm on aux" during a drive: if the music stopped, bring it back.

@@ -69,6 +69,7 @@ export function useAppleHost(server: Server, player: Remembering | null, now: No
     let at = 0; // how far into the song the last look was
     let lookedAt = 0; // and when that was
     let moves = 0; // taps that had moved the clock by then
+    let backTo: string | null = null; // where a Previous since the look before went, so it need not be guessed
     let playing: string | null = null;
     const heard: string[] = []; // the songs behind this one, so going back to any of them is seen as going back
     // read here, not taken from the screen: the screen stops asking when the app is put away
@@ -162,6 +163,7 @@ export function useAppleHost(server: Server, player: Remembering | null, now: No
         const was = playing;
         await player![command.action]();
         const now = (await player!.state()).trackId;
+        backTo = player!.wentBackTo();
         if (command.action === 'next') {
           // a new start: left near the end, the clock would count as one more repeat
           at = 0;
@@ -212,11 +214,12 @@ export function useAppleHost(server: Server, player: Remembering | null, now: No
       const back = current ? heard.lastIndexOf(current) : -1;
       const reach = ahead.findIndex((song) => song.trackId === current);
       // The song just before is going back. An older one is too, unless it is close ahead: then songs passed unseen
-      const wentBack = round < 0 && back >= 0 && reach !== 0 && (back === heard.length - 1 || reach < 0 || reach >= SKIPPED);
+      const guessed = round < 0 && back >= 0 && reach !== 0 && (back === heard.length - 1 || reach < 0 || reach >= SKIPPED);
+      const wentBack = guessed || (!!current && current === backTo);
       const left = playing;
       playing = current;
       if (wentBack) {
-        heard.length = back; // only what is behind it now
+        heard.length = Math.max(back, 0); // only what is behind it now
         // with the song left as the next of the Mix. One that came from the queue left no mark on the Mix
         const from = order.findIndex((song) => song.trackId === left);
         if (from >= 0 && anchor === left) anchor = order[(from - 1 + order.length) % order.length].trackId;
@@ -260,6 +263,7 @@ export function useAppleHost(server: Server, player: Remembering | null, now: No
       const state = await player!.state();
       const tapped = before !== moves || player!.moves() !== before;
       moves = before; // a tap during the look counts for the next one too
+      backTo = tapped ? player!.wentBackTo() : null;
       return { state, tapped };
     }
 

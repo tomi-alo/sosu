@@ -9,6 +9,7 @@ export type Remembering = ApplePlayer & {
   forget(): void; // a new session: nothing before it can be gone back to
   moves(): number; // goes up when a tap moves the clock, so that is not taken for a song beginning by itself
   movedTo(): number; // where in the song the last one put it
+  wentBackTo(): string | null; // the song before, if the last one was a Previous that went to it
 };
 
 export function remembering(player: ApplePlayer): Remembering {
@@ -19,6 +20,7 @@ export function remembering(player: ApplePlayer): Remembering {
   let pauses = 0;
   let moved = 0;
   let place = 0;
+  let backTo: string | null = null;
   let session = 0;
   let leftOver = false; // the player still holds the last session's song, until this one starts its own
   const keep = (songs: Wanted[]) => songs.forEach((song) => known.set(song.trackId, song));
@@ -29,9 +31,10 @@ export function remembering(player: ApplePlayer): Remembering {
     current = id;
   };
   // counted before and after: a look at the clock can fall on either side of the move itself
-  const moving = async <T,>(to: number, work: () => Promise<T>) => {
+  const moving = async <T,>(to: number, work: () => Promise<T>, back: string | null = null) => {
     moved++;
     place = to;
+    backTo = back;
     try {
       return await work();
     } finally {
@@ -42,6 +45,7 @@ export function remembering(player: ApplePlayer): Remembering {
   return {
     moves: () => moved,
     movedTo: () => place,
+    wentBackTo: () => backTo,
     forget() {
       session++;
       leftOver = true;
@@ -59,6 +63,7 @@ export function remembering(player: ApplePlayer): Remembering {
     // picking another song means you want to hear it, so it plays even from paused
     async next() {
       const before = pauses;
+      backTo = null;
       await player.next();
       if (pauses === before) await player.play(); // unless it was paused, or ended, while the skip was on its way
     },
@@ -92,7 +97,7 @@ export function remembering(player: ApplePlayer): Remembering {
       const left = current && known.get(current);
       behind.pop();
       current = back.trackId;
-      await moving(0, () => player.start([back], 0));
+      await moving(0, () => player.start([back], 0), back.trackId);
       // the song just left comes next again, so she does not stop after one
       coming = left ? [left, ...coming] : coming;
       await player.setUpcoming(coming);

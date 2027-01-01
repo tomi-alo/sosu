@@ -382,3 +382,87 @@ test('sosu opened again 195 seconds into a song, and his Next answers for her on
   expect(at.index).toBe(1); // started where it was, then Next once
   expect(fake.state.queue.map((item) => item.status)).toEqual(['played', 'waiting']);
 });
+
+// ---- Previous tapped in sosu: it knows which way she went ----
+const previousTaps: [string, (her: Her) => unknown][] = [
+  ['his Previous', (her) => her.tap('previous')],
+  ['her own Previous', () => press(screen.getByLabelText('Previous'))],
+];
+async function songEnds(her: Her, next: string) {
+  her.set({ ms: LENGTH - 2000 });
+  await seconds(5);
+  expect(her.titles()[0]).toBe(next);
+}
+
+test.each(previousTaps)('%s goes back past a song that played while sosu slept, onto one that is queued again: nothing leaves the queue', async (_name, previous) => {
+  const her = await herOnAux();
+  await openPlayer();
+  await songEnds(her, 'Dance For You');
+  await her.queue('Halo');
+  asleep(LENGTH - her.at.ms + LENGTH + 20000);
+  await seconds(5);
+  expect(her.titles()[0]).toBe('Essence');
+  expect(her.waiting()).toEqual([]);
+  await her.queue('Soweto', 'Dance For You');
+  her.set({ ms: 0 });
+  await previous(her);
+  await seconds(5);
+  expect(her.titles()[0]).toBe('Dance For You');
+  expect(her.waiting()).toEqual(['Soweto', 'Dance For You']);
+  // where the other Dance For You is lined up is not what this is about
+  expect(her.titles().filter((title) => title !== 'Dance For You').slice(0, 3)).toEqual(['Soweto', 'Essence', 'Run the World (Girls)']);
+});
+
+test.each(previousTaps)('aux went to him and back to her, then %s goes back to a song from before that: nothing leaves the queue', async (_name, previous) => {
+  const her = await herOnAux();
+  await openPlayer();
+  await songEnds(her, 'Dance For You');
+  await songEnds(her, 'Essence');
+  Object.assign(her.fake.state.drive!, { epoch: 2 });
+  await seconds(6);
+  expect(her.titles()[0]).toBe('Essence');
+  await her.queue('Soweto', 'Passionfruit');
+  her.set({ ms: 0 });
+  await previous(her);
+  await seconds(5);
+  expect(her.waiting()).toEqual(['Soweto', 'Passionfruit']);
+  expect(her.titles().slice(0, 5)).toEqual(['Dance For You', 'Soweto', 'Passionfruit', 'Essence', 'Run the World (Girls)']);
+});
+
+// Dance For You is on because of a Previous, and is queued again behind Halo
+async function wentBackToDance(previous: (her: Her) => unknown) {
+  const her = await herOnAux();
+  await openPlayer();
+  await songEnds(her, 'Dance For You');
+  await songEnds(her, 'Essence');
+  her.set({ ms: 0 });
+  await previous(her);
+  await seconds(5);
+  expect(her.titles()[0]).toBe('Dance For You');
+  await her.queue('Halo', 'Dance For You');
+  return her;
+}
+async function bothPlayAndLeave(her: Her) {
+  await songEnds(her, 'Halo');
+  expect(her.waiting()).toEqual(['Dance For You']);
+  await songEnds(her, 'Dance For You');
+  expect(her.waiting()).toEqual([]);
+}
+
+test.each(previousTaps)('after %s, queued songs that then really play leave the queue, even the song she went back to', async (_name, previous) => {
+  await bothPlayAndLeave(await wentBackToDance(previous));
+});
+
+test.each(previousTaps)('%s more than 3 seconds into a song starts it again: the queue stays as it was, and the songs that play next leave it as always', async (_name, previous) => {
+  const her = await wentBackToDance(previous);
+  her.set({ ms: 50000 });
+  await seconds(2);
+  const { index } = her.at;
+  await previous(her);
+  await seconds(5);
+  expect(her.titles().slice(0, 3)).toEqual(['Dance For You', 'Halo', 'Dance For You']);
+  expect(her.at.index).toBe(index);
+  expect(her.at.ms).toBeLessThan(10000); // it did go back to the start
+  expect(her.waiting()).toEqual(['Halo', 'Dance For You']);
+  await bothPlayAndLeave(her);
+});

@@ -5,6 +5,7 @@ Why things are the way they are: docs/DECISIONS.md. Backend: docs/BACKEND.md.
 ## Commands
 - In mobile/: `npm test`, `npx tsc --noEmit`, `npx expo lint`
 - Server and database tests (Docker on): see README. `db reset` is local only: never `--linked` or `--remote`.
+- Before adding a test, check that no other test already catches the same break. See docs/TESTING.md.
 
 ## Touch
 - Anything you scroll past uses `Still`: it only fades. Single buttons use `Springy`: they shrink and spring back. (Motion.tsx)

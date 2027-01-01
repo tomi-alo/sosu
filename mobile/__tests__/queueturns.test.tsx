@@ -1,0 +1,299 @@
+// Her phone on aux: a song leaves the queue when it has had its turn, and only then.
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { screen } from '@testing-library/react-native';
+import type { ApplePlayer, Wanted } from '../modules/apple-player';
+import type { HostCommand } from '../server';
+import { standInServer, standInSongs } from '../standIn';
+import { openPlayer, press, startApp, wait } from '../test-utils/helpers';
+
+beforeEach(() => AsyncStorage.clear());
+afterEach(() => jest.useRealTimers());
+
+const LENGTH = 200000; // every pretend song, as the list has it
+
+async function seconds(n: number) {
+  for (let i = 0; i < n; i++) await wait(1000);
+}
+
+// As the real one: songs run by the clock and follow each other by themselves, whether sosu is awake or not.
+// off: how much longer each song really is than the list says
+function pretendPlayer(off: number) {
+  const real = LENGTH + off;
+  const at = { entries: [] as Wanted[], index: 0, playing: false, ms: 0, seen: 0 };
+  const settle = () => {
+    const now = Date.now();
+    if (at.playing) at.ms += now - at.seen;
+    at.seen = now;
+    for (; at.ms >= real && at.entries[at.index]; at.index++) at.ms -= real;
+  };
+  const set = (change: Partial<typeof at>) => {
+    settle();
+    Object.assign(at, change);
+  };
+  const player: ApplePlayer = {
+    authorize: jest.fn(async () => true),
+    start: jest.fn(async (songs, ms) => {
+      set({ entries: songs, index: 0, playing: true, ms });
+      return [];
+    }),
+    setUpcoming: jest.fn(async (songs) => {
+      settle();
+      at.entries = [...at.entries.slice(0, at.index + 1), ...songs];
+    }),
+    play: jest.fn(async () => set({ playing: true })),
+    pause: jest.fn(async () => set({ playing: false })),
+    next: jest.fn(async () => {
+      settle();
+      set({ index: at.index + 1, ms: 0 });
+    }),
+    previous: jest.fn(async () => {
+      settle();
+      set({ index: at.ms > 3000 ? at.index : Math.max(0, at.index - 1), ms: 0 });
+    }),
+    state: jest.fn(async () => {
+      settle();
+      return { trackId: at.entries[at.index]?.trackId ?? null, playing: at.playing, progressMs: at.ms };
+    }),
+  };
+  const titles = () => {
+    settle();
+    return at.entries.slice(at.index).map((song) => song.title);
+  };
+  return { player, at, set, titles };
+}
+
+// her phone is locked: time and the music go on, and sosu does nothing
+const asleep = (ms: number) => jest.setSystemTime(Date.now() + ms);
+
+async function herOnAux(off = 0) {
+  const songs = standInSongs();
+  songs[0].title = 'Prom';
+  songs[6].title = 'Halo';
+  const fake = standInServer({ service: 'apple', songs });
+  const pretend = pretendPlayer(off);
+  jest.useFakeTimers();
+  await startApp(fake, pretend.player);
+  await press(screen.getByLabelText('Turn shuffle off')); // these tests name songs by their place in the Mix
+  await press(screen.getByText("I'm on aux"));
+  await press(screen.getByText('Start'));
+  await seconds(3);
+  expect(pretend.titles()[0]).toBe('Prom');
+  const waiting = () => fake.state.queue.filter((item) => item.status === 'waiting').map((item) => item.title);
+  const tap = (action: HostCommand['action']) => fake.state.commands.push({ action, trackId: null, itemId: null });
+  const queue = async (...names: string[]) => {
+    for (const name of names) await fake.queueAdd('mix', songs.find((song) => song.title === name)!.id);
+    await seconds(3);
+    expect(waiting()).toEqual(names);
+    expect(pretend.titles().slice(1, names.length + 1)).toEqual(names);
+  };
+  return { fake, ...pretend, waiting, tap, queue };
+}
+type Her = Awaited<ReturnType<typeof herOnAux>>;
+
+// Prom plays to its end, so it is the song just before the one playing
+async function promJustBefore(her: Her) {
+  her.set({ ms: LENGTH - 2000 });
+  await seconds(5);
+  expect(her.titles()[0]).toBe('Dance For You');
+}
+
+// ---- songs that pass while sosu sleeps ----
+test.each<[string, number, (her: Her) => unknown]>([
+  ['the song that was playing', 20000, () => {}],
+  ['the song that was playing, now further in than when sosu slept', 120000, () => {}],
+  ['the song just before', 20000, promJustBefore],
+])('Halo and Prom both pass while her phone is locked, and Prom is %s: both leave the queue', async (_name, into, before) => {
+  const her = await herOnAux();
+  await before(her);
+  await her.queue('Halo', 'Prom');
+  her.set({ ms: 50000 });
+  await seconds(2);
+  const { index } = her.at;
+  asleep(LENGTH - her.at.ms + LENGTH + into);
+  expect(her.titles()[0]).toBe('Prom');
+  expect(her.at.index).toBe(index + 2); // Halo went by, and the queued Prom is playing
+  await seconds(5);
+  expect(her.waiting()).toEqual([]);
+  expect(her.titles()[0]).toBe('Prom');
+  expect(her.titles().slice(1, 3)).not.toContain('Halo'); // neither is lined up again
+  expect(her.titles()[1]).not.toBe('Prom');
+});
+
+test('the playing song is queued again and its repeat begins while her phone is locked: it leaves the queue', async () => {
+  const her = await herOnAux();
+  await her.queue('Prom');
+  her.set({ ms: 50000 });
+  await seconds(2);
+  asleep(LENGTH - her.at.ms + 20000);
+  await seconds(5);
+  expect(her.titles()[0]).toBe('Prom');
+  expect(her.waiting()).toEqual([]);
+  expect(her.titles()[1]).not.toBe('Prom');
+});
+
+test.each<[string, string, (her: Her) => unknown]>([
+  ['the song that was playing', 'Dance For You', () => {}],
+  ['the song just before', 'Essence', promJustBefore],
+])('Halo and Prom both finish while her phone is locked, Prom is %s, and a third song is playing when she opens sosu: both leave the queue', async (_name, third, before) => {
+  const her = await herOnAux();
+  await before(her);
+  await her.queue('Halo', 'Prom');
+  her.set({ ms: 50000 });
+  await seconds(2);
+  asleep(LENGTH - her.at.ms + LENGTH * 2 + 20000);
+  expect(her.titles()[0]).toBe(third);
+  await seconds(5);
+  expect(her.waiting()).toEqual([]);
+  expect(her.titles()[0]).toBe(third);
+  expect(her.titles().slice(1, 3)).not.toContain('Halo');
+  expect(her.titles()[1]).not.toBe('Prom');
+});
+
+// Two songs end while she sleeps, so what each is off by counts twice. The limit is 5 seconds in all.
+test.each([
+  ['2 seconds longer', 'both leave', 2000, []],
+  ['2 seconds shorter', 'both leave', -2000, []],
+  ['3 seconds longer', 'past the limit, so both stay', 3000, ['Halo', 'Prom']],
+  ['3 seconds shorter', 'past the limit, so both stay', -3000, ['Halo', 'Prom']],
+])('Halo and Prom both pass while her phone is locked, and each song is really %s than listed: %s', async (_name, _then, off, left) => {
+  const her = await herOnAux(off);
+  await her.queue('Halo', 'Prom');
+  her.set({ ms: 50000 });
+  await seconds(2);
+  const { index } = her.at;
+  asleep((LENGTH + off) * 2 - her.at.ms + 20000);
+  expect(her.titles()[0]).toBe('Prom');
+  expect(her.at.index).toBe(index + 2);
+  await seconds(5);
+  expect(her.waiting()).toEqual(left);
+});
+
+// ---- nothing queued has had its turn ----
+test.each<[string, (her: Her) => unknown]>([
+  ['his Previous', async (her) => {
+    await promJustBefore(her);
+    await her.queue('Halo', 'Prom');
+    her.set({ ms: 0 });
+    her.tap('previous');
+  }],
+  ['Previous on her lock screen', async (her) => {
+    await promJustBefore(her);
+    await her.queue('Halo', 'Prom');
+    her.set({ index: her.at.index - 1, ms: 0 });
+  }],
+  ['ten minutes paused with sosu asleep, then Previous on her lock screen', async (her) => {
+    await promJustBefore(her);
+    await her.queue('Halo', 'Prom');
+    her.set({ playing: false });
+    asleep(600000);
+    her.set({ index: her.at.index - 1, ms: 0, playing: true });
+    asleep(20000);
+  }],
+  ['ten minutes paused with sosu asleep, then the same song played on', async (her) => {
+    await her.queue('Halo', 'Prom');
+    her.set({ playing: false });
+    asleep(600000);
+    her.set({ playing: true });
+    asleep(60000);
+  }],
+  ['ten minutes paused with sosu asleep, then the same song started again', async (her) => {
+    await her.queue('Halo', 'Prom');
+    her.set({ ms: 50000 });
+    await seconds(2);
+    her.set({ playing: false });
+    asleep(600000);
+    her.set({ ms: 0, playing: true });
+    asleep(20000);
+  }],
+])('%s: Halo and Prom both stay in the queue', async (_name, happens) => {
+  const her = await herOnAux();
+  await happens(her);
+  await seconds(5);
+  expect(her.titles()[0]).toBe('Prom');
+  expect(her.waiting()).toEqual(['Halo', 'Prom']);
+});
+
+test('only the repeat of the playing song is queued, ten minutes paused with sosu asleep, then the song is started again: it stays in the queue', async () => {
+  const her = await herOnAux();
+  await her.queue('Prom');
+  her.set({ ms: 50000 });
+  await seconds(2);
+  her.set({ playing: false });
+  asleep(600000);
+  her.set({ ms: 0, playing: true });
+  asleep(20000);
+  await seconds(5);
+  expect(her.titles().slice(0, 2)).toEqual(['Prom', 'Prom']);
+  expect(her.waiting()).toEqual(['Prom']);
+});
+
+test('her own Previous, tapped as sosu wakes from a pause just as long as both songs: Halo and Prom both stay in the queue', async () => {
+  const her = await herOnAux();
+  await promJustBefore(her);
+  await her.queue('Halo', 'Prom');
+  await openPlayer();
+  her.set({ ms: 1000, playing: false });
+  await seconds(2);
+  asleep(LENGTH * 2 - 1000);
+  await press(screen.getByLabelText('Previous'));
+  await seconds(5);
+  expect(her.titles()[0]).toBe('Prom');
+  expect(her.waiting()).toEqual(['Halo', 'Prom']);
+});
+
+// ---- the playing song is queued twice ----
+// left: how much of the song is still to play
+async function promQueuedTwice(left: number) {
+  const her = await herOnAux();
+  await her.queue('Prom', 'Prom');
+  her.set({ ms: LENGTH - left - 2000 });
+  await seconds(2);
+  expect(her.waiting()).toEqual(['Prom', 'Prom']);
+  return her;
+}
+
+// the copy now playing runs to its end and the next one begins
+async function playsOut(her: Her) {
+  her.set({ ms: LENGTH - 4000 });
+  await seconds(8);
+}
+
+test.each([
+  ['with 5 seconds left', 5000],
+  ['with 2 seconds left', 2000],
+  ['early in the song', 150000],
+])('his Next %s, with the song queued twice: one copy leaves, then the other plays and leaves', async (_name, left) => {
+  const her = await promQueuedTwice(left);
+  const { index } = her.at;
+  her.tap('next');
+  await seconds(5);
+  expect(her.at.index).toBe(index + 1); // Next was carried out, once
+  expect(her.waiting()).toEqual(['Prom']);
+  expect(her.titles().slice(0, 2)).toEqual(['Prom', 'Prom']);
+  await playsOut(her);
+  expect(her.titles()[0]).toBe('Prom');
+  expect(her.waiting()).toEqual([]);
+  expect(her.titles()[1]).not.toBe('Prom');
+});
+
+test('the song queued twice and left to play out: one copy leaves each time it begins', async () => {
+  const her = await promQueuedTwice(150000);
+  await playsOut(her);
+  expect(her.titles().slice(0, 2)).toEqual(['Prom', 'Prom']);
+  expect(her.waiting()).toEqual(['Prom']);
+  await playsOut(her);
+  expect(her.titles()[0]).toBe('Prom');
+  expect(her.waiting()).toEqual([]);
+  expect(her.titles()[1]).not.toBe('Prom');
+});
+
+test('the playing song is queued twice and both copies begin while her phone is locked: both leave the queue', async () => {
+  const her = await promQueuedTwice(150000);
+  const { index } = her.at;
+  asleep(LENGTH - her.at.ms + LENGTH + 20000);
+  expect(her.titles()[0]).toBe('Prom');
+  expect(her.at.index).toBe(index + 2);
+  await seconds(5);
+  expect(her.waiting()).toEqual([]);
+  expect(her.titles()[1]).not.toBe('Prom');
+});

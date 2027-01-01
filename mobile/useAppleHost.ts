@@ -13,6 +13,7 @@ export const HOST_LOOP_MS = 1000;
 const SONGS_AGAIN_MS = 30000; // songs added to the Mix during the drive
 const AHEAD = 50; // loaded into the player, so music carries on if this app is asleep
 const SKIPPED = 3; // the most songs taken to have passed between two looks
+const FITS_MS = 5000; // listed lengths can be a little off. Any wider and a pause could pass for songs played
 const START_MS = 30000; // a lookup that never answers must not leave her in silence
 const TRIES = 6; // songs in a row Apple Music may lack before giving up
 const FAILURES = 3; // the first ones can be a weak signal
@@ -66,6 +67,7 @@ export function useAppleHost(server: Server, player: Remembering | null, now: No
     const seen = new Set<string>(); // queue items noticed so far
     const again = new Set<string>(); // ones asking for the song that was playing when they were added
     let at = 0; // how far into the song the last look was
+    let lookedAt = 0; // and when that was
     let moves = 0; // taps that had moved the clock by then
     let playing: string | null = null;
     const heard: string[] = []; // the songs behind this one, so going back to any of them is seen as going back
@@ -160,8 +162,13 @@ export function useAppleHost(server: Server, player: Remembering | null, now: No
         const was = playing;
         await player![command.action]();
         const now = (await player!.state()).trackId;
-        // Next onto a queued copy of the same song: the track does not change, so nothing else would see it
-        if (command.action === 'next' && now === was) reachedRepeat(now);
+        if (command.action === 'next') {
+          // a new start: left near the end, the clock would count as one more repeat
+          at = 0;
+          lookedAt = Date.now();
+          // Next onto a queued copy of the same song: the track does not change, so nothing else would see it
+          if (now === was) reachedRepeat(now);
+        }
         notice(now); // before the list is lined up again for the new song
       }
       if (command.action === 'seek') {
@@ -181,15 +188,30 @@ export function useAppleHost(server: Server, player: Remembering | null, now: No
       }
     }
 
-    // Songs the player went past, even while this app was asleep.
-    function notice(current: string | null) {
-      if (current === playing) return; // nothing new was reached; a queued repeat is for repeated() to see
+    const lengthOf = (trackId: string | null) => ((order.find((s) => s.trackId === trackId) ?? queue.find((row) => row.trackId === trackId))?.seconds ?? 0) * 1000;
+
+    // The song that was playing, or the one before it, can be on because she went back or because the queue came
+    // round to it while sosu slept. Only the time tells: it has to be what the songs in between take.
+    // Unsure means she went back: a song that stays too long is better than one lost unheard.
+    function cameRound(current: string | null, progressMs: number) {
+      if (current !== playing && current !== heard[heard.length - 1]) return -1;
+      const passed = Date.now() - lookedAt;
+      return ahead.findIndex((song, place) => {
+        if (song.trackId !== current) return false;
+        const lengths = [playing, ...ahead.slice(0, place).map((s) => s.trackId)].map(lengthOf);
+        return lengths.every(Boolean) && Math.abs(lengths.reduce((a, b) => a + b) - at + progressMs - passed) <= FITS_MS;
+      });
+    }
+
+    // Songs the player went past, even while this app was asleep. round: where in what comes next cameRound() found it
+    function notice(current: string | null, round = -1) {
+      if (current === playing && round < 0) return; // nothing new was reached; a queued repeat is for repeated() to see
       // Previous lands on a song that, with the Mix wrapped round, is also at the far end of what comes next.
       // Taken as moving forward, it would mark the whole queue played
       const back = current ? heard.lastIndexOf(current) : -1;
       const reach = ahead.findIndex((song) => song.trackId === current);
       // The song just before is going back. An older one is too, unless it is close ahead: then songs passed unseen
-      const wentBack = back >= 0 && reach !== 0 && (back === heard.length - 1 || reach < 0 || reach >= SKIPPED);
+      const wentBack = round < 0 && back >= 0 && reach !== 0 && (back === heard.length - 1 || reach < 0 || reach >= SKIPPED);
       const left = playing;
       playing = current;
       if (wentBack) {
@@ -199,9 +221,9 @@ export function useAppleHost(server: Server, player: Remembering | null, now: No
         if (from >= 0 && anchor === left) anchor = order[(from - 1 + order.length) % order.length].trackId;
         return;
       }
-      if (left) heard.push(left);
+      if (left && left !== current) heard.push(left);
       if (heard.length > AHEAD) heard.shift();
-      const at = ahead.findIndex((song) => song.trackId === current);
+      const at = round < 0 ? reach : round;
       if (at < 0) return;
       for (const passed of ahead.slice(0, at + 1)) {
         const item = queue.find((row) => row.trackId === passed.trackId && row.status === 'waiting' && !played.has(row.id));
@@ -215,10 +237,12 @@ export function useAppleHost(server: Server, player: Remembering | null, now: No
     // from the end back to the start shows it. If a tap moved the clock, it is from where that put it.
     function repeated(current: string | null, progressMs: number, tapped: boolean) {
       if (tapped) at = player!.movedTo();
-      const length = (order.find((s) => s.trackId === current) ?? queue.find((row) => row.trackId === current))?.seconds ?? 0;
-      const over = current === playing && at > length * 1000 - 10000 && progressMs < 10000;
+      const round = tapped ? -1 : cameRound(current, progressMs);
+      const over = current === playing && at > lengthOf(current) - 10000 && progressMs < 10000;
       at = progressMs;
-      if (over) reachedRepeat(current);
+      lookedAt = Date.now();
+      if (round >= 0) notice(current, round);
+      else if (over) reachedRepeat(current);
     }
 
     function reachedRepeat(current: string | null) {

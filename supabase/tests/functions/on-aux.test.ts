@@ -257,6 +257,47 @@ test("asked to shuffle, the drive starts shuffled", async () => {
   assert.ok(fake.to(PLAY)[0].body.offset.uri, "from a song picked at random");
 });
 
+for (const on of [true, false]) {
+  test(`tapping again after Spotify closed keeps shuffle ${on ? "on, from a song picked at random" : "off, from the top"}, whatever Spotify was left on`, async () => {
+    await invoke("on-aux", world.tomi, { mix_id: world.carMix, shuffle: on });
+    await later();
+    music.player = null;
+    music.shuffle = !on;
+    assert.equal((await onAux()).status, 200);
+    const again = fake.to(PLAY)[1].body;
+    assert.equal(again.context_uri, "spotify:playlist:made1");
+    if (on) assert.ok(music.made.made1.includes(again.offset?.uri), "from a song of the Mix");
+    else assert.equal(again.offset, undefined);
+    assert.equal(music.shuffle, on);
+    assert.equal((await active())[0].shuffle, on);
+  });
+}
+
+for (const playing of [true, false]) {
+  test(`tapping again while shuffled and ${playing ? "playing changes nothing" : "paused only resumes"}`, async () => {
+    await invoke("on-aux", world.tomi, { mix_id: world.carMix, shuffle: true });
+    await later();
+    music.player!.is_playing = playing;
+    fake.calls.length = 0;
+    assert.equal((await onAux()).status, 200);
+    assert.deepEqual(fake.to(PLAY).map((call) => call.body), playing ? [] : [null]);
+    assert.equal(fake.to(SHUFFLE).length, 0);
+  });
+}
+
+test("Spotify refusing shuffle does not stop the music starting again", async () => {
+  await invoke("on-aux", world.tomi, { mix_id: world.carMix, shuffle: true });
+  await later();
+  music.player = null;
+  fake.calls.length = 0;
+  fake.on(SHUFFLE, { status: 500 });
+  const again = await onAux();
+  assert.equal(again.status, 200, again.text);
+  assert.ok(fake.to(SHUFFLE).length, "shuffle was asked for");
+  assert.equal(music.player!.is_playing, true);
+  assert.equal((await active())[0].shuffle, true);
+});
+
 test("Spotify refusing shuffle does not stop the music", async () => {
   fake.on(SHUFFLE, { status: 500 });
   assert.equal((await onAux()).status, 200);

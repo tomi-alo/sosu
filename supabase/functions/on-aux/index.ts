@@ -48,7 +48,7 @@ serve(async (request, body) => {
       // A drive only just claimed is still being started by the other tap.
       // no device yet means a take over that Spotify never started
       if (!running.device_id) await playSaved(running.mix_id, running, await chooseDevice());
-      else if (Date.now() - Date.parse(running.started_at) > 15_000) await startAgainIfSilent(running.mix_id, running.id);
+      else if (Date.now() - Date.parse(running.started_at) > 15_000) await startAgainIfSilent(running.mix_id, running);
     } catch (error) {
       throw forPerson(error, person);
     }
@@ -191,11 +191,14 @@ async function startShuffle(session: string, on: boolean) {
 }
 
 // Tapping "I'm on aux" during a drive: if the music stopped, bring it back.
-async function startAgainIfSilent(mixId: string, session: string) {
+async function startAgainIfSilent(mixId: string, drive: any) {
   const now = await spotify("GET", "/me/player");
   if (now.status === 200 && now.body?.is_playing) return;
   const device = await chooseDevice();
   const paused = now.status === 200 && now.body?.item;
-  await play(device.id, paused ? undefined : { context_uri: `spotify:playlist:${await ensurePlaylist(mixId)}` });
-  if (!paused) await forgottenBySpotify(session);
+  if (paused) return await play(device.id);
+  const context_uri = `spotify:playlist:${await ensurePlaylist(mixId)}`;
+  await play(device.id, { context_uri, ...(drive.shuffle ? await anySong(mixId) : {}) });
+  await forgottenBySpotify(drive.id);
+  await startShuffle(drive.id, drive.shuffle);
 }

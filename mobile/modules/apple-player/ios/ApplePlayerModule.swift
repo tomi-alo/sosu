@@ -14,6 +14,15 @@ struct PlayerState: Record {
   @Field var trackId: String?
   @Field var playing: Bool = false
   @Field var progressMs: Int = 0
+  // Where the player is in its own list, so sosu can count what passed while it slept. Nil: it cannot be found
+  @Field var place: Int?
+  @Field var count: Int = 0
+}
+
+struct Lined: Record {
+  @Field var place: Int?
+  @Field var count: Int = 0
+  @Field var missing: [String] = []
 }
 
 public class ApplePlayerModule: Module {
@@ -40,15 +49,20 @@ public class ApplePlayerModule: Module {
       return missing
     }
 
-    // Changes what comes after the current song without interrupting it.
-    AsyncFunction("setUpcoming") { (wanted: [Wanted]) async throws in
-      let (songs, _) = try await self.catalog.resolve(wanted)
+    // Changes what comes after the current song without interrupting it. Returns where that song is in the list.
+    AsyncFunction("setUpcoming") { (wanted: [Wanted]) async throws -> Lined in
+      let (songs, missing) = try await self.catalog.resolve(wanted)
       let queue = ApplicationMusicPlayer.shared.queue
+      let lined = Lined()
+      lined.missing = missing
       guard let current = queue.currentEntry,
-            let at = queue.entries.firstIndex(where: { $0.id == current.id }) else { return }
+            let at = queue.entries.firstIndex(where: { $0.id == current.id }) else { return lined }
       let after = queue.entries.index(after: at)
       queue.entries.removeSubrange(after..<queue.entries.endIndex)
       queue.entries.append(contentsOf: songs.map { ApplicationMusicPlayer.Queue.Entry($0, startTime: nil, endTime: nil) })
+      lined.place = queue.entries.distance(from: queue.entries.startIndex, to: at)
+      lined.count = queue.entries.count
+      return lined
     }
 
     AsyncFunction("play") { () async throws in try await ApplicationMusicPlayer.shared.play() }
@@ -64,7 +78,13 @@ public class ApplePlayerModule: Module {
     AsyncFunction("state") { () async -> PlayerState in
       let player = ApplicationMusicPlayer.shared
       let state = PlayerState()
-      if case .song(let song)? = player.queue.currentEntry?.item {
+      let entries = player.queue.entries
+      let current = player.queue.currentEntry
+      state.count = entries.count
+      if let current, let at = entries.firstIndex(where: { $0.id == current.id }) {
+        state.place = entries.distance(from: entries.startIndex, to: at)
+      }
+      if case .song(let song)? = current?.item {
         state.trackId = await self.catalog.name(of: song.id)
       }
       state.playing = player.state.playbackStatus == .playing

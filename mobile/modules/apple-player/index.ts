@@ -3,15 +3,20 @@ import { requireOptionalNativeModule } from 'expo';
 
 export type Wanted = { trackId: string; isrc: string | null; title: string; artist: string };
 
+// Where the player is in its own list, null if it cannot tell. count shows if it dropped or added songs by itself
+export type Lined = { place: number | null; count: number; missing: string[] };
+
 export type ApplePlayer = {
   authorize(): Promise<boolean>; // false = no permission or no Apple Music subscription
   start(songs: Wanted[], positionMs: number): Promise<string[]>; // returns the trackIds Apple Music lacks
-  setUpcoming(songs: Wanted[]): Promise<void>;
+  // where the player was when its list changed, and the trackIds Apple Music lacks. Nothing from older builds
+  setUpcoming(songs: Wanted[]): Promise<Lined | void>;
   play(): Promise<void>;
   pause(): Promise<void>;
   next(): Promise<void>;
   previous(): Promise<void>;
-  state(): Promise<{ trackId: string | null; playing: boolean; progressMs: number }>;
+  // no place from older builds
+  state(): Promise<{ trackId: string | null; playing: boolean; progressMs: number; place?: number | null; count?: number }>;
 };
 
 export const applePlayer = requireOptionalNativeModule<ApplePlayer>('ApplePlayer');

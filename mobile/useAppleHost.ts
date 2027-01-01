@@ -60,6 +60,9 @@ export function useAppleHost(server: Server, player: Remembering | null, now: No
     let mixId = '';
     let mixedUp = latest.current.drive!.shuffle;
     let ahead: Wanted[] = []; // what the player was last told comes next
+    let lacking: string[] = []; // the ones of those Apple Music does not have, so the player skipped them
+    let spot: { list: number; place: number; count: number } | null = null; // where in its list the player last was. Null: an older build, or not known
+    let stale = false; // the player's list was changed from a song that had just ended, so it has to be sent again
     let anchor: string | null = null; // the last Mix song reached, which the Mix carries on from
     let kept: string | null = null; // the anchor as last saved
     const saved: Promise<Place | null> = AsyncStorage.getItem(PLACE).then((text) => text && JSON.parse(text)).catch(() => null);
@@ -123,7 +126,19 @@ export function useAppleHost(server: Server, player: Remembering | null, now: No
     }
 
     async function lineUp(next: Wanted[]) {
-      await within(player!.setUpcoming(next), START_MS);
+      const list = player!.lists();
+      const cut = await within(player!.setUpcoming(next), START_MS);
+      const place = player!.lists() === list ? (cut?.place ?? null) : null;
+      if (place !== null && !stale && spot?.list === list && place > spot.place) {
+        // a song ended meanwhile: the next look still has to count it, in the songs as they were.
+        // Only once in a row, or a place that keeps disagreeing would stop the list from ever being sent
+        spot.count = cut!.count;
+        stale = true;
+        return;
+      }
+      spot = place === null ? null : { list, place, count: cut!.count };
+      lacking = cut?.missing ?? [];
+      stale = false;
       ahead = next;
     }
 
@@ -162,17 +177,23 @@ export function useAppleHost(server: Server, player: Remembering | null, now: No
       if (command.action === 'next' || command.action === 'previous') {
         const was = playing;
         await player![command.action]();
-        const now = (await player!.state()).trackId;
+        const list = player!.lists();
+        const state = await player!.state();
+        const now = state.trackId;
+        const steps = stepped(state, list);
         backTo = player!.wentBackTo();
         if (command.action === 'next') {
           // a new start: left near the end, the clock would count as one more repeat
           at = 0;
           lookedAt = Date.now();
           moves = player!.moves(); // or an older move would put the clock back where it was
-          // Next onto a queued copy of the same song: the track does not change, so nothing else would see it
-          if (now === was) reachedRepeat(now);
         }
-        notice(now); // before the list is lined up again for the new song
+        // before the list is lined up again for the new song
+        if (!byPlace(now, steps)) {
+          // Next onto a queued copy of the same song: the track does not change, so nothing else would see it
+          if (command.action === 'next' && now === was) reachedRepeat(now);
+          notice(now);
+        }
       }
       if (command.action === 'seek') {
         // the same songs from a new place, so nothing in the queue counts as played or skipped
@@ -193,6 +214,50 @@ export function useAppleHost(server: Server, player: Remembering | null, now: No
 
     const lengthOf = (trackId: string | null) => ((order.find((s) => s.trackId === trackId) ?? queue.find((row) => row.trackId === trackId))?.seconds ?? 0) * 1000;
 
+    // How many songs on the player is since the last look, below 0 for back. Null: it cannot be told
+    function stepped(state: Awaited<ReturnType<Remembering['state']>>, list: number) {
+      if (!state.trackId) return null; // between two songs: the next look counts from where the last one was
+      const was = spot;
+      const known = typeof state.place === 'number' && typeof state.count === 'number' && player!.lists() === list;
+      spot = known ? { list, place: state.place!, count: state.count! } : null;
+      return was && spot && was.list === list && was.count === spot.count ? spot.place - was.place : null;
+    }
+
+    // The player's own word for what passed, when it fits the song that is on. False: the clock has to tell
+    function byPlace(current: string | null, steps: number | null) {
+      if (steps === null || !current) return false;
+      if (steps > 0) {
+        const reached = ahead.filter((song) => !lacking.includes(song.trackId))[steps - 1];
+        if (reached?.trackId !== current) return false;
+        notice(current, ahead.indexOf(reached));
+        return true;
+      }
+      if (steps === 0) return current === playing;
+      if (!heard.includes(current)) return false;
+      if (current !== playing) wentBack(current);
+      return true;
+    }
+
+    // what was seen in one look: by the place if it can be told, by the clock if not
+    function see(current: string | null, progressMs: number, tapped: boolean, steps: number | null) {
+      if (byPlace(current, steps)) {
+        at = progressMs; // kept for a later look that has only the clock
+        lookedAt = Date.now();
+        return;
+      }
+      repeated(current, progressMs, tapped);
+      notice(current);
+    }
+
+    function wentBack(current: string) {
+      const left = playing;
+      playing = current;
+      heard.length = Math.max(heard.lastIndexOf(current), 0); // only what is behind it now
+      // with the song left as the next of the Mix. One that came from the queue left no mark on the Mix
+      const from = order.findIndex((song) => song.trackId === left);
+      if (from >= 0 && anchor === left) anchor = order[(from - 1 + order.length) % order.length].trackId;
+    }
+
     // The song that was playing, or one behind it, can be on because she went back or because the queue came
     // round to it while sosu slept. Only the time tells: it has to be what the songs in between take.
     // Unsure means she went back: a song that stays too long is better than one lost unheard.
@@ -206,7 +271,7 @@ export function useAppleHost(server: Server, player: Remembering | null, now: No
       });
     }
 
-    // Songs the player went past, even while this app was asleep. round: where in what comes next cameRound() found it
+    // Songs the player went past, even while this app was asleep. round: where in what comes next it was found
     function notice(current: string | null, round = -1) {
       if (current === playing && round < 0) return; // nothing new was reached; a queued repeat is for repeated() to see
       // Previous lands on a song that, with the Mix wrapped round, is also at the far end of what comes next.
@@ -215,16 +280,9 @@ export function useAppleHost(server: Server, player: Remembering | null, now: No
       const reach = ahead.findIndex((song) => song.trackId === current);
       // The song just before is going back. An older one is too, unless it is close ahead: then songs passed unseen
       const guessed = round < 0 && back >= 0 && reach !== 0 && (back === heard.length - 1 || reach < 0 || reach >= SKIPPED);
-      const wentBack = guessed || (!!current && current === backTo);
+      if (current && (guessed || current === backTo)) return wentBack(current);
       const left = playing;
       playing = current;
-      if (wentBack) {
-        heard.length = Math.max(back, 0); // only what is behind it now
-        // with the song left as the next of the Mix. One that came from the queue left no mark on the Mix
-        const from = order.findIndex((song) => song.trackId === left);
-        if (from >= 0 && anchor === left) anchor = order[(from - 1 + order.length) % order.length].trackId;
-        return;
-      }
       const at = round < 0 ? reach : round;
       // the ones that passed unseen too, or going back to one would look like moving on. A repeat counts once
       const behind = [left, ...ahead.slice(0, Math.max(at, 0)).map((song) => song.trackId)];
@@ -260,25 +318,26 @@ export function useAppleHost(server: Server, player: Remembering | null, now: No
 
     async function look() {
       const before = player!.moves();
+      const list = player!.lists();
       const state = await player!.state();
+      const steps = stepped(state, list);
       const tapped = before !== moves || player!.moves() !== before;
       moves = before; // a tap during the look counts for the next one too
       backTo = tapped ? player!.wentBackTo() : null;
-      return { state, tapped };
+      return { state, tapped, steps };
     }
 
     async function turn() {
       await read();
       if (drive?.sessionId === sessionId) await load(drive);
-      const { state, tapped } = await look();
+      const { state, tapped, steps } = await look();
       const last = playing;
       for (const item of queue) {
         if (seen.has(item.id)) continue;
         seen.add(item.id);
         if (item.trackId === state.trackId) again.add(item.id);
       }
-      repeated(state.trackId, state.progressMs, tapped);
-      notice(state.trackId);
+      see(state.trackId, state.progressMs, tapped, steps);
       keep();
       if (state.trackId) {
         sounding = state.playing;
@@ -307,13 +366,10 @@ export function useAppleHost(server: Server, player: Remembering | null, now: No
       }
       const after = await look();
       const now = after.state.trackId;
-      if (now) {
-        // a song can end, or its queued repeat begin, while the report is on its way
-        repeated(now, after.state.progressMs, after.tapped);
-        notice(now);
-      }
+      // a song can end, or its queued repeat begin, while the report is on its way
+      if (now) see(now, after.state.progressMs, after.tapped, after.steps);
       const next = upcoming(now);
-      if (next.map((s) => s.trackId).join() !== ahead.map((s) => s.trackId).join()) {
+      if (stale || next.map((s) => s.trackId).join() !== ahead.map((s) => s.trackId).join()) {
         try {
           await lineUp(next);
           unlined = 0;

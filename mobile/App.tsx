@@ -10,7 +10,7 @@ import { Appear, Loading, Pop, Springy, Still, Swap } from './Motion';
 import { DefaultCover } from './DefaultCover';
 import { useReduceMotion } from './useReduceMotion';
 import { SongRow } from './SongRow';
-import { ask, askEither, askName, CardHost, cardOpen, dismissCard, notice, pick, UnlessCard } from './Cards';
+import { ask, askEither, askName, CardHost, cardOpen, dismissCard, notice, pick, Popup } from './Cards';
 import { ShuffleButton } from './ShuffleButton';
 import { Sidebar, type Mode } from './Sidebar';
 import { useEffect, useRef, useState, useDeferredValue, useMemo } from 'react';
@@ -431,6 +431,8 @@ export default function App({ server, player: native = null, library = null, onS
   }
 
   function answer() {
+    if (!askingNow.current) return; // the second of two quick taps
+    askingNow.current = false;
     setAsking(false);
     if (question === 'join') return joinNow();
     if (question === 'end') endSession();
@@ -943,11 +945,9 @@ export default function App({ server, player: native = null, library = null, onS
       </View>
       {!mix.noMixes && join.live && !offering && <LiveBar key={mix.drive!.sessionId} name={herName} tint={hostColour} colors={colors} onJoin={join.join} />}
       {/* offered once per session, and not over something you are in the middle of */}
-      {offering && (
-        <UnlessCard>
-          <JoinSheet name={herName} tint={hostColour} colors={colors} onJoin={join.join} onNotNow={join.notNow} />
-        </UnlessCard>
-      )}
+      <Popup show={offering} onClose={join.notNow} colors={colors}>
+        <JoinSheet name={herName} tint={hostColour} colors={colors} onJoin={join.join} onNotNow={join.notNow} />
+      </Popup>
       {!searching && <QueuePill show={noteShown} words={note} tint={isTomi ? colors.me : colors.her} low={!here} colors={colors} />}
       <Modal visible={editText !== null} animationType="fade" transparent onRequestClose={() => setEditing(null)}>
         <Pressable style={styles.editVeil} onPress={() => setEditing(null)} accessibilityLabel="Stop editing" />
@@ -959,29 +959,26 @@ export default function App({ server, player: native = null, library = null, onS
         </View>
         {editText !== null && <CardHost colors={colors} />}
       </Modal>
-      {asking && <View style={styles.askVeil} />}
-      <Pop show={asking} style={styles.askPlace}>
-          <View style={styles.ask} accessibilityViewIsModal>
-            <Text style={styles.askTitle}>{question === 'end' ? 'End the session?' : question === 'take' ? 'Take over?' : question === 'start' ? 'Start a session?' : `Join ${herName}'s session${wish.current.song ? ' to play it' : ''}?`}</Text>
-            <Text style={styles.soft}>
-              {question === 'end' ? 'Nobody can add to your queue after this.'
-                : question === 'take' ? `The music moves from ${herName}'s phone to yours. The queue stays.`
-                : question === 'join' ? `The music stays on ${herName}'s phone. The queue stays.`
-                : `The music plays on your ${isTomi ? SERVICE_NAME.spotify : SERVICE_NAME.apple}.`}
-            </Text>
-            <Springy style={styles.askYes} onPress={answer} accessibilityLabel={question === 'join' ? 'Join' : undefined}>
-              <Text style={styles.auxText}>{question === 'end' ? 'End session' : question === 'take' ? 'Take over' : question === 'join' ? 'Join' : 'Start'}</Text>
-            </Springy>
-            <Springy style={styles.askNo} onPress={() => setAsking(false)}>
-              <Text style={styles.songTitle}>{question === 'end' ? 'Keep going' : question === 'join' ? 'Cancel' : 'Not now'}</Text>
-            </Springy>
-            {question === 'take' && (
-              <Springy style={styles.askNo} onPress={() => void endTheirs()}>
-                <Text style={styles.soft}>End {herName}&apos;s session</Text>
-              </Springy>
-            )}
-          </View>
-      </Pop>
+      <Popup show={asking} onClose={() => setAsking(false)} colors={colors}>
+        <Text style={styles.askTitle}>{question === 'end' ? 'End the session?' : question === 'take' ? 'Take over?' : question === 'start' ? 'Start a session?' : `Join ${herName}'s session${wish.current.song ? ' to play it' : ''}?`}</Text>
+        <Text style={styles.soft}>
+          {question === 'end' ? 'Nobody can add to your queue after this.'
+            : question === 'take' ? `The music moves from ${herName}'s phone to yours. The queue stays.`
+            : question === 'join' ? `The music stays on ${herName}'s phone. The queue stays.`
+            : `The music plays on your ${isTomi ? SERVICE_NAME.spotify : SERVICE_NAME.apple}.`}
+        </Text>
+        <Springy style={styles.askYes} onPress={answer} accessibilityLabel={question === 'join' ? 'Join' : undefined}>
+          <Text style={styles.auxText}>{question === 'end' ? 'End session' : question === 'take' ? 'Take over' : question === 'join' ? 'Join' : 'Start'}</Text>
+        </Springy>
+        <Springy style={styles.askNo} onPress={() => setAsking(false)}>
+          <Text style={styles.songTitle}>{question === 'end' ? 'Keep going' : question === 'join' ? 'Cancel' : 'Not now'}</Text>
+        </Springy>
+        {question === 'take' && (
+          <Springy style={styles.askNo} onPress={() => void endTheirs()}>
+            <Text style={styles.soft}>End {herName}&apos;s session</Text>
+          </Springy>
+        )}
+      </Popup>
       {/* the fade between light and dark; touches pass straight through it */}
       <Animated.View testID="theme-veil" pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: veilColour, opacity: veil }]} />
       <Sidebar
@@ -1058,9 +1055,6 @@ const makeStyles = (colors: typeof dark) =>
     songTitle: { color: colors.text, fontSize: 16 },
     aux: { position: 'absolute', left: 20, right: 20, bottom: 40, height: CONTROL.main, borderRadius: RADIUS.large, overflow: 'hidden', backgroundColor: colors.aux, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' },
     auxDot: { width: 10, height: 10, borderRadius: 5 },
-    askVeil: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: VEIL },
-    askPlace: { position: 'absolute', left: 12, right: 12, bottom: 24 },
-    ask: { padding: 24, borderRadius: RADIUS.sheet, backgroundColor: colors.card, gap: 12 },
     editVeil: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: VEIL },
     editBox: { marginTop: 140, marginHorizontal: 24, flexDirection: 'row', alignItems: 'flex-end', gap: 8, padding: 16, borderRadius: RADIUS.sheet, backgroundColor: colors.card }, // high up, clear of the keyboard
     editText: { flex: 1, color: colors.text, fontSize: 17, minHeight: 66, padding: 0 },

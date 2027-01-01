@@ -1,4 +1,4 @@
-// Someone else's session that you are not in: first a sheet that offers it, then a bar that stays until it ends.
+// Someone else's session that you are not in: first a pop-up that offers it, then a bar that stays until it ends.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AccessibilityInfo, Animated, Easing, StyleSheet, Text, View } from 'react-native';
 import type { dark } from './colors';
@@ -40,14 +40,14 @@ type Props = { name: string; tint: string; colors: typeof dark; onJoin: () => vo
 
 export function JoinSheet({ name, tint, colors, onJoin, onNotNow }: Props & { onNotNow: () => void }) {
   return (
-    <View style={[styles.sheet, { backgroundColor: colors.panel, borderColor: colors.line }]} accessibilityViewIsModal>
+    <>
       <View style={styles.who}>
         <View style={[styles.face, { borderColor: tint, backgroundColor: colors.line }]}>
           <Text style={[styles.strong, { color: colors.text }]}>{name.charAt(0).toUpperCase()}</Text>
         </View>
         <View style={styles.words}>
-          <Text style={[styles.strong, { color: colors.text }]}>{name} started a session</Text>
-          <Text style={[styles.soft, { color: colors.soft }]}>Playing on {name}&apos;s phone</Text>
+          <Text style={[styles.title, { color: colors.text }]}>{name} started a session</Text>
+          <Text style={[styles.soft, styles.under, { color: colors.soft }]}>Playing on {name}&apos;s phone</Text>
         </View>
       </View>
       <Breathing ring={tint}>
@@ -57,9 +57,9 @@ export function JoinSheet({ name, tint, colors, onJoin, onNotNow }: Props & { on
         </Springy>
       </Breathing>
       <Springy style={styles.notNow} onPress={onNotNow}>
-        <Text style={[styles.soft, { color: colors.soft }]}>Not now</Text>
+        <Text style={[styles.no, { color: colors.text }]}>Not now</Text>
       </Springy>
-    </View>
+    </>
   );
 }
 
@@ -82,12 +82,14 @@ export function LiveBar({ name, tint, colors, onJoin }: Props) {
 
 const styles = StyleSheet.create({
   ring: { borderWidth: 2, borderRadius: RADIUS.large },
-  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, padding: 20, paddingBottom: 40, borderTopWidth: 1, borderTopLeftRadius: RADIUS.sheet, borderTopRightRadius: RADIUS.sheet, gap: 12 },
   who: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 4 },
   face: { width: 48, height: 48, borderRadius: 24, borderWidth: 3, alignItems: 'center', justifyContent: 'center' },
   words: { flex: 1 },
   strong: { fontSize: 17, fontWeight: '600' },
+  title: { fontSize: 20, fontWeight: '600' },
   soft: { fontSize: 14 },
+  under: { marginTop: 4 },
+  no: { fontSize: 16 },
   button: { height: CONTROL.main, borderRadius: RADIUS.large, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' },
   dot: { width: 10, height: 10, borderRadius: 5 },
   notNow: { height: CONTROL.quiet, alignItems: 'center', justifyContent: 'center' },

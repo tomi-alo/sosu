@@ -2,7 +2,7 @@
 // Ask from anywhere; a <CardHost> draws it. The state lives here and not in App, so a card does not redraw the app.
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import { memo, useEffect, useId, useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { memo, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AccessibilityInfo, Image, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
@@ -84,11 +84,6 @@ export function dismissCard() {
 
 export const cardOpen = () => !!state.card;
 
-// for the sheets that are not cards: the two are never on screen together. It listens here, so the app is not redrawn
-export function UnlessCard({ children }: { children: ReactNode }) {
-  return useSyncExternalStore(subscribe, cardOpen) ? null : children;
-}
-
 function startNotice() {
   clearTimeout(timer);
   const next = state.notices[0];
@@ -161,22 +156,59 @@ function CardLayer({ card, colors, still }: { card: Card | null; colors: typeof 
       accessibilityElementsHidden={leaving}
       importantForAccessibility={leaving ? 'no-hide-descendants' : 'auto'}
       onAccessibilityEscape={dismissCard}>
-      <Veil leaving={leaving} carried={shown.shown} />
+      <Veil leaving={leaving} carried={shown.shown} onPress={dismissCard} />
       <Sheet key={shown.id} card={shown} colors={colors} still={still} leaving={leaving} onGone={gone} />
     </View>
   );
 }
 
+type PopupProps = { show: boolean; onClose: () => void; colors: typeof dark; children: ReactNode };
+
+// A card whose words belong to the page that shows it, so they follow what happens there. A tap outside is onClose.
+// It waits while a real card is open: the two are never on screen together
+export function Popup({ show, onClose, colors, children }: PopupProps) {
+  const wanted = !useSyncExternalStore(subscribe, cardOpen) && show;
+  const still = useReduceMotion(); // asked here so the answer is in before it first opens
+  const [mounted, setMounted] = useState(wanted);
+  const words = useRef(children); // what it said, so it does not change while it leaves
+  if (wanted) words.current = children;
+  if (wanted && !mounted) setMounted(true);
+  if (!mounted) return null;
+  return (
+    <View
+      testID="popup"
+      style={StyleSheet.absoluteFill}
+      pointerEvents={wanted ? 'auto' : 'none'}
+      accessibilityViewIsModal={wanted}
+      accessibilityElementsHidden={!wanted}
+      importantForAccessibility={wanted ? 'auto' : 'no-hide-descendants'}
+      onAccessibilityEscape={onClose}>
+      <Veil testID="popup-veil" leaving={!wanted} carried={false} onPress={onClose} />
+      <PopupSheet colors={colors} still={still} leaving={!wanted} onGone={() => setMounted(false)}>{words.current}</PopupSheet>
+    </View>
+  );
+}
+
+function PopupSheet({ colors, still, leaving, onGone, children }: { colors: typeof dark; still: boolean; leaving: boolean; onGone: () => void; children: ReactNode }) {
+  const [arrival] = useState(() => ({ shown: false }));
+  const placed = usePlace(useArrival(arrival, leaving, still, onGone), still);
+  return (
+    <Animated.View testID="popup-place" style={[styles.place, placed]}>
+      <View style={[styles.sheet, { backgroundColor: colors.card }]}>{children}</View>
+    </Animated.View>
+  );
+}
+
 // stays put when one card follows another, so the dimming does not blink
-function Veil({ leaving, carried }: { leaving: boolean; carried: boolean }) {
+function Veil({ leaving, carried, onPress, testID }: { leaving: boolean; carried: boolean; onPress: () => void; testID?: string }) {
   const amount = useSharedValue(carried ? 1 : 0);
   useEffect(() => {
     amount.value = withTiming(leaving ? 0 : 1, leaving ? LEAVE : { duration: 250 });
   }, [leaving]);
   const faded = useAnimatedStyle(() => ({ opacity: amount.value }));
   return (
-    <Animated.View style={[StyleSheet.absoluteFill, styles.veil, faded]}>
-      <Pressable style={StyleSheet.absoluteFill} onPress={dismissCard} accessibilityRole="button" accessibilityLabel="Close card" />
+    <Animated.View testID={testID} style={[StyleSheet.absoluteFill, styles.veil, faded]}>
+      <Pressable style={StyleSheet.absoluteFill} onPress={onPress} accessibilityRole="button" accessibilityLabel="Close card" />
     </Animated.View>
   );
 }
@@ -217,16 +249,19 @@ function useKeyboardLift(wanted: boolean) {
   return lift;
 }
 
+// up from below the screen, or only a fade with Reduce Motion on. lift: how far the keyboard pushes it
+function usePlace(amount: { value: number }, still: boolean, lift?: { value: number }) {
+  const { height } = useWindowDimensions();
+  return useAnimatedStyle(() => ({
+    opacity: still ? amount.value : 1,
+    transform: [{ translateY: (still ? 0 : (1 - amount.value) * height) - (lift?.value ?? 0) }],
+  }));
+}
+
 type SheetProps = { card: Card; colors: typeof dark; still: boolean; leaving: boolean; onGone: () => void };
 
 function Sheet({ card, colors, still, leaving, onGone }: SheetProps) {
-  const { height } = useWindowDimensions();
-  const amount = useArrival(card, leaving, still, onGone);
-  const lift = useKeyboardLift(card.kind === 'name');
-  const placed = useAnimatedStyle(() => ({
-    opacity: still ? amount.value : 1,
-    transform: [{ translateY: (still ? 0 : (1 - amount.value) * height) - lift.value }],
-  }));
+  const placed = usePlace(useArrival(card, leaving, still, onGone), still, useKeyboardLift(card.kind === 'name'));
   return (
     <Animated.View testID="card-place" style={[styles.place, placed]}>
       <View testID="card-sheet" style={[styles.sheet, { backgroundColor: colors.card }]}>

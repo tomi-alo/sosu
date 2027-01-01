@@ -88,13 +88,24 @@ test('"I\'m on aux" never starts a session without a yes', async () => {
 });
 
 test('if she starts while your question is open, saying yes plays nothing on her session', async () => {
+  const motion = require('../Motion');
+  const real = motion.Springy;
+  let tap = () => {}; // what Start does, kept like a finger already on its way: the question goes when she starts
+  const watched = jest.spyOn(motion, 'Springy').mockImplementation((props: any) => {
+    if (props.children?.props?.children === 'Start') tap = props.onPress;
+    return real(props);
+  });
   await openAppFresh();
   await press(screen.getByText('Calm Down'));
+  expect(screen.getByText('Start')).toBeTruthy();
   await server.onAux('mix', false);
   await wait(4000);
   server.state.calls.length = 0;
-  await press(screen.getByText('Start'));
+  await act(async () => tap());
+  watched.mockRestore();
+  await wait(900);
   expect(server.state.calls).toEqual([]);
+  expect(server.state.commands).toEqual([]);
 });
 
 test('a search that has not answered shows that it is loading', async () => {

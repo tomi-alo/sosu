@@ -141,8 +141,7 @@ test("8: after a next that failed, tapping again really skips", async () => {
   assert.equal(now(), uri("Two"));
 });
 
-// Not fixed: finding the lost playlist again needs a Spotify behaviour nobody has checked.
-test("9: a lost reply to 'make the playlist' does not leave a second Car Mix", { todo: true }, async () => {
+test("9: a lost reply to 'make the playlist' does not leave a second Car Mix", async () => {
   await admin.update("mixes", `id=eq.${world.carMix}`, { spotify_playlist_id: null });
   await admin.update("mix_songs", "mix_id=not.is.null", { sync_status: "pending" });
   music.made = {};
@@ -153,6 +152,44 @@ test("9: a lost reply to 'make the playlist' does not leave a second Car Mix", {
   await importRoad();
   await importRoad();
   assert.equal(Object.keys(music.made).length, 1);
+});
+
+const forgetCopy = async () => {
+  await admin.update("mixes", `id=eq.${world.carMix}`, { spotify_playlist_id: null });
+  await admin.update("mix_songs", "mix_id=not.is.null", { sync_status: "pending" });
+  music.made = {};
+};
+const copyId = async () => (await admin.select("mixes", `id=eq.${world.carMix}`))[0].spotify_playlist_id;
+
+test("9: the lost playlist is found behind a full page of others, and the songs go into it", async () => {
+  await forgetCopy();
+  once("POST /spotify/me/playlists", () => {
+    music.made.lost = [];
+    return "hang";
+  });
+  await importRoad();
+  const { description } = fake.to("POST /spotify/me/playlists")[0].body;
+  fake.on("GET /spotify/me/playlists", (call) => call.query.get("offset") === "0"
+    ? { body: { items: [null, ...Array.from({ length: 49 }, (_, n) => ({ id: `other${n}`, name: "Other", description: null }))], next: "more" } }
+    : { body: { items: [{ id: "lost", name: "Car Mix", description }], next: null } });
+  await importRoad();
+  assert.equal(await copyId(), "lost");
+  assert.equal(music.made.lost.length, 3);
+});
+
+test("9: Tomi's own playlist with the Mix's name is never taken for the copy", async () => {
+  await forgetCopy();
+  const { name } = (await admin.select("mixes", `id=eq.${world.carMix}`))[0];
+  music.mine.own = { name, tracks: [track("Mine", "Band")] };
+  assert.equal((await importRoad()).status, 200);
+  assert.equal(await copyId(), "made1");
+});
+
+test("9: a list Spotify will not show does not stop a new Mix from getting its copy", async () => {
+  await forgetCopy();
+  fake.on("GET /spotify/me/playlists", { status: 403 });
+  assert.equal((await importRoad()).status, 200);
+  assert.equal(await copyId(), "made1");
 });
 
 test("10: a made-up search result is refused and nothing is stored", async () => {

@@ -62,7 +62,13 @@ export function musicWorld(fake: Fake) {
     }
     if (path === "/me/playlists") {
       if (call.method === "GET") {
-        const items = Object.entries(world.mine).map(([id, p]) => ({ id, name: p.name, items: { total: p.tracks.length } }));
+        const asked = fake.calls.filter((c) => c.method === "POST" && c.path === call.path);
+        const ids = Object.keys(world.made);
+        const made = ids.map((id, at) => {
+          const { name, description } = asked[asked.length - ids.length + at]?.body ?? {};
+          return { id, name, description, items: { total: world.made[id].length } };
+        });
+        const items = [...Object.entries(world.mine).map(([id, p]) => ({ id, name: p.name, items: { total: p.tracks.length } })), ...made];
         return { body: { items, next: null, total: items.length } };
       }
       const id = `made${Object.keys(world.made).length + 1}`;

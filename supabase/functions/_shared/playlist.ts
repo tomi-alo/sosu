@@ -26,9 +26,23 @@ export const playlistTracks = async (id: string) => (await readPlaylist(id)).tra
 export async function ensurePlaylist(mixId: string): Promise<string> {
   const mix = ok(await db.from("mixes").select("name, spotify_playlist_id").eq("id", mixId).single())!;
   if (mix.spotify_playlist_id) return mix.spotify_playlist_id;
-  const made = await spotifyOk("POST", "/me/playlists", { name: mix.name, public: false });
-  ok(await db.from("mixes").update({ spotify_playlist_id: made.id }).eq("id", mixId));
-  return made.id;
+  const id = (await lostPlaylist(mixId)) ??
+    (await spotifyOk("POST", "/me/playlists", { name: mix.name, public: false, description: madeFor(mixId) })).id;
+  ok(await db.from("mixes").update({ spotify_playlist_id: id }).eq("id", mixId));
+  return id;
+}
+
+const madeFor = (mixId: string) => `Made by sosu (${mixId})`;
+
+// One made earlier whose reply got lost. Known by its description, because Tomi can have one with the same name.
+async function lostPlaylist(mixId: string): Promise<string | null> {
+  for (let offset = 0; ; offset += 50) {
+    const page = await spotify("GET", `/me/playlists?limit=50&offset=${offset}`);
+    if (page.status !== 200) return null; // a second playlist is better than no music
+    const found = page.body.items.find((p: any) => p?.description?.includes(madeFor(mixId)));
+    if (found) return found.id;
+    if (!page.body.next) return null;
+  }
 }
 
 // Sends the Mix's matched songs that are not in the Spotify copy yet. It reads the playlist first, so a song

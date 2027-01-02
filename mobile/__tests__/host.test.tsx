@@ -49,23 +49,18 @@ async function onAux() {
 }
 
 beforeEach(() => AsyncStorage.clear()); // or one test's "joined" carries into the next
-test('she starts a session and her phone plays the Mix', async () => {
-  const { fake, current, at } = await herPhone();
+test('she starts a session and her phone plays the Mix, without waiting for the other songs to be found', async () => {
+  const { fake, current, at, player } = await herPhone();
   await onAux();
+  // Apple looks every song up before it can play it, so the first one must not wait for the rest
+  expect(jest.mocked(player.start).mock.calls[0][0].map((song) => song.title)).toEqual(['Great Guy']);
+  expect(player.setUpcoming).toHaveBeenCalled();
   expect(current()).toBe('Great Guy');
   expect(at.playing).toBe(true);
   expect(screen.getByText("You're on aux")).toBeTruthy();
   await seconds(3);
   expect(miniTitle()).toBe('Great Guy');
   expect(fake.state.drive!.isPlaying).toBe(true);
-});
-
-// Apple looks every song up before it can play it, so the first one must not wait for the rest
-test('she hears the first song without waiting for the others to be found', async () => {
-  const { player } = await herPhone();
-  await onAux();
-  expect(jest.mocked(player.start).mock.calls[0][0].map((song) => song.title)).toEqual(['Great Guy']);
-  expect(player.setUpcoming).toHaveBeenCalled();
 });
 
 test('a song Apple Music does not have is passed over', async () => {
@@ -145,52 +140,6 @@ test('ending while a drag along the bar is loading leaves nothing playing', asyn
   expect(pretend.at.playing).toBe(false);
 });
 
-test('a song queued during her session plays next', async () => {
-  const { fake, at } = await herPhone();
-  await onAux();
-  await fake.queueAdd('mix', 's6');
-  await seconds(5);
-  expect(at.entries[at.index + 1].title).toBe('Calm Down');
-});
-
-// her phone wraps the Mix around, so the song before is also waiting at the far end of what comes next
-test('going back to the song before keeps the queue', async () => {
-  const { fake, player, current } = await herPhone();
-  await onAux();
-  await player.next();
-  await seconds(2);
-  await fake.queueAdd('mix', 's6');
-  await fake.queueAdd('mix', 's8');
-  await seconds(5);
-  await player.previous();
-  await seconds(5);
-  expect(current()).toBe('Great Guy');
-  expect(fake.state.queue.map((item) => item.status)).toEqual(['waiting', 'waiting']);
-});
-
-test('a queued song her phone reaches leaves the queue, even if the app slept through it', async () => {
-  const { fake, at } = await herPhone();
-  await onAux();
-  await fake.queueAdd('mix', 's6');
-  await fake.queueAdd('mix', 's8');
-  await seconds(5);
-  at.index += 2; // two songs went by
-  await seconds(3);
-  expect(fake.state.queue.map((item) => item.status)).toEqual(['played', 'played']);
-  expect(at.entries[at.index + 1].title).toBe('Dance For You'); // the Mix carries on where it was
-});
-
-test('taps from the other phone are carried out on hers', async () => {
-  const { fake, at, current } = await herPhone();
-  await onAux();
-  fake.state.commands.push({ action: 'pause', trackId: null, itemId: null });
-  await seconds(2);
-  expect(at.playing).toBe(false);
-  fake.state.commands.push({ action: 'play', trackId: 't7', itemId: null });
-  await seconds(2);
-  expect(current()).toBe('Peru');
-});
-
 test('when he takes over, her phone stops', async () => {
   const { fake, at } = await herPhone();
   await onAux();
@@ -219,12 +168,6 @@ test('without permission or a subscription she is told, and no session is left b
   await press(screen.getByText('Start'));
   expect(screen.getByText(/Apple Music subscription/)).toBeTruthy();
   expect(fake.state.drive).toBeNull();
-});
-
-test('a build without the player says to update', async () => {
-  await startApp(standInServer({ service: 'apple' }));
-  await press(screen.getByText("I'm on aux"));
-  expect(screen.getByText('Update sosu in TestFlight to play on your phone.')).toBeTruthy();
 });
 
 test('a new Mix opens empty, and Car Mix is still there', async () => {
@@ -288,8 +231,14 @@ test('a song from another Mix is played, not the first song of this one', async 
   fake.state.added[other] = [{ id: 'c1', trackId: 'c1', isrc: null, title: 'Slow One', artist: 'X', seconds: 100, ownerId: 'her', image: null, byHand: false }];
   const { current } = await herPhone(fake);
   await onAux();
-  fake.state.drive!.mixId = other;
-  fake.state.commands.push({ action: 'play', trackId: 'c1', itemId: null });
+  // he taps it after her phone has read the session, and before it hears of his tap
+  const real = fake.hostReport;
+  fake.hostReport = async (...args) => {
+    fake.hostReport = real;
+    fake.state.drive!.mixId = other;
+    fake.state.commands.push({ action: 'play', trackId: 'c1', itemId: null });
+    return real(...args);
+  };
   await seconds(2);
   expect(current()).toBe('Slow One');
 });
@@ -400,13 +349,16 @@ test('a big import arriving on the other phone is read until it stops growing', 
   const fake = standInServer({ songs: [] });
   await startApp(fake);
   const all = await standInServer().songs('mix');
-  const read = jest.spyOn(fake, 'songs').mockResolvedValue(all.slice(0, 1));
-  await seconds(4);
-  read.mockResolvedValue(all.slice(0, 2));
+  const read = jest.spyOn(fake, 'songs');
+  const arrives = async (count: number) => {
+    read.mockResolvedValue(all.slice(0, count));
+    await seconds(4); // sooner than the ordinary look for changes
+    expect(screen.getByText(all[count - 1].title)).toBeTruthy();
+  };
+  await arrives(1);
   await seconds(12); // the import is busy between batches
-  read.mockResolvedValue(all);
-  await seconds(8);
-  expect(screen.getByText(all[all.length - 1].title)).toBeTruthy();
+  await arrives(2);
+  await arrives(3);
 });
 
 test('a refusal on reopening ends only the session she was hosting', async () => {

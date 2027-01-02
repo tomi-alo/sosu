@@ -37,12 +37,6 @@ test('the tapped song goes with "on aux"', async () => {
   expect(sent).toEqual([['on-aux', { mix_id: 'm', shuffle: false, song_id: 's' }]]);
 });
 
-test('the pretend server starts at the tapped song too', async () => {
-  const fake = standInServer({ service: 'her' as never });
-  expect(await fake.onAux('mix', false, false, 's3')).toEqual({ started_song: true });
-  expect(fake.state.drive!.trackId).toBe('t3');
-});
-
 const imported = async (reply: Partial<ImportReply>) => {
   const fake = standInServer();
   jest.spyOn(fake, 'importSongs').mockResolvedValue({ sources: [{ source: 'x', ok: true }], added: 0, matched: 0, remaining: 0, unmatched: [], ...reply });
@@ -53,8 +47,4 @@ const imported = async (reply: Partial<ImportReply>) => {
 
 test('an import shows what its run brought in, not only what the replies that arrived said', async () => {
   expect(await imported({ added: 0, run_added: 3 })).toBe('3 new');
-});
-
-test('with an older server it still adds up the replies', async () => {
-  expect(await imported({ added: 2 })).toBe('2 new');
 });

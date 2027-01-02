@@ -66,6 +66,7 @@ test('tapping a song with nobody on aux asks first, then starts and plays that s
 test('a build that cannot play Apple Music never starts a session from her phone', async () => {
   await open(standInServer({ service: 'apple' }));
   await press(screen.getByText("I'm on aux"));
+  expect(screen.getByText('Update sosu in TestFlight to play on your phone.')).toBeTruthy();
   await press(screen.getByLabelText('Play Car Mix'));
   expect(screen.getByText('Update sosu in TestFlight to play on your phone.')).toBeTruthy();
   expect(server.state.calls).toEqual([]);

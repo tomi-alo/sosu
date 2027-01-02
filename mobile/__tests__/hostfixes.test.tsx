@@ -81,18 +81,6 @@ test.each<[string, (her: Her) => unknown]>([
   expect(her.titles().slice(0, 2)).toEqual([her.song.title, her.song.title]);
 });
 
-test('after a restart, the queued repeat still leaves the queue when it really begins', async () => {
-  const her = await nearTheEndOfARepeat();
-  tap(her.fake, 'previous');
-  await seconds(5);
-  her.at.ms = (her.song.seconds - 3) * 1000;
-  await seconds(2);
-  her.move(1);
-  await seconds(5);
-  expect(waiting(her.fake)).toBe(0);
-  expect(her.titles()[1]).not.toBe(her.song.title);
-});
-
 // ---- "Still on aux?" is on her screen and nothing plays ----
 async function herAsked() {
   const fake = standInServer({ service: 'apple', driving: true });
@@ -139,7 +127,7 @@ test('his Next and then Pause, picked up together, end paused', async () => {
 });
 
 // ---- Previous and sessions ----
-test.each([true, false])('Previous in a new session does not go back to a song of the last one (new session says playing: %s)', async (isPlaying) => {
+test('Previous in a new session does not go back to a song of the last one', async () => {
   const her = await herOnAux();
   await press(screen.getByText('Essence'));
   await seconds(3);
@@ -149,7 +137,7 @@ test.each([true, false])('Previous in a new session does not go back to a song o
   const onAux = her.fake.onAux;
   her.fake.onAux = async (...args) => {
     const reply = await onAux(...args);
-    her.fake.state.drive!.isPlaying = isPlaying;
+    her.fake.state.drive!.isPlaying = false; // so her phone looks at the player first, while it still holds the old song
     return reply;
   };
   await start();

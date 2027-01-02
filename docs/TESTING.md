@@ -76,6 +76,43 @@ changed song not checked by itself, the tapped song shown before it is sure, and
 - **How we know:** the crash reports say "out of memory", and there was no clean run to compare with.
 - **Next time:** check for free space first, wait for the run with no break to pass before starting the rest, and run two at a time to begin with.
 
+### Three tests that passed with their own promise broken (host.test.tsx, playbackfixes.test.tsx)
+- **Found:** "a song from another Mix", "a big import" and "Previous twice" all passed when we broke exactly what they are named after.
+- **Why it happened:**
+  - Another Mix: the test moved the Mix too early, so her phone's ordinary look had already loaded it before the tap arrived.
+  - A big import: it worked when written. The same day, a look for changes every 10 seconds was added, and that found the songs too.
+  - Previous twice: it checked the queue and the next songs, never which song was playing.
+- **How we know:** each fixed test fails on the broken code and passes on the good code. Four breaks nothing noticed are now caught.
+- **Next time:** check the thing in the test's name, at the moment it is risky. When a new safety net is added, break the old one again:
+  its test may now be passing because of the new one.
+
+### Removals that looked safe and were not (host.test.tsx, playbackfixes.test.tsx)
+- **Found:** we planned to remove 19. A reviewer with fresh eyes objected to 3. We tested 2 of them, and each was the only alarm for
+  something: a queued repeat kept when another song is queued later, and paused music left paused when sosu is reopened. Both stayed.
+  For the third, the check moved into its near-copy in `drive.test.tsx`.
+- **Why it happened:** our break dropped the repeat whenever any song was queued. Tests that queue both songs at once failed too, so it looked covered.
+- **How we know:** with the repeat dropped only for a song queued later, one test fails out of the 185 we ran.
+- **Next time:** before removing a test, write the break that only its own story would meet.
+
+### Broad breaks say little (her phone playing)
+- **Found:** three breaks failed 39 to 100 tests each, because the shared setup of `queueturns` checks the queue before the test begins.
+- **Next time:** do not count such a break as proof that a test is needed or covered. Aim a narrow one.
+
+### More runs at once was not faster
+- **Found:** four runs at once took about 2 minutes each, and two at once about 50 seconds each. Running on battery probably slowed it too.
+- **Next time:** plug the laptop in, run two at a time, and give a run that timed out another go on its own before believing it.
+
+### Breaks that nothing noticed (her phone playing)
+Seventeen of the 101. Not judged yet. At least two have a second safety net (her phone going quiet when he takes over, and asking for
+permission), and one hit a path the app does not use (opening a new Mix). The names are the switches in the break scripts:
+skipped_99, played_lined_up_again, jump_marks_nothing, jump_forgets_left, zero_steps_believed, back_keeps_heard, tap_counts_as_round,
+repeat_by_clock_missed, one_try_after_end, takeover_keeps_playing, left_not_after_previous, new_list_unseen, c_asked_song_falls_back,
+c_repeat_window_short, c_start_not_a_move, c_permission_only_takeover, c_new_mix_not_opened.
+
+### Waiting for build 14
+Both halves of `queueturns` were left as they were. The pretend players in `host`, `hostfixes` and `playbackfixes` never say their place,
+so those tests use the clock code too. When the clock code goes, check which of them still protect something.
+
 ## Lessons: the server
 
 Not checked yet. Same steps. Docker must be on, and server tests never run beside the app tests.
@@ -85,3 +122,4 @@ Not checked yet. Same steps. Docker must be on, and server tests never run besid
 | Group | Tests before | After | Breaks caught before | After |
 |---|---|---|---|---|
 | A. Coming back from Spotify (`wake`) | 62 | 46 | 48 of 55 | the same 48, plus 1 new |
+| B. Her phone playing (`queueturns`, `host`, `hostfixes`, `playbackfixes`, `tracedbugs`) | 155 | 137 | 80 of 101 | the same 80, plus 4 new |

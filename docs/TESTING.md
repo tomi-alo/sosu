@@ -70,6 +70,12 @@ Seven of the 55. Not judged yet: some may be harmless because another check back
 They are: a wake-up kept for the next return, an old wake-up kept after a newer tap (two places), a changed session or a
 changed song not checked by itself, the tapped song shown before it is sure, and the button's wait not being renewed.
 
+### Results that could not be trusted (her phone playing, first try)
+- **Found:** the run with no break crashed, and 35 of 61 runs gave no result.
+- **Why it happened:** the computer ran out of memory with five runs going at once. The disk was nearly full too, which probably made it worse.
+- **How we know:** the crash reports say "out of memory", and there was no clean run to compare with.
+- **Next time:** check for free space first, wait for the run with no break to pass before starting the rest, and run two at a time to begin with.
+
 ## Lessons: the server
 
 Not checked yet. Same steps. Docker must be on, and server tests never run beside the app tests.

@@ -40,12 +40,14 @@ test('an older tap that fails does not stop us waiting for the skip that came af
   await openApp();
   const real = server.player.bind(server);
   jest.spyOn(server, 'player').mockImplementation(async (...call) => {
+    await new Promise((done) => setTimeout(done, call[1] === 'previous' ? 500 : 1500));
     if (call[1] !== 'previous') return real(...call);
-    await new Promise((done) => setTimeout(done, 500));
     throw new ServerError('x', 'No.');
   });
   await swipe(150);
   await swipe(-150);
+  await wait(800); // "previous" has failed, and "next" has no answer yet
+  expect(waiting()).toBe(true);
   for (let i = 0; i < 4; i++) await wait(600); // one step at a time, so the screen redraws in between
   expect(miniTitle()).toBe('Dance For You');
 });

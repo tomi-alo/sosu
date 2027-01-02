@@ -1,7 +1,7 @@
 // The small player above "I'm on aux" shows how far into the song you are.
 import { screen } from '@testing-library/react-native';
 import { StyleSheet } from 'react-native';
-import { looked, openApp, openQueue, press, wait } from '../test-utils/helpers';
+import { looked, openApp, openQueue, press, server, wait } from '../test-utils/helpers';
 
 beforeEach(openApp);
 afterEach(() => jest.useRealTimers());
@@ -20,8 +20,11 @@ test('the line moves along as the song plays, and stops when you pause', async (
 });
 
 test('a new song starts the line again', async () => {
-  await wait(100000);
+  Object.assign(server.state.drive!, { progressMs: 100000, lookedAt: 'halfway' });
+  await wait(4000);
+  expect(filled()).toBeGreaterThan(40);
   await press(screen.getByText('Calm Down'));
+  expect(filled()).toBeLessThan(10); // at once, before anyone has looked at Spotify
   await looked();
   expect(filled()).toBeLessThan(10);
 });

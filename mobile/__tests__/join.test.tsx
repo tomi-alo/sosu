@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { screen } from '@testing-library/react-native';
-import { AccessibilityInfo, Animated } from 'react-native';
+import { screen, within } from '@testing-library/react-native';
+import { AccessibilityInfo, Animated, StyleSheet } from 'react-native';
 import { standInServer } from '../standIn';
 import { openApp, openAppFresh, press, reopenApp, server, startApp, wait } from '../test-utils/helpers';
 
@@ -8,6 +8,10 @@ const called = (name: string) => server.state.calls.filter((call) => call.starts
 const settle = () => wait(1500);
 const sheet = () => screen.queryByText('Her started a session');
 const bar = () => screen.queryByText("Her's session is live");
+
+const HIDDEN = { includeHiddenElements: true }; // the offer covers the list
+// the song playing is in bold in it
+const lit = (title: string) => StyleSheet.flatten(within(screen.getByTestId(`row-${title}`, HIDDEN)).getByText(title, HIDDEN).props.style).fontWeight === '700';
 
 // Tomi's phone while she is on aux
 async function herSession() {
@@ -29,28 +33,11 @@ const ends = async () => {
   await wait(500);
 };
 
-test('her session is offered, and nothing of it shows until you join', async () => {
+test('nothing of her session shows until you join, and Not now leaves a live bar that joins at any time', async () => {
   await herSession();
   expect(sheet()).toBeTruthy();
   expect(screen.queryByTestId('mini-title')).toBeNull();
-});
-
-test('your own session never asks you to join', async () => {
-  await openApp();
-  await settle();
-  expect(screen.queryByText('Join session')).toBeNull();
-  expect(screen.getByTestId('mini-title')).toBeTruthy();
-});
-
-test('Join session shows what is playing', async () => {
-  await herSession();
-  await join('Join session');
-  expect(screen.getByTestId('mini-title')).toBeTruthy();
-  expect(screen.getByText('Her is on aux')).toBeTruthy();
-});
-
-test('Not now leaves a live bar that joins at any time', async () => {
-  await herSession();
+  expect(lit('Great Guy')).toBe(false);
   await notNow();
   expect(sheet()).toBeNull();
   expect(bar()).toBeTruthy();
@@ -58,18 +45,9 @@ test('Not now leaves a live bar that joins at any time', async () => {
   await wait(60000);
   await join('Join the session');
   expect(screen.getByTestId('mini-title')).toBeTruthy();
+  expect(screen.getByText('Her is on aux')).toBeTruthy();
+  expect(lit('Great Guy')).toBe(true);
   expect(bar()).toBeNull();
-});
-
-test('a tapped song asks first, and Cancel sends her phone nothing', async () => {
-  await herSession();
-  await notNow();
-  await press(screen.getByTestId('row-Essence'));
-  expect(screen.getByText("Join Her's session to play it?")).toBeTruthy();
-  await press(screen.getByText('Cancel'));
-  await settle();
-  expect(server.state.commands).toHaveLength(0);
-  expect(called('onAux')).toHaveLength(0);
 });
 
 test('joining from a tapped song plays it and keeps the queue', async () => {
@@ -113,14 +91,6 @@ test('Not now and Join are remembered when the app is opened again', async () =>
   expect(screen.getByTestId('mini-title')).toBeTruthy();
 });
 
-test('a new session asks again', async () => {
-  await herSession();
-  await notNow();
-  server.state.drive = { ...server.state.drive!, sessionId: 'another' };
-  await wait(5000);
-  expect(sheet()).toBeTruthy();
-});
-
 test('taking over from you does not make you join your own session again', async () => {
   await openApp();
   await settle();
@@ -137,30 +107,14 @@ test('the other person ending it says so', async () => {
   expect(screen.getByText('The session ended')).toBeTruthy();
 });
 
-test('a session you never joined just goes away', async () => {
-  await herSession();
-  await notNow();
-  await ends();
-  expect(bar()).toBeNull();
-  expect(screen.queryByText('The session ended')).toBeNull();
-});
-
-test('ending your own session does not tell you it ended', async () => {
+test('your own session never asks you to join, and ending it does not tell you it ended', async () => {
   await openApp();
   await settle();
+  expect(screen.queryByText('Join session')).toBeNull();
   await press(screen.getByText("You're on aux"));
   await press(screen.getByText('End session'));
   await wait(500);
   expect(screen.queryByText('The session ended')).toBeNull();
-});
-
-test('a lost signal does not say the session ended', async () => {
-  await herSession();
-  await join('Join session');
-  server.drive = async () => Promise.reject(new Error('no signal'));
-  await wait(10000);
-  expect(screen.queryByText('The session ended')).toBeNull();
-  expect(screen.getByTestId('mini-title')).toBeTruthy();
 });
 
 test('the offer waits while you are adding songs', async () => {
@@ -191,7 +145,7 @@ test('"End the session?" is taken back when that session is replaced', async () 
   await openApp();
   await settle();
   await press(screen.getByText("You're on aux"));
-  Object.assign(server.state.drive!, { sessionId: 'another', hostId: 'her', startedBy: 'her', service: 'apple' });
+  Object.assign(server.state.drive!, { sessionId: 'another' }); // still his, so only the new session can close the question
   await wait(5000);
   await wait(500);
   expect(screen.queryByText('End the session?')).toBeNull();

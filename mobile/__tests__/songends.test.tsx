@@ -43,17 +43,7 @@ async function swipe(x: number) {
   });
 }
 
-test('the old song leaves to the left and the new one comes in from the right, once', async () => {
-  await openApp();
-  moves.watch();
-  nowPlays('t2');
-  await pass(HEARD * 2);
-  expect(moves.said()).toEqual(SLIDE);
-  expect(moves.position()).toBe(0);
-  expect(miniTitle()).toBe('Dance For You');
-});
-
-test('it leaves as fast as a swipe does, and arrives with the small bounce', async () => {
+test('the old song leaves to the left as fast as a swipe does, and the new one comes in once, with the small bounce', async () => {
   await openApp();
   moves.watch();
   nowPlays('t2');
@@ -62,6 +52,9 @@ test('it leaves as fast as a swipe does, and arrives with the small bounce', asy
     ['timing', expect.objectContaining({ duration: 140 })],
     ['spring', { damping: 18, stiffness: 220, mass: 1 }],
   ]);
+  expect(moves.said()).toEqual(SLIDE);
+  expect(moves.position()).toBe(0);
+  expect(miniTitle()).toBe('Dance For You');
 });
 
 test('the old song stays on screen until it has left, with no empty card', async () => {
@@ -149,16 +142,6 @@ test('a song that ends just after you let go of a swipe does not lose the skip, 
   expect(miniTitle()).toBe('Dance For You');
 });
 
-test('a skip with the Next button does not slide the small bar after its empty card', async () => {
-  await openApp();
-  await openPlayer();
-  moves.watch();
-  await fireEvent.press(screen.getByLabelText('Next'));
-  await pass(HEARD * 2);
-  expect(miniTitle()).toBe('Dance For You');
-  expect(moves.said()).toEqual([]);
-});
-
 // "previous" that goes back a song, as the server tells it
 function goesBackTo(trackId: string) {
   jest.spyOn(server, 'player').mockImplementation(async () => {
@@ -187,51 +170,6 @@ test('"previous" with the button does not slide the small bar after its empty ca
   await pass(HEARD * 2);
   expect(miniTitle()).toBe('Calm Down');
   expect(moves.said()).toEqual([]);
-});
-
-test('the same song starting again: the small bar stays still', async () => {
-  await openApp();
-  moves.watch();
-  nowPlays('t1');
-  await pass(HEARD * 2);
-  expect(miniTitle()).toBe('Great Guy');
-  expect(moves.said()).toEqual([]);
-});
-
-test('her phone on aux: a song that ends by itself slides once on her phone', async () => {
-  const at = { entries: [] as Wanted[], index: 0, playing: false };
-  const player: ApplePlayer = {
-    authorize: async () => true,
-    start: async (songs) => (Object.assign(at, { entries: songs, index: 0, playing: true }), []),
-    setUpcoming: async (songs) => void (at.entries = [...at.entries.slice(0, at.index + 1), ...songs]),
-    play: async () => void (at.playing = true),
-    pause: async () => void (at.playing = false),
-    next: async () => {},
-    previous: async () => {},
-    state: async () => ({ trackId: at.entries[at.index]?.trackId ?? null, playing: at.playing, progressMs: 0 }),
-  };
-  await startApp(standInServer({ service: 'apple' }), player);
-  await press(screen.getByLabelText('Turn shuffle off')); // so the songs come in the Mix's order
-  await press(screen.getByText("I'm on aux"));
-  await press(screen.getByText('Start'));
-  await pass(5000, 100);
-  expect(miniTitle()).toBe('Great Guy');
-  moves.watch();
-  at.index++; // Apple Music went on to the next by itself
-  await pass(HEARD * 2);
-  expect(moves.said()).toEqual(SLIDE);
-  expect(miniTitle()).toBe('Dance For You');
-});
-
-test('her phone on aux: a song that ends by itself slides once on his phone', async () => {
-  await startApp(standInServer({ driving: true, startedBy: 'her' }));
-  await press(screen.getByLabelText('Join session'));
-  await pass(1000, 100);
-  expect(miniTitle()).toBe('Great Guy');
-  moves.watch();
-  nowPlays('t2');
-  await pass(HEARD * 2);
-  expect(moves.said()).toEqual(SLIDE);
 });
 
 test('a song tapped in the list does not slide the small bar', async () => {

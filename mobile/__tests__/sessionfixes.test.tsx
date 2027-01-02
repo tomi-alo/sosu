@@ -80,14 +80,15 @@ function pretendPlayer() {
 // her phone, opened again on a session that had gone quiet: the question is up and nothing plays
 async function herAsked() {
   const fake = standInServer({ service: 'apple', driving: true });
-  Object.assign(fake.state.drive!, { hostId: 'her', startedBy: 'her', service: 'apple' });
+  Object.assign(fake.state.drive!, { hostId: 'her', startedBy: 'her', service: 'apple', progressMs: 60000 });
+  const before = { ...fake.state.drive! };
   const pretend = pretendPlayer();
   jest.useFakeTimers();
   await startApp(fake, pretend.player);
   await seconds(3);
   expect(screen.getByText('Still on aux?')).toBeTruthy();
   expect(pretend.at.playing).toBe(false);
-  return { fake, ...pretend };
+  return { fake, before, ...pretend };
 }
 
 test('his Next while she is being asked counts as Keep playing', async () => {
@@ -100,8 +101,7 @@ test('his Next while she is being asked counts as Keep playing', async () => {
 });
 
 test('while she is asked and he does nothing, the session says what it said before', async () => {
-  const { fake, at } = await herAsked();
-  const before = { ...fake.state.drive! };
+  const { fake, before, at } = await herAsked();
   const reports = jest.spyOn(fake, 'hostReport');
   await seconds(5);
   expect(reports).toHaveBeenCalled();

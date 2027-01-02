@@ -109,6 +109,31 @@ skipped_99, played_lined_up_again, jump_marks_nothing, jump_forgets_left, zero_s
 repeat_by_clock_missed, one_try_after_end, takeover_keeps_playing, left_not_after_previous, new_list_unseen, c_asked_song_falls_back,
 c_repeat_window_short, c_start_not_a_move, c_permission_only_takeover, c_new_mix_not_opened.
 
+### Six more tests that passed with their own promise broken (sessions and song changes)
+- **Found:** join, sessionfixes, reopen, skip and progress each had at least one. Three ways it happened:
+  - Two things changed at once. "End the session?" had to close when the session was replaced, but the test also changed who was on aux, which closes it anyway.
+  - "Before" was noted too late. The test compared the session with a copy made after three seconds of reports, when it could already be wrong.
+  - It never looked at the moment of risk: only the final song, a line that was hardly along, or a screen it did not check.
+- **How we know:** each fixed test fails on the broken code and passes on the good code.
+- **Next time:** change one thing at a time, note "before" before anything starts, and check at the risky moment as well as at the end.
+
+### Two values that look the same hide a break (poll.test.tsx, shuffle)
+- **Found:** a reviewer with fresh eyes saved the test for shuffle stuck on your own tap. In every other test your tap and the server say the same.
+- **How we know:** with the reset moved to the end of a session, only that test fails.
+- **Next time:** make the phone and the server disagree, or the test cannot tell which one is on screen.
+
+### A timeout can fail its neighbours (sessions and song changes)
+- **Found:** with six runs at once, one slow test ran out of time and ten others failed with it, so a break looked caught. Alone, all 118 passed.
+- **Next time:** look for timeouts before counting a break as caught, and run those on their own. Six at once did work on mains power with 20 cores.
+
+### Breaks that nothing noticed (sessions and song changes)
+Thirty of the 225. Not judged yet. Some have a second safety net, and some may be caught by tests outside this group, which we did not run:
+asks_every_look, d_full_timer_not_cleared, each_visit_looks_again, ended_still_shows, end_leaves_hers_playing, end_looks_not_stopped,
+end_looks_not_waited, her_asked_about_his, his_asked_about_hers, keep_stays_paused, leaving_survives_tap, live_bar_reused,
+looks_with_no_session, look_during_start, look_never_times_out, one_round_ever, own_phone_waits, place_of_gone_song, player_stays_open,
+previous_not_looked, queue_change_waits, restart_not_seen, second_look_always, seek_no_new_round, slid_in_kept, takeover_puts_you_out,
+tap_never_agrees, tap_while_starting, way_sticks, woken_start_forgets_song.
+
 ### Waiting for build 14
 Both halves of `queueturns` were left as they were. The pretend players in `host`, `hostfixes` and `playbackfixes` never say their place,
 so those tests use the clock code too. When the clock code goes, check which of them still protect something.
@@ -123,3 +148,4 @@ Not checked yet. Same steps. Docker must be on, and server tests never run besid
 |---|---|---|---|---|
 | A. Coming back from Spotify (`wake`) | 62 | 46 | 48 of 55 | the same 48, plus 1 new |
 | B. Her phone playing (`queueturns`, `host`, `hostfixes`, `playbackfixes`, `tracedbugs`) | 155 | 137 | 80 of 101 | the same 80, plus 4 new |
+| C. Sessions and song changes (`drive`, `quickchecks`, `join`, `reopen`, `songends`, `stillon`, `sessionfixes`, `skip`, `seek`, `poll`, `progress`, `shuffledefault`) | 159 | 118 | 188 of 225 | the same 188, plus 7 new |

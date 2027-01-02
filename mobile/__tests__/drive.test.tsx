@@ -46,13 +46,6 @@ test('tapping it puts you on aux, and ending asks first', async () => {
   expect(screen.queryByTestId('mini-title')).toBeNull();
 });
 
-test('opening the app starts nothing', async () => {
-  await openAppFresh();
-  await wait(60000);
-  expect(screen.queryByTestId('mini-title')).toBeNull();
-  expect(server.state.calls).toEqual([]);
-});
-
 test('tapping a song with nobody on aux asks first, then starts and plays that song', async () => {
   await openAppFresh();
   await press(screen.getByText('Calm Down'));
@@ -125,23 +118,16 @@ test('it says Starting until the server answers, and a second tap does nothing',
   expect(onAux).toHaveBeenCalledTimes(1);
 });
 
-test('one failed check does not end the drive', async () => {
+test('a lost signal does not end the drive', async () => {
   await openApp();
   const drive = jest.spyOn(server, 'drive').mockRejectedValue(new ServerError('offline', 'x'));
-  await wait(7000);
+  await wait(11000);
   expect(screen.getByText("You're on aux")).toBeTruthy();
+  expect(miniTitle()).toBe('Great Guy');
   expect(screen.getByText('Reconnecting…')).toBeTruthy();
   drive.mockRestore();
   await wait(4000);
   expect(screen.queryByText('Reconnecting…')).toBeNull();
-});
-
-test('a drive ended on the other phone clears the player', async () => {
-  await openApp();
-  server.state.drive = null;
-  await wait(4000);
-  expect(screen.queryByTestId('mini-title')).toBeNull();
-  expect(screen.getByText("I'm on aux")).toBeTruthy();
 });
 
 test('a check that never answers does not stop the next one', async () => {
@@ -159,15 +145,6 @@ test('checks stop while the app is away', async () => {
   drive.mockClear();
   await wait(30000);
   expect(drive).not.toHaveBeenCalled();
-});
-
-test('pause stays paused before Spotify has been looked at, and is sent once', async () => {
-  await openApp();
-  await press(screen.getByLabelText('Pause'));
-  expect(screen.getByLabelText('Play')).toBeTruthy();
-  await looked();
-  expect(screen.getByLabelText('Play')).toBeTruthy();
-  expect(called('pause')).toHaveLength(1);
 });
 
 test('a check that started before your tap is ignored', async () => {
@@ -198,13 +175,6 @@ test('two quick taps on next skip once', async () => {
   await looked();
   expect(called('next')).toHaveLength(1);
   expect(playerTitle()).toBe('Dance For You');
-});
-
-test('the end of a song never presses next', async () => {
-  await openApp();
-  await wait(260000);
-  expect(called('next')).toHaveLength(0);
-  expect(miniTitle()).toBe('Great Guy');
 });
 
 test('a queued song from search keeps its title while it plays', async () => {
@@ -331,16 +301,6 @@ test('a song that reaches Spotify while you hold it lets go, and nothing is move
   await wait(4000);
   expect(screen.getByTestId('queue-scroll').props.scrollEnabled).toBe(true);
   expect(called('queueMove')).toHaveLength(0);
-});
-
-test('previous goes back to the song before', async () => {
-  await openApp();
-  await press(screen.getByText('Calm Down'));
-  await looked();
-  await openPlayer();
-  await press(screen.getByLabelText('Previous'));
-  await looked();
-  expect(screen.getByTestId('player-title').props.children).toBe('Great Guy');
 });
 
 test('shuffle during a drive is sent, and shows what the server says', async () => {

@@ -94,14 +94,6 @@ test('a place saved in another Mix is ignored', async () => {
   expect(titles()[1]).toBe('Great Guy');
 });
 
-test('a saved song that has left the Mix is ignored', async () => {
-  const fake = onAnOutsideSong();
-  await save({ sessionId: fake.state.drive!.sessionId, mixId: 'mix', anchor: 'gone' });
-  const { titles } = await open(fake);
-  await keepPlaying();
-  expect(titles()[1]).toBe('Great Guy');
-});
-
 test('she takes over while he plays an outside song, and goes on from where she had got to', async () => {
   const fake = standInServer({ service: 'apple', driving: true });
   fake.state.drive!.trackId = 'out';
@@ -162,25 +154,15 @@ const hers = (drive: object = {}) => {
 };
 const card = () => screen.queryByText('Still on aux?');
 
-test('opened during her session, she is asked whether she is still on aux', async () => {
-  await open(hers());
+test('opened during her session, she is asked, nothing plays until she answers, and Keep playing carries it on', async () => {
+  const fake = hers();
+  const { at, player } = await open(fake);
   expect(card()).toBeTruthy();
   expect(screen.getByText('Car Mix was playing when sosu closed.')).toBeTruthy();
-  expect(screen.getByText('Keep playing')).toBeTruthy();
-  expect(screen.getByText('End session')).toBeTruthy();
-});
-
-test('with nothing playing, no music starts until she answers', async () => {
-  const { player } = await open(hers());
   await seconds(20);
   expect(player.start).not.toHaveBeenCalled();
   expect(player.play).not.toHaveBeenCalled();
   expect(player.pause).not.toHaveBeenCalled();
-});
-
-test('Keep playing carries the session on', async () => {
-  const fake = hers();
-  const { at } = await open(fake);
   await press(screen.getByText('Keep playing'));
   await seconds(3);
   expect(card()).toBeNull();
@@ -220,6 +202,7 @@ test.each([true, false])('music still playing on reopen is not paused by the car
   expect(card()).toBeTruthy();
   await press(screen.getByLabelText('Close card'));
   await seconds(5);
+  expect(screen.getAllByLabelText('Pause').length).toBeGreaterThan(0); // sosu shows it as playing too
   expect(pretend.at.playing).toBe(true);
   expect(pretend.player.pause).not.toHaveBeenCalled();
 });
@@ -232,26 +215,6 @@ test('when he takes over while she is being asked, the card goes and her phone s
   expect(card()).toBeNull();
   expect(player.start).not.toHaveBeenCalled();
   expect(fake.state.drive).not.toBeNull();
-});
-
-test('his phone is not asked', async () => {
-  const fake = standInServer({ driving: true });
-  await open(fake);
-  expect(card()).toBeNull();
-});
-
-test('she is not asked about his session', async () => {
-  await open(standInServer({ service: 'apple', driving: true }));
-  expect(card()).toBeNull();
-});
-
-test('she is not asked just after starting a session', async () => {
-  const { at } = await open(standInServer({ service: 'apple' }));
-  await press(screen.getByText("I'm on aux"));
-  await press(screen.getByText('Start'));
-  await seconds(8);
-  expect(card()).toBeNull();
-  expect(at.playing).toBe(true);
 });
 
 test('nor when she started it before sosu had managed its first look', async () => {
@@ -269,18 +232,4 @@ test('nor when she started it before sosu had managed its first look', async () 
   await seconds(8);
   expect(fake.state.drive).not.toBeNull();
   expect(card()).toBeNull();
-});
-
-test('coming back from the background does not ask', async () => {
-  const listen = jest.spyOn(AppState, 'addEventListener');
-  const { at } = await open(standInServer({ service: 'apple' }));
-  await press(screen.getByText("I'm on aux"));
-  await press(screen.getByText('Start'));
-  await seconds(3);
-  for (const state of ['background', 'active'] as const) {
-    await act(async () => listen.mock.calls.forEach(([, listener]) => listener(state)));
-    await seconds(5);
-  }
-  expect(card()).toBeNull();
-  expect(at.playing).toBe(true);
 });

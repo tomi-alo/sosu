@@ -67,21 +67,18 @@ async function openNearTheEnd(what: Partial<Drive> = {}, startedBy = 'tomi') {
 
 // ---- the bar fills up ----
 
-test('when the bar fills up, the next song shows within a second and a half', async () => {
-  await openNearTheEnd();
-  expect(checks()).toBe(0); // nothing extra while it plays
-  spotifyMovesTo('t2');
-  await pass(1600);
-  expect(miniTitle()).toBe('Dance For You');
-});
-
 test('the bar fills up, a quick check finds the next song, and the small bar slides exactly once', async () => {
   await openNearTheEnd();
+  expect(checks()).toBe(0); // nothing extra while it plays
   moves.watch();
   spotifyMovesTo('t2');
   await pass(1600);
   expect(moves.said()).toEqual(['Great Guy leaves to the left', 'Dance For You comes in from the right']);
-  await pass(8000);
+  expect(miniTitle()).toBe('Dance For You');
+  const tries = checks();
+  expect(tries).toBeGreaterThan(0);
+  await pass(20000, 100);
+  expect(checks()).toBe(tries); // and they stop once it is known
   expect(moves.said()).toHaveLength(2);
   expect(moves.position()).toBe(0);
 });
@@ -98,14 +95,6 @@ test('a first check that still hears the old song is followed by one that finds 
   expect(miniTitle()).toBe('Dance For You');
 });
 
-test('a new song already heard about by an ordinary look starts no quick checks', async () => {
-  await openNearTheEnd({ progressMs: 187900 }); // ends at 12.1 seconds, just after the look at 12
-  change({ trackId: 't2', progressMs: 0 });
-  await pass(10000, 50);
-  expect(miniTitle()).toBe('Dance For You');
-  expect(checks()).toBe(0);
-});
-
 test('her phone on aux: a full bar asks the server again, without a look at Spotify', async () => {
   await openNearTheEnd({}, 'her');
   await pass(200);
@@ -113,16 +102,6 @@ test('her phone on aux: a full bar asks the server again, without a look at Spot
   await pass(1400);
   expect(miniTitle()).toBe('Dance For You');
   expect(checks()).toBe(0);
-});
-
-test('when the bar fills up and no new song comes, it checks a few times and stops', async () => {
-  await openNearTheEnd();
-  await pass(15000, 100);
-  const tries = checks();
-  expect(tries).toBeGreaterThan(1);
-  expect(tries).toBeLessThanOrEqual(MOST);
-  await pass(60000, 100);
-  expect(checks()).toBe(tries);
 });
 
 test('a song that is longer than sosu thinks gets one round of checks, not one after every look', async () => {
@@ -135,17 +114,6 @@ test('a song that is longer than sosu thinks gets one round of checks, not one a
   expect(checks()).toBeLessThanOrEqual(MOST);
 });
 
-test('the quick checks stop as soon as the new song is known', async () => {
-  await openNearTheEnd();
-  spotifyMovesTo('t2');
-  await pass(1600);
-  const tries = checks();
-  expect(tries).toBeGreaterThan(0);
-  expect(miniTitle()).toBe('Dance For You');
-  await pass(20000, 100);
-  expect(checks()).toBe(tries);
-});
-
 test('the same song starting again counts as arrived, and its next end is checked too', async () => {
   await openNearTheEnd();
   spotifyMovesTo('t1');
@@ -156,12 +124,6 @@ test('the same song starting again counts as arrived, and its next end is checke
   expect(checks()).toBe(tries);
   await pass(185000, 500);
   expect(checks()).toBeGreaterThan(tries);
-});
-
-test('paused at the end: no extra checks', async () => {
-  await openNearTheEnd({ isPlaying: false, progressMs: 200000 });
-  await pass(30000, 100);
-  expect(checks()).toBe(0);
 });
 
 test('paused while it is checking: the checks stop', async () => {
@@ -186,14 +148,6 @@ test('the quick checks stop when sosu goes to the background', async () => {
   expect(checks()).toBe(tries);
 });
 
-test('a slow check at the end is waited for before the next one goes', async () => {
-  await openNearTheEnd();
-  const waiting = slowChecks(2500);
-  await pass(30000, 100);
-  expect(checks()).toBeGreaterThan(1);
-  expect(waiting.most).toBe(1);
-});
-
 test('a skip just before the end does not start a second round on top of its own', async () => {
   await openNearTheEnd();
   const waiting = slowChecks(2500);
@@ -216,25 +170,17 @@ test('a skip just before the end does not start a second round on top of its own
 // Control Center and Notification Center never send the app to the background
 const WAYS = [['from another app', ['inactive', 'background']], ['from Control Center', ['inactive']]] as const;
 
-test.each(WAYS)('skipped outside sosu, coming back %s: the new song shows within two seconds', async (_, away) => {
+test.each(WAYS)('skipped outside sosu, coming back %s: the new song shows within two seconds, and slides once with the small bounce', async (_, away) => {
   await openApp();
   await pass(3100); // just after a look, so the ordinary one is not what finds it
   for (const state of away) await goTo(state);
   spotifyMovesTo('t2');
   await pass(200);
+  moves.watch();
   await goTo('active');
   await pass(2000);
   expect(miniTitle()).toBe('Dance For You');
-});
-
-test.each(WAYS)('a song found by coming back %s slides once, with the small bounce', async (_, away) => {
-  await openApp();
-  for (const state of away) await goTo(state);
-  spotifyMovesTo('t2');
-  await pass(5000, 100);
-  moves.watch();
-  await goTo('active');
-  await pass(3000);
+  await pass(1500); // the second look must not slide it again
   expect(moves.said()).toEqual(['Great Guy leaves to the left', 'Dance For You comes in from the right']);
   expect(moves.all()[1].how).toEqual({ damping: 18, stiffness: 220, mass: 1 });
 });
@@ -249,25 +195,6 @@ test('Spotify slow to report the skip: a second look about a second later finds 
   spotifyMovesTo('t2');
   await pass(1900);
   expect(miniTitle()).toBe('Dance For You');
-});
-
-test('coming back with nothing changed looks once or twice, not for ever', async () => {
-  await openApp();
-  await goTo('inactive');
-  await goTo('background');
-  await goTo('active');
-  await pass(30000, 100);
-  expect(checks()).toBeGreaterThan(0);
-  expect(checks()).toBeLessThanOrEqual(2);
-});
-
-test('coming back with no session on checks nothing', async () => {
-  await openAppFresh();
-  await goTo('inactive');
-  await goTo('background');
-  await goTo('active');
-  await pass(10000, 100);
-  expect(checks()).toBe(0);
 });
 
 test.each([

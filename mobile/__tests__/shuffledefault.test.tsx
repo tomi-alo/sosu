@@ -16,27 +16,6 @@ const end = async () => {
 };
 const lit = () => screen.queryByTestId('shuffle-lit') !== null;
 
-test('shuffle is lit as soon as sosu opens', async () => {
-  await openAppFresh();
-  expect(lit()).toBe(true);
-});
-
-test('a session starts shuffled without touching shuffle', async () => {
-  await openAppFresh();
-  await start();
-  expect(server.state.drive!.shuffle).toBe(true);
-  expect(lit()).toBe(true);
-});
-
-test('turned off just before, that session plays in order', async () => {
-  await openAppFresh();
-  await press(screen.getByLabelText('Turn shuffle off'));
-  expect(lit()).toBe(false);
-  await start();
-  expect(server.state.drive!.shuffle).toBe(false);
-  expect(lit()).toBe(false);
-});
-
 test('the session after one that played in order is shuffled again', async () => {
   await openAppFresh();
   await press(screen.getByLabelText('Turn shuffle off'));
